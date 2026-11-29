@@ -132,7 +132,7 @@ func TestNotReadyUntilTheAllowlistLoads(t *testing.T) {
 		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 		defer cancel()
 		_ = srv.Shutdown(ctx)
-		<-done
+		assert.NoError(t, <-done, "Serve returns cleanly after Shutdown")
 	})
 
 	require.Eventually(t, srv.serving.Load, 2*time.Second, 5*time.Millisecond)

@@ -18,6 +18,7 @@ import (
 	"github.com/beevik/etree"
 	"github.com/prometheus/client_golang/prometheus"
 	dto "github.com/prometheus/client_model/go"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/onasunnymorning/domain-os/internal/config"
@@ -112,7 +113,7 @@ func startServerWith(t testing.TB, cfg config.EPP, l net.Listener, creds *testCr
 		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 		defer cancel()
 		_ = srv.Shutdown(ctx)
-		<-ts.done
+		assert.NoError(t, <-ts.done, "Serve returns cleanly after Shutdown")
 		ts.ops.Close()
 	})
 	return ts

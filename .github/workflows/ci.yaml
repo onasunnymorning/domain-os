@@ -40,10 +40,10 @@ jobs:
     name: Secret Scan
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - uses: gitleaks/gitleaks-action@v2
+      - uses: gitleaks/gitleaks-action@v3
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           # Without this the job runs gitleaks' bare defaults and ignores the
@@ -54,9 +54,9 @@ jobs:
     name: Lint
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Setup Go
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@v7
         with:
           go-version-file: ./go.mod
       # Enforced. Was advisory until #411, which triaged the 1599-finding
@@ -65,7 +65,7 @@ jobs:
       - name: golangci-lint
         uses: golangci/golangci-lint-action@v9
         with:
-          version: v2.12
+          version: v2.15
 
   # Enforced. Fails the build on any violation of the architectural rules in
   # docs/INVARIANTS.md that depguard can express — INV-01, INV-03, INV-12 and
@@ -75,15 +75,15 @@ jobs:
     name: Architecture gate
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Setup Go
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@v7
         with:
           go-version-file: ./go.mod
       - name: Architecture rules (depguard)
         uses: golangci/golangci-lint-action@v9
         with:
-          version: v2.12
+          version: v2.15
           args: --config .golangci.arch.yml
       - name: Architecture tests (INV-06 determinism, INV-09 sentinels)
         run: go test -count=1 -run 'TestWorkflowDeterminism|TestSentinelsAreDeclaredInTheDomain|TestCountSentinels' ./internal/application/workflows/ ./internal/arch/
@@ -92,9 +92,9 @@ jobs:
     name: Env Var Drift Check
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Setup Go
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@v7
         with:
           go-version-file: ./go.mod
       - name: Check env var registry and deployment contract
@@ -111,9 +111,9 @@ jobs:
     name: Vendor Integrity
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Setup Go
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@v7
         with:
           go-version-file: ./go.mod
       # Checks the module cache against go.sum. Run before `go mod vendor`,
@@ -135,9 +135,9 @@ jobs:
     name: Go Vulnerability Check
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Setup Go
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@v7
         with:
           go-version-file: ./go.mod
       - name: govulncheck
@@ -148,10 +148,10 @@ jobs:
   unit-tests:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Setup and Cache Go
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@v7
         with:
           go-version-file: ./go.mod
         id: go
@@ -173,13 +173,13 @@ jobs:
         # internal/interface/rdap grades rdap-01 to rdap-04 with ICANN's
         # RDAP Conformance Tool, and fails in CI rather than skipping
         # without it.
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: '21'
 
       - name: Cache the RDAP Conformance Tool and its datasets
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: .cache/rdapct
           # The datasets carry a completion marker since #523.
@@ -223,10 +223,10 @@ jobs:
   frontend-tests:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           # Single source of truth for the Node version, shared with local dev
           # (nvm) and frontend/package.json engines. The npm major that ships
@@ -287,7 +287,7 @@ jobs:
     outputs:
       images: ${{ steps.matrix.outputs.images }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - id: matrix
         run: |
           echo "images=$(jq -c . .github/images.json)" >> "$GITHUB_OUTPUT"
@@ -312,11 +312,11 @@ jobs:
         image: ${{ fromJSON(needs.setup.outputs.images) }}
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
+        uses: docker/setup-buildx-action@v4
       - name: Build (validation only — loaded, not pushed)
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: ${{ matrix.image.context }}
           file: ${{ matrix.image.file }}
@@ -330,8 +330,11 @@ jobs:
           cache-from: type=gha,scope=${{ matrix.image.name }}
           cache-to: type=gha,scope=${{ matrix.image.name }},mode=max
 
+      # Pinned to the v0.36.0 commit, not a tag or @master: trivy-action's tags
+      # were hijacked in a March 2026 supply-chain attack. Same pin in
+      # release-please.yaml and trivy-scheduled.yaml; bump all three together.
       - name: Trivy vulnerability scan
-        uses: aquasecurity/trivy-action@master
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           image-ref: gprins/${{ matrix.image.name }}:${{ github.sha }}
           format: table
@@ -359,10 +362,10 @@ jobs:
           --health-timeout 5s
           --health-retries 5
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Setup Go
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@v7
         with:
           go-version-file: ./go.mod
 
