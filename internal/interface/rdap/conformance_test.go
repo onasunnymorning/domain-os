@@ -50,6 +50,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/onasunnymorning/domain-os/internal/application/interfaces"
@@ -247,7 +248,10 @@ func startConformanceServer(t *testing.T, r *rdapct, lookups *fakeLookups, tmp s
 	})
 	served := make(chan error, 1)
 	go func() { served <- srv.Serve(l) }()
-	t.Cleanup(func() { _ = srv.Shutdown(t.Context()); <-served })
+	t.Cleanup(func() {
+		_ = srv.Shutdown(t.Context())
+		assert.NoError(t, <-served, "Serve returns cleanly after Shutdown")
+	})
 	require.Eventually(t, srv.Ready, 2*time.Second, 5*time.Millisecond)
 
 	// The tool trusts the test CA through a trust store holding the JVM's
