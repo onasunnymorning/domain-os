@@ -1,7 +1,7 @@
 # The main Build image to build all our binaries.
 # Pinned to the native build platform so Go cross-compiles to the target arch
 # (GOARCH below) instead of running under QEMU emulation on the arm64 leg.
-FROM --platform=$BUILDPLATFORM golang:1.26.10-alpine AS build
+FROM --platform=$BUILDPLATFORM golang:1.26.11-alpine AS build
 
 WORKDIR /
 ENV CGO_ENABLED=0
@@ -78,18 +78,18 @@ RUN --mount=type=cache,target=/root/.cache/go-build \
 
 
 # Create API release image
-FROM alpine:3.21.8 AS admin-api
+FROM alpine:3.24.4 AS admin-api
 
 ## Install security patches and dnsviz dependencies
 ## tiff, libexpat and pcre2 are named (they arrive as dependencies) so a CVE
 ## fix in them changes this layer's text: the CI build cache keys on the
 ## command and would otherwise keep serving what the last `apk upgrade`
 ## found. Naming a package once is not enough when it is flagged again
-## (libexpat, 2026-11-03): pin the fixed version, so the text changes and
-## apk refuses an image that would still carry the old one. Raise the pin,
-## or name the next package Trivy flags, here.
+## (libexpat, 2026-11-03; libxml2, 2026-11-29): pin the fixed version, so the
+## text changes and apk refuses an image that would still carry the old one.
+## Raise the pin, or name the next package Trivy flags, here.
 RUN apk upgrade --no-cache && \
-    apk add --no-cache python3 py3-pip bind-tools graphviz py3-cryptography tiff 'libexpat>=2.10.0-r0' pcre2 && \
+    apk add --no-cache python3 py3-pip bind-tools graphviz py3-cryptography tiff 'libexpat>=2.10.0-r0' 'libxml2>=2.13.9-r2' pcre2 && \
     pip install dnsviz dnspython --break-system-packages --root-user-action=ignore
 
 # Copy librdkafka from the build image
