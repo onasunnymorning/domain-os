@@ -17,8 +17,12 @@ jobs:
     steps:
       - uses: googleapis/release-please-action@v4
         id: release
+        # No `release-type` input here: when it is set, the action builds its
+        # config from the inputs and ignores release-please-config.json, which
+        # silently dropped bump-minor-pre-major and extra-files (PR #513
+        # proposed 1.0.0 for a pre-1.0 breaking change). The release type
+        # lives in the config file.
         with:
-          release-type: simple
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
 

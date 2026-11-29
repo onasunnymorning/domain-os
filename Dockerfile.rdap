@@ -1,7 +1,7 @@
 # Dockerfile for the RDAP server (docs/rdap/ARCHITECTURE.md)
 # Multi-stage build to keep the final image small
 
-FROM --platform=$BUILDPLATFORM golang:1.26.10-alpine AS builder
+FROM --platform=$BUILDPLATFORM golang:1.26.11-alpine AS builder
 
 WORKDIR /build
 
