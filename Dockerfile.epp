@@ -2,7 +2,7 @@
 # Multi-stage build to keep the final image small
 
 # Stage 1: Build the EPP server binary
-FROM --platform=$BUILDPLATFORM golang:1.26.10-alpine AS builder
+FROM --platform=$BUILDPLATFORM golang:1.26.11-alpine AS builder
 
 WORKDIR /build
 
@@ -38,7 +38,7 @@ RUN --mount=type=cache,target=/root/.cache/go-build \
     ./cmd/epp
 
 # Stage 2: Create minimal runtime image
-FROM alpine:3.21.8
+FROM alpine:3.24.4
 
 # Patch base-image OS packages, then install runtime dependencies
 RUN apk upgrade --no-cache && \

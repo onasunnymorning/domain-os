@@ -1,7 +1,7 @@
 # Dockerfile for the RDAP server (docs/rdap/ARCHITECTURE.md)
 # Multi-stage build to keep the final image small
 
-FROM --platform=$BUILDPLATFORM golang:1.26.10-alpine AS builder
+FROM --platform=$BUILDPLATFORM golang:1.26.11-alpine AS builder
 
 WORKDIR /build
 
@@ -32,7 +32,7 @@ RUN --mount=type=cache,target=/root/.cache/go-build \
     -o rdap-server \
     ./cmd/rdap
 
-FROM alpine:3.21.8
+FROM alpine:3.24.4
 
 RUN apk upgrade --no-cache && \
     apk --no-cache add ca-certificates tzdata && \

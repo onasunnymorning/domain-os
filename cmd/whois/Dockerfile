@@ -1,4 +1,4 @@
-FROM --platform=$BUILDPLATFORM golang:1.26.10-alpine AS build
+FROM --platform=$BUILDPLATFORM golang:1.26.11-alpine AS build
 
 WORKDIR /
 ENV CGO_ENABLED=0
@@ -32,7 +32,7 @@ RUN --mount=type=cache,target=/root/.cache/go-build \
       -o whoisServer /cmd/whois/whois.go
 
 # Create API release image
-FROM alpine:3.21.8 AS whois-server
+FROM alpine:3.24.4 AS whois-server
 
 # Patch base-image OS packages against known CVEs
 RUN apk upgrade --no-cache

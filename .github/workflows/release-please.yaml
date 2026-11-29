@@ -15,10 +15,14 @@ jobs:
       release_created: ${{ steps.release.outputs.release_created }}
       version: ${{ steps.release.outputs.version }}
     steps:
-      - uses: googleapis/release-please-action@v4
+      - uses: googleapis/release-please-action@v5
         id: release
+        # No `release-type` input here: when it is set, the action builds its
+        # config from the inputs and ignores release-please-config.json, which
+        # silently dropped bump-minor-pre-major and extra-files (PR #513
+        # proposed 1.0.0 for a pre-1.0 breaking change). The release type
+        # lives in the config file.
         with:
-          release-type: simple
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
 
@@ -30,7 +34,7 @@ jobs:
     outputs:
       images: ${{ steps.m.outputs.images }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - id: m
         run: echo "images=$(jq -c . .github/images.json)" >> "$GITHUB_OUTPUT"
 
@@ -48,19 +52,19 @@ jobs:
         image: ${{ fromJSON(needs.matrix.outputs.images) }}
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
       - name: Set up QEMU
-        uses: docker/setup-qemu-action@v3
+        uses: docker/setup-qemu-action@v4
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
+        uses: docker/setup-buildx-action@v4
       - name: Login to Docker Hub
-        uses: docker/login-action@v3
+        uses: docker/login-action@v4
         with:
           username: ${{ vars.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
 
       - name: Build and push (multi-arch)
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: ${{ matrix.image.context }}
           file: ${{ matrix.image.file }}
@@ -78,7 +82,7 @@ jobs:
       # Backstop CVE gate. PRs already scan pre-merge, so a failure here means a
       # base image drifted between merge and release — fix forward with a patch.
       - name: Trivy vulnerability scan
-        uses: aquasecurity/trivy-action@master
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           image-ref: gprins/${{ matrix.image.name }}:${{ needs.release-please.outputs.version }}
           format: table
