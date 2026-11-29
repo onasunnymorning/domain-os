@@ -27,7 +27,11 @@ RUN apk upgrade --no-cache
 # validator is the one external dependency. The version call is the build-time
 # proof it is installed and runs: a worker image without it would record ERROR
 # on every deposit, so it must not be possible to build one.
-RUN apk add --no-cache libxml2-utils \
+# libxml2 is pinned to its fixed version (2026-11-29, Trivy HIGH): the CI build
+# cache keys on this command's text and would otherwise keep serving the
+# libxml2 the last uncached `apk upgrade` found. Raise the pin when Trivy flags
+# it again.
+RUN apk add --no-cache libxml2-utils 'libxml2>=2.13.9-r2' \
     && xmllint --version
 # Copy seed data (used by lifecycle worker for registrar sync)
 COPY ./initdata /app/initdata
