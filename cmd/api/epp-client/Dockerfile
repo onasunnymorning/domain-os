@@ -39,7 +39,7 @@ RUN --mount=type=cache,target=/root/.cache/go-build \
 
 
 # Create API release image
-FROM alpine:3.21.3 AS epp-client-api
+FROM alpine:3.24.4 AS epp-client-api
 
 # Create a non-root user and group
 RUN addgroup -S appgroup && adduser -S appuser -G appgroup

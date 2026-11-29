@@ -20,7 +20,7 @@ RUN --mount=type=cache,target=/root/.cache/go-build \
       -X github.com/onasunnymorning/domain-os/internal/buildinfo.GitSHA=${GIT_SHA}" \
       -o /out/unified-worker ./cmd/workers/unified
 
-FROM alpine:3.21.8
+FROM alpine:3.24.4
 RUN apk upgrade --no-cache
 # xmllint runs every escrow deposit through the pinned RDE schemas (EVE schema
 # enforcement). The schemas themselves are embedded in the worker binary; the
