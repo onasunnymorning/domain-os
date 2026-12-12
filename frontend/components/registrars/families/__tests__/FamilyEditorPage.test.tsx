@@ -22,8 +22,8 @@ vi.mock('@/components/layout/DashboardLayout', () => ({ DashboardLayout: ({ chil
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 vi.mock('../FamilyMembersCard', () => ({ FamilyMembersCard: () => null }));
 vi.mock('../FamilyForm', () => ({
-  FamilyForm: ({ onSave }: { onSave: (v: FamilyFormValues) => Promise<void> }) => (
-    <button onClick={() => onSave(form.values as FamilyFormValues)}>submit</button>
+  FamilyForm: ({ onSave, nameLocked }: { onSave: (v: FamilyFormValues) => Promise<void>; nameLocked?: boolean }) => (
+    <button data-name-locked={nameLocked ? 'yes' : 'no'} onClick={() => onSave(form.values as FamilyFormValues)}>submit</button>
   ),
 }));
 
@@ -76,10 +76,14 @@ describe('FamilyEditorPage', () => {
     assign.mockRejectedValue({ response: { status: 403, data: { error: 'this action requires the epp:policy:admin permission' } } });
     form.values = values({ policy: 'gold' });
     render(<FamilyEditorPage creating />);
+    expect(screen.getByText('submit')).toHaveAttribute('data-name-locked', 'no');
     fireEvent.click(screen.getByText('submit'));
     await waitFor(() => expect(toast.error).toHaveBeenCalled());
     expect(vi.mocked(toast.error).mock.calls[0][0]).toMatch(/Family acme was saved, but its EPP policy was not changed: .*epp:policy:admin/);
     expect(toast.success).not.toHaveBeenCalled();
+    // The family exists under that name now: the retry must be of the same
+    // family, so its name can no longer be changed.
+    expect(screen.getByText('submit')).toHaveAttribute('data-name-locked', 'yes');
 
     // Saving again retries the policy on the family just made: the form is
     // kept, and the second save replaces that version instead of creating.

@@ -94,6 +94,10 @@ func listFamilies(db *gorm.DB, name string) ([]*entities.RegistrarFamily, error)
 			fromCatalogue[m.Family] = append(fromCatalogue[m.Family], entities.ClIDType(m.ClID))
 		}
 	}
+	legacy, err := legacyFamilyPolicies(db, recs)
+	if err != nil {
+		return nil, err
+	}
 	out := make([]*entities.RegistrarFamily, len(recs))
 	for i, f := range recs {
 		out[i] = &entities.RegistrarFamily{
@@ -104,8 +108,54 @@ func listFamilies(db *gorm.DB, name string) ([]*entities.RegistrarFamily, error)
 		if f.EPPPolicy != nil {
 			out[i].EPPPolicy = *f.EPPPolicy
 		}
+		if policy, unmigrated := legacy[f.Name]; unmigrated {
+			out[i].EPPPolicy = policy
+		}
 		if out[i].Members == nil {
 			out[i].Members = []entities.ClIDType{}
+		}
+	}
+	return out, nil
+}
+
+// hasLegacyFamilyPolicyColumn reports whether registrar_families still has
+// the policy column of the releases before ADR 0025: true on a database one
+// of them made, until the column is dropped.
+func hasLegacyFamilyPolicyColumn(db *gorm.DB) bool {
+	return db.Migrator().HasColumn("registrar_families", "policy")
+}
+
+// legacyFamilyPolicies returns the EPP policy of each family in recs that a
+// release before ADR 0025 wrote and migrateRegistrarFamilyEPPPolicy has not
+// seen yet (epp_policy_migrated is false): one made during a rolling
+// deploy, after the migration ran. Its policy is still what that release
+// meant by its policy column, "default" for NULL, and it is read as such, so
+// the family is limited, and guarded, as the release that made it intended,
+// until the next start migrates it or a write of this release replaces it.
+// With no such family, which is always once the old release is gone, it
+// reads nothing.
+func legacyFamilyPolicies(db *gorm.DB, recs []RegistrarFamilyRecord) (map[string]string, error) {
+	var names []string
+	for _, f := range recs {
+		if !f.EPPPolicyMigrated {
+			names = append(names, f.Name)
+		}
+	}
+	if len(names) == 0 || !hasLegacyFamilyPolicyColumn(db) {
+		return nil, nil
+	}
+	var rows []struct {
+		Name   string
+		Policy *string
+	}
+	if err := db.Raw("SELECT name, policy FROM registrar_families WHERE name IN ? AND epp_policy_migrated = false", names).Scan(&rows).Error; err != nil {
+		return nil, err
+	}
+	out := make(map[string]string, len(rows))
+	for _, row := range rows {
+		out[row.Name] = entities.EPPPolicyDefault
+		if row.Policy != nil {
+			out[row.Name] = *row.Policy
 		}
 	}
 	return out, nil
@@ -383,8 +433,15 @@ func (r *EPPPolicyRepository) DeleteFamily(ctx context.Context, name string, eve
 // second deploy only the families the old release made are migrated: one
 // whose policy was assigned or removed by this release keeps it.
 //
+// A family the old release writes after this has run (a rolling deploy) is
+// not migrated until the next start. Until then it is read with the policy
+// that release gave it (legacyFamilyPolicies), and a write of this release
+// to it marks it migrated, so the next run does not undo that write.
+//
 // The legacy column's foreign key goes, though: its values are no longer
-// kept up, and it would refuse the deletion of a policy that only they name.
+// kept up, and it would refuse the deletion of a policy that only they
+// name. So that the old release can put the key back after a rollback, the
+// deletion of a policy clears the legacy values that name it (DeletePolicy).
 func migrateRegistrarFamilyEPPPolicy(db *gorm.DB) error {
 	const table = "registrar_families"
 	if !db.Migrator().HasTable(table) || !db.Migrator().HasColumn(table, "policy") {

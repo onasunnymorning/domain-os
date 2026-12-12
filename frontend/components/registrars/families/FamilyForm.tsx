@@ -31,6 +31,8 @@ export function FamilyForm({
   saving = false,
   /** The server's message about a member, shown beside that member (e.g. already in another family). */
   memberError,
+  /** The family exists by now under this name (a create whose policy change failed), so the name is fixed. */
+  nameLocked = false,
   onSave,
   onDelete,
 }: {
@@ -38,6 +40,7 @@ export function FamilyForm({
   initial: FamilyFormValues;
   saving?: boolean;
   memberError?: { clid: string; message: string } | null;
+  nameLocked?: boolean;
   onSave: (v: FamilyFormValues) => Promise<void>;
   onDelete?: () => void;
 }) {
@@ -92,7 +95,7 @@ export function FamilyForm({
               id="family-name"
               value={v.name}
               onChange={(e) => setV((s) => ({ ...s, name: e.target.value }))}
-              disabled={mode === "edit"}
+              disabled={mode === "edit" || nameLocked}
               className="max-w-xs font-mono"
               placeholder="acme-group"
             />
