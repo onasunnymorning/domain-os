@@ -32,9 +32,10 @@ Two things follow from making the family the general grouping. Grouping must not
 
    **Updating the catalogue** is a code change: edit `catalogue.json` and its `as_of` date, with the source for each change in the pull request, and release. The package's test refuses an invalid catalogue (a name twice, an IANA ID in two families). Only IDs whose ownership is evident from the registrar's name or stated by a citable source belong in it; when in doubt, leave it out, since an administrator can always add a member by hand.
 
+8. **A report by family.** `GET /registrar-family-report` answers, for every family, its members, how many of them sponsor domains, the domains they sponsor together and their share of the domains counted, largest first, and the registrars in no family as one line. `tld`, `created_after` and `created_before` narrow the domains counted. It is one grouped pass over the domains, joined to membership as it is now: a registrar that changed family is counted where it is today, since membership has no history (decision 2). Like the families it is platform-wide and read by any authenticated caller; it is not scoped to a tenant, as the domain count is not.
+
 ### Deferred
 
-- **Reporting by family** (domains under management and share per family).
 - **Operator-owned groups.** A registry operator wanting its own grouping (for a promotion, a report) is a different, tenant-scoped concept. Nothing here stands in its way, and families are not to be overloaded for it.
 - **Acting for a group.** One login acting for every member of a family touches the tenancy model (ADR 0006) and is not part of this.
 
