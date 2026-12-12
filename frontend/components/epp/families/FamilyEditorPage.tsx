@@ -65,6 +65,9 @@ export function FamilyEditorPage({ name = "", creating = false }: { name?: strin
   // save (after a failed policy change) replaces it instead of creating it.
   const [savedVersion, setSavedVersion] = useState<string | null>(null);
   const [savedName, setSavedName] = useState("");
+  // The family as this page last saved it: what a later save is compared
+  // with, once there is one, instead of what was loaded.
+  const [savedRecord, setSavedRecord] = useState<string | null>(null);
   const [conflict, setConflict] = useState(false);
 
   const onSave = async (v: FamilyFormValues) => {
@@ -74,7 +77,7 @@ export function FamilyEditorPage({ name = "", creating = false }: { name?: strin
     // A change of the policy alone is not a change of the family: it is not
     // saved again, so someone who may assign policies (epp:policy:admin) but
     // not change families can do so here.
-    const policyOnly = !creating && policyChanged && loaded !== null && familyRecord(v.displayName, v.description, v.members) === loaded.record;
+    const policyOnly = !creating && policyChanged && loaded !== null && familyRecord(v.displayName, v.description, v.members) === (savedRecord ?? loaded.record);
     if (!policyOnly) {
       try {
         const saved = await save.mutateAsync({
@@ -87,6 +90,7 @@ export function FamilyEditorPage({ name = "", creating = false }: { name?: strin
         // (after a failed policy change, below) is not taken for a conflict.
         setSavedVersion(saved.updated_at);
         setSavedName(v.name);
+        setSavedRecord(familyRecord(v.displayName, v.description, v.members));
       } catch (err) {
         // A 412 on an edit means someone saved first. On a create it means the
         // name is taken (or built in): the API's message says so, in the toast.
