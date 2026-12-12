@@ -2,6 +2,7 @@ package postgres
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"time"
 
@@ -145,15 +146,23 @@ func (r *EPPPolicyRepository) GetFamily(ctx context.Context, name string) (*enti
 
 // GetFamilyOf implements repositories.RegistrarFamilyRepository.
 func (r *EPPPolicyRepository) GetFamilyOf(ctx context.Context, clid entities.ClIDType) (*entities.RegistrarFamily, error) {
-	var names []string
-	if err := r.db.WithContext(ctx).Model(&RegistrarFamilyMemberRecord{}).Where("cl_id = ?", clid.String()).Pluck("family", &names).Error; err != nil {
-		return nil, err
-	}
-	if len(names) == 0 {
-		return nil, nil
-	}
-	// Nil if the family was deleted between the two reads.
-	return familyIn(r.db.WithContext(ctx), names[0])
+	// One snapshot: the membership and the family it names are read as of
+	// the same moment, so the family returned always lists the registrar.
+	var family *entities.RegistrarFamily
+	opts := &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true}
+	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var names []string
+		if err := tx.Model(&RegistrarFamilyMemberRecord{}).Where("cl_id = ?", clid.String()).Pluck("family", &names).Error; err != nil {
+			return err
+		}
+		if len(names) == 0 {
+			return nil
+		}
+		var err error
+		family, err = familyIn(tx, names[0])
+		return err
+	}, opts)
+	return family, err
 }
 
 // SaveFamily implements repositories.RegistrarFamilyRepository. Its members
