@@ -7,10 +7,13 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { EPPSectionHeader } from "@/components/epp/EPPSectionHeader";
 import { useRegistrarFamilies, eppErrorMessage } from "@/lib/hooks/useEPP";
+import { FamilySuggestionsCard } from "./FamilySuggestionsCard";
 
 export function FamiliesTab() {
   const q = useRegistrarFamilies();
   return (
+    <div className="space-y-6">
+    <FamilySuggestionsCard />
     <Card>
       <EPPSectionHeader
         title="Families"
@@ -73,5 +76,6 @@ export function FamiliesTab() {
         )}
       </CardContent>
     </Card>
+    </div>
   );
 }
