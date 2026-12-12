@@ -115,7 +115,7 @@ func TestEPPPolicyServiceAssignmentsAndFamilies(t *testing.T) {
 		_, err = svc.AssignPolicy(ctx, "rar-b", commands.AssignEPPPolicyCommand{Policy: "platinum"})
 		assert.ErrorIs(t, err, entities.ErrEPPPolicyNotFound)
 	})
-	families := NewRegistrarFamilyService(repo, policyTestRegistrars)
+	families := NewRegistrarFamilyService(repo, policyTestRegistrars, nil)
 	t.Run("a family with no policy only groups", func(t *testing.T) {
 		_, err := families.SaveFamily(ctx, "acme", commands.SaveRegistrarFamilyCommand{Members: []entities.ClIDType{"rar-b", "rar-a"}})
 		require.NoError(t, err)

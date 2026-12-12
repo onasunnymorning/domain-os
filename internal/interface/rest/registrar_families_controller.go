@@ -25,7 +25,9 @@ type RegistrarFamiliesController struct {
 }
 
 // NewRegistrarFamiliesController registers the routes under
-// /registrar-families, and /registrars/:clid/family.
+// /registrar-families and /registrar-family-suggestions, and
+// /registrars/:clid/family. Suggestions are not under /registrar-families,
+// where a family could have their name.
 func NewRegistrarFamiliesController(e *gin.Engine, svc interfaces.RegistrarFamilyService, handler gin.HandlerFunc) *RegistrarFamiliesController {
 	ctrl := &RegistrarFamiliesController{svc: svc}
 	permitted := func(ctx *gin.Context) {
@@ -41,6 +43,13 @@ func NewRegistrarFamiliesController(e *gin.Engine, svc interfaces.RegistrarFamil
 		f.DELETE(":name", permitted, ctrl.DeleteFamily)
 	}
 	e.GET("/registrars/:clid/family", handler, ctrl.GetRegistrarFamily)
+	s := e.Group("/registrar-family-suggestions", handler, permitted)
+	{
+		s.GET("", ctrl.ListSuggestions)
+		s.POST("apply", ctrl.ApplySuggestions)
+		s.POST("dismiss", ctrl.DismissSuggestions)
+		s.POST("restore", ctrl.RestoreSuggestions)
+	}
 	return ctrl
 }
 
@@ -156,6 +165,97 @@ func (ctrl *RegistrarFamiliesController) DeleteFamily(ctx *gin.Context) {
 		return
 	}
 	ctx.Status(http.StatusNoContent)
+}
+
+// ListSuggestions godoc
+// @Summary What the catalogue of known registrar groups suggests
+// @Description The changes that would bring the families in line with the shipped catalogue of known registrar groups, matched to the registrars here by IANA ID: families to create, registrars to add or move, and members the catalogue dropped. Nothing is changed until a suggestion is applied; a dismissed one is not listed. Requires registrar:families:admin.
+// @Tags Registrar Families
+// @Produce json
+// @Success 200 {object} entities.RegistrarFamilySuggestions
+// @Failure 403
+// @Router /registrar-family-suggestions [get]
+func (ctrl *RegistrarFamiliesController) ListSuggestions(ctx *gin.Context) {
+	out, err := ctrl.svc.Suggestions(ctx.Request.Context())
+	if err != nil {
+		registrarFamilyError(ctx, err)
+		return
+	}
+	ctx.JSON(http.StatusOK, out)
+}
+
+// ApplySuggestions godoc
+// @Summary Accept catalogue suggestions
+// @Description Applies the named suggestions, or all of them, in one transaction. A suggestion that is no longer due is skipped, as is one that changes the members of a family that has an EPP policy unless the caller also has epp:policy:admin; the answer lists what was applied and what was skipped, with the reason. Families the catalogue creates have no EPP policy. Requires registrar:families:admin.
+// @Tags Registrar Families
+// @Accept json
+// @Produce json
+// @Param body body commands.ApplyRegistrarFamilySuggestionsCommand true "ids, or all"
+// @Success 200 {object} entities.RegistrarFamilySuggestionsApplied
+// @Failure 400
+// @Failure 403
+// @Router /registrar-family-suggestions/apply [post]
+func (ctrl *RegistrarFamiliesController) ApplySuggestions(ctx *gin.Context) {
+	var cmd commands.ApplyRegistrarFamilySuggestionsCommand
+	if !decodeStrict(ctx, &cmd) {
+		return
+	}
+	cmd.MayChangeEPPLimits = hasAuthScope(ctx, ScopeEPPPolicyAdmin)
+	out, err := ctrl.svc.ApplySuggestions(ctx.Request.Context(), cmd)
+	if err != nil {
+		registrarFamilyError(ctx, err)
+		return
+	}
+	ctx.JSON(http.StatusOK, out)
+}
+
+// DismissSuggestions godoc
+// @Summary Dismiss catalogue suggestions
+// @Description The named suggestions are not offered again, until they are restored. Dismissing the creation of a family dismisses everything that would create it. Requires registrar:families:admin.
+// @Tags Registrar Families
+// @Accept json
+// @Param body body commands.DismissRegistrarFamilySuggestionsCommand true "ids"
+// @Success 204
+// @Failure 400
+// @Failure 403
+// @Router /registrar-family-suggestions/dismiss [post]
+func (ctrl *RegistrarFamiliesController) DismissSuggestions(ctx *gin.Context) {
+	var cmd commands.DismissRegistrarFamilySuggestionsCommand
+	if !decodeStrict(ctx, &cmd) {
+		return
+	}
+	if err := ctrl.svc.DismissSuggestions(ctx.Request.Context(), cmd); err != nil {
+		registrarFamilyError(ctx, err)
+		return
+	}
+	ctx.Status(http.StatusNoContent)
+}
+
+// RestoreSuggestions godoc
+// @Summary Restore dismissed catalogue suggestions
+// @Description Every dismissed suggestion that is still due is offered again. Requires registrar:families:admin.
+// @Tags Registrar Families
+// @Success 204
+// @Failure 403
+// @Router /registrar-family-suggestions/restore [post]
+func (ctrl *RegistrarFamiliesController) RestoreSuggestions(ctx *gin.Context) {
+	if err := ctrl.svc.RestoreSuggestions(ctx.Request.Context()); err != nil {
+		registrarFamilyError(ctx, err)
+		return
+	}
+	ctx.Status(http.StatusNoContent)
+}
+
+// decodeStrict decodes the request body into v, refusing a field v does not
+// have; it answers 400 and returns false when it cannot.
+func decodeStrict(ctx *gin.Context, v interface{}) bool {
+	dec := json.NewDecoder(ctx.Request.Body)
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(v); err != nil {
+		ctx.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return false
+	}
+	return true
 }
 
 func registrarFamilyError(ctx *gin.Context, err error) {

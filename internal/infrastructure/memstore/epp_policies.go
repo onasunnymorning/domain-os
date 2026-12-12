@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/onasunnymorning/domain-os/pkg/domain/entities"
 )
@@ -20,14 +21,18 @@ type EPPPolicies struct {
 	policies    map[string]*entities.EPPPolicy
 	assignments map[entities.ClIDType]string
 	families    map[string]*entities.RegistrarFamily
-	Events      []entities.DomainEvent
+	dismissed   map[string]bool
+	// Registrars are the registrars FamilySuggestionState matches the
+	// catalogue against; a test sets them.
+	Registrars []entities.RegistrarIdentity
+	Events     []entities.DomainEvent
 }
 
 // NewEPPPolicies returns an empty repository.
 func NewEPPPolicies() *EPPPolicies {
 	return &EPPPolicies{
 		policies: map[string]*entities.EPPPolicy{}, assignments: map[entities.ClIDType]string{},
-		families: map[string]*entities.RegistrarFamily{},
+		families: map[string]*entities.RegistrarFamily{}, dismissed: map[string]bool{},
 	}
 }
 
@@ -162,9 +167,14 @@ func (r *EPPPolicies) SaveFamily(_ context.Context, f *entities.RegistrarFamily,
 		}
 	}
 	before := r.families[f.Name]
-	f.EPPPolicy = ""
+	f.EPPPolicy, f.CatalogueMembers = "", nil
 	if before != nil {
 		f.EPPPolicy = before.EPPPolicy
+		for _, m := range f.Members {
+			if slices.Contains(before.CatalogueMembers, m) {
+				f.CatalogueMembers = append(f.CatalogueMembers, m)
+			}
+		}
 	}
 	evs, err := events(before)
 	if err != nil {
@@ -173,6 +183,85 @@ func (r *EPPPolicies) SaveFamily(_ context.Context, f *entities.RegistrarFamily,
 	c := *f
 	r.families[f.Name] = &c
 	r.Events = append(r.Events, evs...)
+	return nil
+}
+
+func (r *EPPPolicies) FamilySuggestionState(_ context.Context, ianaIDs []int) (*entities.RegistrarFamilySuggestionState, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.suggestionState(ianaIDs), nil
+}
+
+func (r *EPPPolicies) suggestionState(ianaIDs []int) *entities.RegistrarFamilySuggestionState {
+	st := &entities.RegistrarFamilySuggestionState{}
+	var catalogueMembers []entities.ClIDType
+	for _, f := range r.families {
+		c := *f
+		c.Members, c.CatalogueMembers = slices.Clone(f.Members), slices.Clone(f.CatalogueMembers)
+		st.Families = append(st.Families, &c)
+		catalogueMembers = append(catalogueMembers, f.CatalogueMembers...)
+	}
+	slices.SortFunc(st.Families, func(a, b *entities.RegistrarFamily) int { return strings.Compare(a.Name, b.Name) })
+	for _, reg := range r.Registrars {
+		if slices.Contains(ianaIDs, reg.GurID) || slices.Contains(catalogueMembers, reg.ClID) {
+			st.Registrars = append(st.Registrars, reg)
+		}
+	}
+	for id := range r.dismissed {
+		st.Dismissed = append(st.Dismissed, id)
+	}
+	slices.Sort(st.Dismissed)
+	return st
+}
+
+func (r *EPPPolicies) ChangeFamilies(_ context.Context, ianaIDs []int, plan func(*entities.RegistrarFamilySuggestionState) ([]*entities.RegistrarFamily, []entities.DomainEvent, error)) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	families, evs, err := plan(r.suggestionState(ianaIDs))
+	if err != nil {
+		return err // nothing saved, as in the transaction
+	}
+	changed := map[string]bool{}
+	for _, f := range families {
+		changed[f.Name] = true
+	}
+	for _, f := range families {
+		for _, other := range r.families {
+			if changed[other.Name] {
+				continue
+			}
+			for _, m := range f.Members {
+				if slices.Contains(other.Members, m) {
+					return fmt.Errorf("%w: %s is in %s", entities.ErrRegistrarInFamily, m, other.Name)
+				}
+			}
+		}
+	}
+	for _, f := range families {
+		f.EPPPolicy = ""
+		if before := r.families[f.Name]; before != nil {
+			f.EPPPolicy = before.EPPPolicy
+		}
+		c := *f
+		r.families[f.Name] = &c
+	}
+	r.Events = append(r.Events, evs...)
+	return nil
+}
+
+func (r *EPPPolicies) DismissFamilySuggestions(_ context.Context, ids []string, _ time.Time, _ string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, id := range ids {
+		r.dismissed[id] = true
+	}
+	return nil
+}
+
+func (r *EPPPolicies) RestoreFamilySuggestions(context.Context) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.dismissed = map[string]bool{}
 	return nil
 }
 

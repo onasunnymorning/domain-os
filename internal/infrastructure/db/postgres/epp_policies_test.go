@@ -184,6 +184,77 @@ func TestEPPPolicyRepository(t *testing.T) {
 		assert.Empty(t, list(queries.ListRegistrarsFilter{FamilyEquals: "nobody-test"}))
 		assert.Empty(t, list(queries.ListRegistrarsFilter{FamilyEquals: "acme-test", NoFamily: true}))
 
+		// Catalogue suggestions: the state they are computed from, and a
+		// change of several families at once.
+		ianaIDs := []int{8710, 8711, 8712}
+		st, err := repo.FamilySuggestionState(ctx, ianaIDs[2:])
+		require.NoError(t, err)
+		require.Len(t, st.Registrars, 1, "only the registrars with a catalogue IANA ID")
+		assert.Equal(t, entities.RegistrarIdentity{ClID: "rar-pol-c", Name: "rar-pol-c-name", GurID: 8712}, st.Registrars[0])
+		assert.Empty(t, st.Dismissed)
+		var acmeSeen *entities.RegistrarFamily
+		for _, fam := range st.Families {
+			if fam.Name == "acme-test" {
+				acmeSeen = fam
+			}
+		}
+		require.NotNil(t, acmeSeen)
+		assert.Empty(t, acmeSeen.CatalogueMembers, "its members were added by hand")
+
+		// rar-pol-b moves from acme-test to a new family, with rar-pol-c.
+		var planned *entities.RegistrarFamilySuggestionState
+		err = repo.ChangeFamilies(ctx, ianaIDs, func(s *entities.RegistrarFamilySuggestionState) ([]*entities.RegistrarFamily, []entities.DomainEvent, error) {
+			planned = s
+			return []*entities.RegistrarFamily{
+				{Name: "acme-test", DisplayName: "Acme", EPPPolicy: "ignored", Members: []entities.ClIDType{"rar-pol-a"}, UpdatedAt: time.Now().UTC()},
+				{Name: "cat-test", DisplayName: "Catalogue", Members: []entities.ClIDType{"rar-pol-b", "rar-pol-c"}, CatalogueMembers: []entities.ClIDType{"rar-pol-b", "rar-pol-c"}, UpdatedAt: time.Now().UTC()},
+			}, nil, nil
+		})
+		require.NoError(t, err)
+		assert.Len(t, planned.Registrars, 3)
+		cat, err := repo.GetFamily(ctx, "cat-test")
+		require.NoError(t, err)
+		assert.Equal(t, []entities.ClIDType{"rar-pol-b", "rar-pol-c"}, cat.Members)
+		assert.Equal(t, cat.Members, cat.CatalogueMembers)
+		assert.Empty(t, cat.EPPPolicy)
+		got, err = repo.GetFamily(ctx, "acme-test")
+		require.NoError(t, err)
+		assert.Equal(t, []entities.ClIDType{"rar-pol-a"}, got.Members)
+		assert.Empty(t, got.EPPPolicy, "a change of families keeps the stored policy: none here")
+
+		// A save by hand keeps how a member that stays joined; one it adds is by hand.
+		byHand := &entities.RegistrarFamily{Name: "cat-test", Members: []entities.ClIDType{"rar-pol-c"}, CatalogueMembers: []entities.ClIDType{"rar-pol-a"}, UpdatedAt: time.Now().UTC()}
+		require.NoError(t, repo.SaveFamily(ctx, byHand, func(*entities.RegistrarFamily) ([]entities.DomainEvent, error) { return nil, nil }))
+		assert.Equal(t, []entities.ClIDType{"rar-pol-c"}, byHand.CatalogueMembers)
+		st, err = repo.FamilySuggestionState(ctx, nil)
+		require.NoError(t, err)
+		require.Len(t, st.Registrars, 1, "a catalogue member is read whatever its IANA ID")
+		assert.Equal(t, entities.ClIDType("rar-pol-c"), st.Registrars[0].ClID)
+
+		// A member of a family the plan does not return is refused, and nothing is stored.
+		err = repo.ChangeFamilies(ctx, nil, func(*entities.RegistrarFamilySuggestionState) ([]*entities.RegistrarFamily, []entities.DomainEvent, error) {
+			return []*entities.RegistrarFamily{{Name: "thief-test", Members: []entities.ClIDType{"rar-pol-a"}, UpdatedAt: time.Now().UTC()}}, nil, nil
+		})
+		assert.ErrorIs(t, err, entities.ErrRegistrarInFamily)
+		_, err = repo.GetFamily(ctx, "thief-test")
+		assert.ErrorIs(t, err, entities.ErrRegistrarFamilyNotFound)
+
+		// Dismissals: kept once, and forgotten together.
+		require.NoError(t, repo.DismissFamilySuggestions(ctx, []string{"add_member:x:y", "create_family:x"}, time.Now().UTC(), "ops"))
+		require.NoError(t, repo.DismissFamilySuggestions(ctx, []string{"add_member:x:y"}, time.Now().UTC(), "someone else"))
+		st, err = repo.FamilySuggestionState(ctx, nil)
+		require.NoError(t, err)
+		assert.Equal(t, []string{"add_member:x:y", "create_family:x"}, st.Dismissed)
+		require.NoError(t, repo.RestoreFamilySuggestions(ctx))
+		st, err = repo.FamilySuggestionState(ctx, nil)
+		require.NoError(t, err)
+		assert.Empty(t, st.Dismissed)
+
+		// Back to the families the rest of the test expects.
+		require.NoError(t, repo.DeleteFamily(ctx, "cat-test", func(*entities.RegistrarFamily) ([]entities.DomainEvent, error) { return nil, nil }))
+		restore := &entities.RegistrarFamily{Name: "acme-test", DisplayName: "Acme", Members: []entities.ClIDType{"rar-pol-a", "rar-pol-b"}, UpdatedAt: time.Now().UTC()}
+		require.NoError(t, repo.SaveFamily(ctx, restore, func(*entities.RegistrarFamily) ([]entities.DomainEvent, error) { return nil, nil }))
+
 		// The policy is assigned apart from the family.
 		var prev []string
 		assignFamily := func(family, policy string) error {

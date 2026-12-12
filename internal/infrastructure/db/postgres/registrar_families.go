@@ -4,9 +4,11 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"slices"
 	"time"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"github.com/onasunnymorning/domain-os/pkg/domain/entities"
 )
@@ -36,6 +38,29 @@ func (RegistrarFamilyRecord) TableName() string { return "registrar_families" }
 type RegistrarFamilyMemberRecord struct {
 	ClID   string `gorm:"primaryKey"`
 	Family string `gorm:"not null;size:32;index"`
+	// Source is how the registrar became a member: by hand, or by an
+	// accepted catalogue suggestion (entities.RegistrarFamily.CatalogueMembers).
+	Source string `gorm:"not null;size:16;default:manual"`
+}
+
+// How a registrar became a member of its family.
+const (
+	familyMemberManual    = "manual"
+	familyMemberCatalogue = "catalogue"
+)
+
+// RegistrarFamilySuggestionDismissalRecord is a catalogue suggestion an
+// administrator dismissed (entities.RegistrarFamilySuggestion.ID), so it is
+// not offered again.
+type RegistrarFamilySuggestionDismissalRecord struct {
+	ID          string    `gorm:"primaryKey;size:160"`
+	DismissedAt time.Time `gorm:"not null"`
+	DismissedBy string
+}
+
+// TableName pins the table name.
+func (RegistrarFamilySuggestionDismissalRecord) TableName() string {
+	return "registrar_family_suggestion_dismissals"
 }
 
 // TableName pins the table name.
@@ -99,15 +124,19 @@ func listFamilies(db *gorm.DB, name string) ([]*entities.RegistrarFamily, error)
 	if err := mq.Find(&members).Error; err != nil {
 		return nil, err
 	}
-	byFamily := map[string][]entities.ClIDType{}
+	byFamily, fromCatalogue := map[string][]entities.ClIDType{}, map[string][]entities.ClIDType{}
 	for _, m := range members {
 		byFamily[m.Family] = append(byFamily[m.Family], entities.ClIDType(m.ClID))
+		if m.Source == familyMemberCatalogue {
+			fromCatalogue[m.Family] = append(fromCatalogue[m.Family], entities.ClIDType(m.ClID))
+		}
 	}
 	out := make([]*entities.RegistrarFamily, len(recs))
 	for i, f := range recs {
 		out[i] = &entities.RegistrarFamily{
 			Name: f.Name, DisplayName: f.DisplayName, Description: f.Description, Members: byFamily[f.Name],
-			EPPPolicy: f.policy(legacyColumn), UpdatedAt: f.UpdatedAt.UTC(), UpdatedBy: f.UpdatedBy,
+			CatalogueMembers: fromCatalogue[f.Name],
+			EPPPolicy:        f.policy(legacyColumn), UpdatedAt: f.UpdatedAt.UTC(), UpdatedBy: f.UpdatedBy,
 		}
 		if out[i].Members == nil {
 			out[i].Members = []entities.ClIDType{}
@@ -174,10 +203,19 @@ func (r *EPPPolicyRepository) SaveFamily(ctx context.Context, f *entities.Regist
 			return err
 		}
 		rec := &RegistrarFamilyRecord{Name: f.Name, DisplayName: f.DisplayName, Description: f.Description, EPPPolicyMigrated: true, UpdatedAt: f.UpdatedAt, UpdatedBy: f.UpdatedBy}
-		f.EPPPolicy = ""
+		f.EPPPolicy, f.CatalogueMembers = "", nil
 		if before != nil && before.EPPPolicy != "" {
 			f.EPPPolicy = before.EPPPolicy
 			rec.EPPPolicy = &before.EPPPolicy
+		}
+		if before != nil {
+			// A member that stays keeps how it joined; one added here is
+			// added by hand.
+			for _, m := range f.Members {
+				if slices.Contains(before.CatalogueMembers, m) {
+					f.CatalogueMembers = append(f.CatalogueMembers, m)
+				}
+			}
 		}
 		evs, err := events(before)
 		if err != nil {
@@ -202,17 +240,192 @@ func (r *EPPPolicyRepository) SaveFamily(ctx context.Context, f *entities.Regist
 		if err := tx.Where("family = ?", f.Name).Delete(&RegistrarFamilyMemberRecord{}).Error; err != nil {
 			return err
 		}
-		for _, m := range members {
-			err := tx.Create(&RegistrarFamilyMemberRecord{ClID: m, Family: f.Name}).Error
-			if isForeignKeyViolation(err) {
-				return fmt.Errorf("family member %s: %w", m, entities.ErrRegistrarNotFound)
+		if err := insertFamilyMembers(tx, f); err != nil {
+			return err
+		}
+		return writeEvents(tx, evs)
+	})
+}
+
+// insertFamilyMembers writes f's members, each with how it joined.
+//
+// They go in a few statements, not one each: the caller holds the lock every
+// policy and family change waits for, and a catalogue family can have well
+// over a thousand members.
+func insertFamilyMembers(tx *gorm.DB, f *entities.RegistrarFamily) error {
+	if len(f.Members) == 0 {
+		return nil
+	}
+	fromCatalogue := make(map[entities.ClIDType]bool, len(f.CatalogueMembers))
+	for _, m := range f.CatalogueMembers {
+		fromCatalogue[m] = true
+	}
+	recs := make([]RegistrarFamilyMemberRecord, len(f.Members))
+	clids := make([]string, len(f.Members))
+	for i, m := range f.Members {
+		source := familyMemberManual
+		if fromCatalogue[m] {
+			source = familyMemberCatalogue
+		}
+		recs[i], clids[i] = RegistrarFamilyMemberRecord{ClID: m.String(), Family: f.Name, Source: source}, m.String()
+	}
+	// A member that is not a registrar is named before anything is written:
+	// a failed statement would end the transaction, and the foreign key's
+	// own message is not one to show. The key still guards a registrar
+	// deleted in between.
+	var known []string
+	if err := tx.Model(&Registrar{}).Where("cl_id IN ?", clids).Pluck("cl_id", &known).Error; err != nil {
+		return err
+	}
+	if len(known) < len(clids) {
+		for _, c := range clids {
+			if !slices.Contains(known, c) {
+				return fmt.Errorf("family member %s: %w", c, entities.ErrRegistrarNotFound)
 			}
-			if err != nil {
+		}
+	}
+	err := tx.CreateInBatches(recs, familyMemberBatch).Error
+	if isForeignKeyViolation(err) {
+		return fmt.Errorf("family %s: a member: %w", f.Name, entities.ErrRegistrarNotFound)
+	}
+	return err
+}
+
+// familyMemberBatch is how many members one INSERT writes: three bound
+// values each, well under Postgres's 65535 per statement.
+const familyMemberBatch = 1000
+
+// FamilySuggestionState implements repositories.RegistrarFamilyRepository.
+func (r *EPPPolicyRepository) FamilySuggestionState(ctx context.Context, ianaIDs []int) (*entities.RegistrarFamilySuggestionState, error) {
+	var st *entities.RegistrarFamilySuggestionState
+	// One snapshot, so the families, their members and the registrars are
+	// read as of one moment: under read committed each statement would see
+	// its own, and a family made in between would have members but not be
+	// there.
+	opts := &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true}
+	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var err error
+		st, err = familySuggestionStateIn(tx, ianaIDs)
+		return err
+	}, opts)
+	return st, err
+}
+
+func familySuggestionStateIn(tx *gorm.DB, ianaIDs []int) (*entities.RegistrarFamilySuggestionState, error) {
+	families, err := listFamilies(tx, "")
+	if err != nil {
+		return nil, err
+	}
+	st := &entities.RegistrarFamilySuggestionState{Families: families}
+	var catalogueMembers []string
+	for _, f := range families {
+		for _, m := range f.CatalogueMembers {
+			catalogueMembers = append(catalogueMembers, m.String())
+		}
+	}
+	q := tx.Model(&Registrar{}).Select("cl_id", "name", "gur_id").Order("cl_id")
+	switch {
+	case len(ianaIDs) > 0 && len(catalogueMembers) > 0:
+		q = q.Where("gur_id IN ? OR cl_id IN ?", ianaIDs, catalogueMembers)
+	case len(ianaIDs) > 0:
+		q = q.Where("gur_id IN ?", ianaIDs)
+	case len(catalogueMembers) > 0:
+		q = q.Where("cl_id IN ?", catalogueMembers)
+	default:
+		q = nil
+	}
+	if q != nil {
+		var rows []struct {
+			ClID  string
+			Name  string
+			GurID int
+		}
+		if err := q.Scan(&rows).Error; err != nil {
+			return nil, err
+		}
+		for _, row := range rows {
+			st.Registrars = append(st.Registrars, entities.RegistrarIdentity{ClID: entities.ClIDType(row.ClID), Name: row.Name, GurID: row.GurID})
+		}
+	}
+	if err := tx.Model(&RegistrarFamilySuggestionDismissalRecord{}).Order("id").Pluck("id", &st.Dismissed).Error; err != nil {
+		return nil, err
+	}
+	return st, nil
+}
+
+// ChangeFamilies implements repositories.RegistrarFamilyRepository.
+func (r *EPPPolicyRepository) ChangeFamilies(ctx context.Context, ianaIDs []int, plan func(*entities.RegistrarFamilySuggestionState) ([]*entities.RegistrarFamily, []entities.DomainEvent, error)) error {
+	return r.change(ctx, func(tx *gorm.DB) error {
+		st, err := familySuggestionStateIn(tx, ianaIDs)
+		if err != nil {
+			return err
+		}
+		stored := map[string]*entities.RegistrarFamily{}
+		for _, f := range st.Families {
+			stored[f.Name] = f
+		}
+		families, evs, err := plan(st)
+		if err != nil {
+			return err
+		}
+		names := make([]string, len(families))
+		var members []string
+		for i, f := range families {
+			names[i] = f.Name
+			for _, m := range f.Members {
+				members = append(members, m.String())
+			}
+			rec := &RegistrarFamilyRecord{Name: f.Name, DisplayName: f.DisplayName, Description: f.Description, EPPPolicyMigrated: true, UpdatedAt: f.UpdatedAt, UpdatedBy: f.UpdatedBy}
+			f.EPPPolicy = ""
+			if before := stored[f.Name]; before != nil && before.EPPPolicy != "" {
+				f.EPPPolicy = before.EPPPolicy
+				rec.EPPPolicy = &before.EPPPolicy
+			}
+			if err := tx.Save(rec).Error; err != nil {
+				return err
+			}
+		}
+		if len(names) == 0 {
+			return writeEvents(tx, evs)
+		}
+		// Every changed family's members go before any is written: a
+		// registrar moving between two of them is in one at a time.
+		if err := tx.Where("family IN ?", names).Delete(&RegistrarFamilyMemberRecord{}).Error; err != nil {
+			return err
+		}
+		if len(members) > 0 {
+			var taken []RegistrarFamilyMemberRecord
+			if err := tx.Where("cl_id IN ?", members).Order("cl_id").Find(&taken).Error; err != nil {
+				return err
+			}
+			if len(taken) > 0 {
+				return fmt.Errorf("%w: %s is in %s", entities.ErrRegistrarInFamily, taken[0].ClID, taken[0].Family)
+			}
+		}
+		for _, f := range families {
+			if err := insertFamilyMembers(tx, f); err != nil {
 				return err
 			}
 		}
 		return writeEvents(tx, evs)
 	})
+}
+
+// DismissFamilySuggestions implements repositories.RegistrarFamilyRepository.
+func (r *EPPPolicyRepository) DismissFamilySuggestions(ctx context.Context, ids []string, at time.Time, by string) error {
+	if len(ids) == 0 {
+		return nil
+	}
+	recs := make([]RegistrarFamilySuggestionDismissalRecord, len(ids))
+	for i, id := range ids {
+		recs[i] = RegistrarFamilySuggestionDismissalRecord{ID: id, DismissedAt: at, DismissedBy: by}
+	}
+	return r.db.WithContext(ctx).Clauses(clause.OnConflict{DoNothing: true}).Create(&recs).Error
+}
+
+// RestoreFamilySuggestions implements repositories.RegistrarFamilyRepository.
+func (r *EPPPolicyRepository) RestoreFamilySuggestions(ctx context.Context) error {
+	return r.db.WithContext(ctx).Where("1 = 1").Delete(&RegistrarFamilySuggestionDismissalRecord{}).Error
 }
 
 // DeleteFamily implements repositories.RegistrarFamilyRepository.

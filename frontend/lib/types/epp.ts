@@ -113,8 +113,52 @@ export interface RegistrarFamily {
   /** The EPP policy whose family limits cap the members together. Absent means none: the family only groups. */
   epp_policy?: string;
   members: string[];
+  /** The members that joined by an accepted catalogue suggestion; the others were added by hand. */
+  catalogue_members?: string[];
   updated_at: string;
   updated_by?: string;
+}
+
+export type RegistrarFamilySuggestionKind = 'create_family' | 'add_member' | 'move_member' | 'remove_member';
+
+/** A registrar as the catalogue of known groups matches it. */
+export interface SuggestedRegistrar {
+  clid: string;
+  name: string;
+  iana_id: number;
+}
+
+/** One change the shipped catalogue of known registrar groups would make (ADR 0025). */
+export interface RegistrarFamilySuggestion {
+  id: string;
+  kind: RegistrarFamilySuggestionKind;
+  /** The catalogue family the change is to. */
+  family: string;
+  display_name?: string;
+  description?: string;
+  /** Several only for create_family. */
+  registrars: SuggestedRegistrar[];
+  /** The family a move takes the registrar out of. */
+  from_family?: string;
+  /** It changes the members of a family that has an EPP policy: needs epp:policy:admin as well. */
+  changes_epp_limits?: boolean;
+}
+
+/** GET /registrar-family-suggestions */
+export interface RegistrarFamilySuggestions {
+  /** The day the shipped catalogue was last reviewed, YYYY-MM-DD. */
+  catalogue_as_of: string;
+  suggestions: RegistrarFamilySuggestion[];
+  /** How many more would be suggested if the dismissed ones were restored. */
+  dismissed: number;
+}
+
+/** POST /registrar-family-suggestions/apply: ids, or all. */
+export type ApplyRegistrarFamilySuggestionsRequest = { ids: string[] } | { all: true };
+
+export interface RegistrarFamilySuggestionsApplied {
+  applied: RegistrarFamilySuggestion[];
+  skipped: { id: string; reason: string }[];
 }
 
 /** GET /registrars/{clid}/epp/policy */

@@ -11,6 +11,7 @@ import type {
   AddEPPPasswordRequest,
   AddEPPPasswordResponse,
   AssignEPPPolicyRequest,
+  ApplyRegistrarFamilySuggestionsRequest,
   AssignFamilyEPPPolicyRequest,
   CreateEPPLoginRequest,
   EPPAllowedNetwork,
@@ -28,6 +29,8 @@ import type {
   EPPSessionListParams,
   EPPSessionListResponse,
   RegistrarFamily,
+  RegistrarFamilySuggestions,
+  RegistrarFamilySuggestionsApplied,
   RetireEPPCredentialRequest,
   SaveEPPPolicyRequest,
   SaveRegistrarFamilyRequest,
@@ -207,6 +210,25 @@ export async function assignRegistrarFamilyEPPPolicy(name: string, body: AssignF
 
 export async function deleteRegistrarFamily(name: string): Promise<void> {
   await apiClient.delete(`/registrar-families/${enc(name)}`);
+}
+
+/** What the shipped catalogue of known groups would change. Needs registrar:families:admin. */
+export async function getRegistrarFamilySuggestions(): Promise<RegistrarFamilySuggestions> {
+  const { data } = await apiClient.get('/registrar-family-suggestions');
+  return data;
+}
+
+export async function applyRegistrarFamilySuggestions(body: ApplyRegistrarFamilySuggestionsRequest): Promise<RegistrarFamilySuggestionsApplied> {
+  const { data } = await apiClient.post('/registrar-family-suggestions/apply', body);
+  return data;
+}
+
+export async function dismissRegistrarFamilySuggestions(ids: string[]): Promise<void> {
+  await apiClient.post('/registrar-family-suggestions/dismiss', { ids });
+}
+
+export async function restoreRegistrarFamilySuggestions(): Promise<void> {
+  await apiClient.post('/registrar-family-suggestions/restore');
 }
 
 // =============================================================================

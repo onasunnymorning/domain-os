@@ -10,6 +10,10 @@ import {
   addEPPAllowedNetwork,
   addEPPCertificatePin,
   addEPPPassword,
+  applyRegistrarFamilySuggestions,
+  dismissRegistrarFamilySuggestions,
+  getRegistrarFamilySuggestions,
+  restoreRegistrarFamilySuggestions,
   assignRegistrarEPPPolicy,
   assignRegistrarFamilyEPPPolicy,
   createEPPLogin,
@@ -42,6 +46,7 @@ import type {
   AddEPPAllowedNetworkRequest,
   AddEPPCertificatePinRequest,
   AddEPPPasswordRequest,
+  ApplyRegistrarFamilySuggestionsRequest,
   CreateEPPLoginRequest,
   EPPSessionListParams,
   SaveEPPPolicyRequest,
@@ -61,6 +66,8 @@ export const eppKeys = {
   families: () => ["epp", "families"] as const,
   family: (name: string) => ["epp", "families", name] as const,
   familyOf: (clid: string) => ["epp", "families", "of", clid] as const,
+  // Not under "families": a family's save invalidates it by name below.
+  familySuggestions: () => ["epp", "family-suggestions"] as const,
   expiringPins: (within: string) => ["epp", "expiring-pins", within] as const,
   createOutcomes: (clid: string) => ["epp", "create-outcomes", clid] as const,
 };
@@ -293,6 +300,7 @@ export function useSaveRegistrarFamily() {
       qc.invalidateQueries({ queryKey: ["epp", "policy"] });
       // The registrar list and a registrar's page show its family.
       qc.invalidateQueries({ queryKey: ["registrars"] });
+      qc.invalidateQueries({ queryKey: eppKeys.familySuggestions() });
     },
   });
 }
@@ -305,6 +313,8 @@ export function useAssignRegistrarFamilyEPPPolicy() {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: eppKeys.families() });
       qc.invalidateQueries({ queryKey: ["epp", "policy"] });
+      // Whether a suggestion changes EPP limits depends on the family's policy.
+      qc.invalidateQueries({ queryKey: eppKeys.familySuggestions() });
     },
   });
 }
@@ -318,7 +328,54 @@ export function useDeleteRegistrarFamily() {
       qc.invalidateQueries({ queryKey: ["epp", "policy"] });
       // The registrar list and a registrar's page show its family.
       qc.invalidateQueries({ queryKey: ["registrars"] });
+      qc.invalidateQueries({ queryKey: eppKeys.familySuggestions() });
     },
+  });
+}
+
+/**
+ * What the catalogue of known registrar groups would change. Needs
+ * registrar:families:admin; without it the API answers 403, which is not
+ * retried: the caller shows nothing. Anything else is retried twice, so a
+ * first request that went out before the access token was there (401) does
+ * not hide the suggestions from someone who may see them.
+ */
+export function useRegistrarFamilySuggestions(enabled = true) {
+  return useQuery({ queryKey: eppKeys.familySuggestions(), queryFn: getRegistrarFamilySuggestions, enabled, retry: retryUnlessForbidden });
+}
+
+/** Up to two retries, none for a 403: asking again does not grant a permission. */
+export function retryUnlessForbidden(failures: number, error: unknown): boolean {
+  return (error as { response?: { status?: number } } | null)?.response?.status !== 403 && failures < 2;
+}
+
+export function useApplyRegistrarFamilySuggestions() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: ApplyRegistrarFamilySuggestionsRequest) => applyRegistrarFamilySuggestions(body),
+    // Also after a failure: what is due may have changed.
+    onSettled: () => {
+      qc.invalidateQueries({ queryKey: eppKeys.familySuggestions() });
+      qc.invalidateQueries({ queryKey: eppKeys.families() });
+      qc.invalidateQueries({ queryKey: ["epp", "policy"] });
+      qc.invalidateQueries({ queryKey: ["registrars"] });
+    },
+  });
+}
+
+export function useDismissRegistrarFamilySuggestions() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (ids: string[]) => dismissRegistrarFamilySuggestions(ids),
+    onSettled: () => qc.invalidateQueries({ queryKey: eppKeys.familySuggestions() }),
+  });
+}
+
+export function useRestoreRegistrarFamilySuggestions() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => restoreRegistrarFamilySuggestions(),
+    onSettled: () => qc.invalidateQueries({ queryKey: eppKeys.familySuggestions() }),
   });
 }
 

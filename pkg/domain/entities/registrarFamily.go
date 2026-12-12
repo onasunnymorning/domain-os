@@ -60,8 +60,13 @@ type RegistrarFamily struct {
 	// the family keeps it.
 	EPPPolicy string     `json:"epp_policy,omitempty"`
 	Members   []ClIDType `json:"members"`
-	UpdatedAt time.Time  `json:"updated_at"`
-	UpdatedBy string     `json:"updated_by,omitempty"`
+	// CatalogueMembers are the members that joined by an accepted catalogue
+	// suggestion (RegistrarFamilyCatalogue); the others were added by hand.
+	// Only these are ever suggested for removal. A save of the family keeps
+	// it for the members that stay.
+	CatalogueMembers []ClIDType `json:"catalogue_members,omitempty"`
+	UpdatedAt        time.Time  `json:"updated_at"`
+	UpdatedBy        string     `json:"updated_by,omitempty"`
 }
 
 // RegistrarFamilyRef names a registrar's family where the registrar is shown.
