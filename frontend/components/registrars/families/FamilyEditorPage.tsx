@@ -34,6 +34,11 @@ export function memberNamedIn(message: string, members: string[]): string | unde
   return members.find((c) => c === m[1]);
 }
 
+/** What a save of the family itself writes, as one comparable value: its names and its members, in any order. */
+function familyRecord(displayName: string, description: string, members: string[]): string {
+  return JSON.stringify([displayName, description, [...members].sort()]);
+}
+
 /** Creating (its own route) or editing the family `name`. */
 export function FamilyEditorPage({ name = "", creating = false }: { name?: string; creating?: boolean }) {
   const router = useRouter();
@@ -47,49 +52,64 @@ export function FamilyEditorPage({ name = "", creating = false }: { name?: strin
   // What the form was built on: the family's version and its policy. A later
   // refetch does not move it, so a save never undoes a policy change someone
   // else made meanwhile just because this form still shows the old one.
-  const [loaded, setLoaded] = useState<{ at: number; updatedAt: string; policy: string } | null>(null);
+  const [loaded, setLoaded] = useState<{ at: number; updatedAt: string; policy: string; record: string } | null>(null);
   if (fetchedAt !== null && family.data && loaded?.at !== fetchedAt) {
-    setLoaded({ at: fetchedAt, updatedAt: family.data.updated_at, policy: family.data.epp_policy ?? "" });
+    setLoaded({
+      at: fetchedAt,
+      updatedAt: family.data.updated_at,
+      policy: family.data.epp_policy ?? "",
+      record: familyRecord(family.data.display_name ?? "", family.data.description ?? "", family.data.members ?? []),
+    });
   }
   // The version this page last saved. Once set, the family exists: a second
   // save (after a failed policy change) replaces it instead of creating it.
   const [savedVersion, setSavedVersion] = useState<string | null>(null);
+  const [savedName, setSavedName] = useState("");
   const [conflict, setConflict] = useState(false);
 
   const onSave = async (v: FamilyFormValues) => {
     setMemberError(null);
     setConflict(false);
-    try {
-      const saved = await save.mutateAsync({
-        name: v.name,
-        body: { display_name: v.displayName, description: v.description, members: v.members },
-        createOnly: creating && savedVersion === null,
-        ifUnchangedSince: savedVersion ?? (creating ? undefined : loaded?.updatedAt),
-      });
-      // The form now stands on the version just saved, so a second save
-      // (after a failed policy change, below) is not taken for a conflict.
-      setSavedVersion(saved.updated_at);
-    } catch (err) {
-      // A 412 on an edit means someone saved first. On a create it means the
-      // name is taken (or built in): the API's message says so, in the toast.
-      if ((!creating || savedVersion !== null) && isVersionConflict(err)) {
-        setConflict(true);
+    const policyChanged = v.policy !== (creating ? "" : loaded?.policy ?? "");
+    // A change of the policy alone is not a change of the family: it is not
+    // saved again, so someone who may assign policies (epp:policy:admin) but
+    // not change families can do so here.
+    const policyOnly = !creating && policyChanged && loaded !== null && familyRecord(v.displayName, v.description, v.members) === loaded.record;
+    if (!policyOnly) {
+      try {
+        const saved = await save.mutateAsync({
+          name: v.name,
+          body: { display_name: v.displayName, description: v.description, members: v.members },
+          createOnly: creating && savedVersion === null,
+          ifUnchangedSince: savedVersion ?? (creating ? undefined : loaded?.updatedAt),
+        });
+        // The form now stands on the version just saved, so a second save
+        // (after a failed policy change, below) is not taken for a conflict.
+        setSavedVersion(saved.updated_at);
+        setSavedName(v.name);
+      } catch (err) {
+        // A 412 on an edit means someone saved first. On a create it means the
+        // name is taken (or built in): the API's message says so, in the toast.
+        if ((!creating || savedVersion !== null) && isVersionConflict(err)) {
+          setConflict(true);
+          return;
+        }
+        const msg = eppErrorMessage(err, "Could not save the family");
+        const clid = memberNamedIn(msg, v.members);
+        if (clid) setMemberError({ clid, message: msg });
+        toast.error(msg);
         return;
       }
-      const msg = eppErrorMessage(err, "Could not save the family");
-      const clid = memberNamedIn(msg, v.members);
-      if (clid) setMemberError({ clid, message: msg });
-      toast.error(msg);
-      return;
     }
     // The policy is assigned apart from the family, under its own
     // permission, and only when it was changed. The family is saved by now:
     // if this fails, say so and keep the form, so saving again retries it.
-    if (v.policy !== (creating ? "" : loaded?.policy ?? "")) {
+    if (policyChanged) {
       try {
         await assign.mutateAsync({ name: v.name, policy: v.policy });
       } catch (err) {
-        toast.error(`Family ${v.name} was saved, but its EPP policy was not changed: ${eppErrorMessage(err, "the request failed")}`);
+        const reason = eppErrorMessage(err, "the request failed");
+        toast.error(policyOnly ? `The EPP policy of family ${v.name} was not changed: ${reason}` : `Family ${v.name} was saved, but its EPP policy was not changed: ${reason}`);
         return;
       }
     }
@@ -127,7 +147,18 @@ export function FamilyEditorPage({ name = "", creating = false }: { name?: strin
         </div>
 
         {creating ? (
+          <>
+          {conflict && (
+            <div role="alert" className="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
+              Family {savedName} was created, and then changed by someone else, so this save was not applied.{" "}
+              <Link href={`/registrar-families/${encodeURIComponent(savedName)}`} className="font-medium underline">
+                Open the family
+              </Link>{" "}
+              to see it as it is now and make your change there.
+            </div>
+          )}
           <FamilyForm mode="create" initial={{ name: "", displayName: "", description: "", policy: "", members: [] }} saving={save.isPending || assign.isPending} memberError={memberError} nameLocked={savedVersion !== null} onSave={onSave} />
+          </>
         ) : initialError ? (
           <div className="rounded-md border border-red-300 bg-red-50 p-4 text-sm text-red-800 dark:border-red-900 dark:bg-red-950/40 dark:text-red-300">
             {eppErrorMessage(initialError, "Could not load the family.")}
