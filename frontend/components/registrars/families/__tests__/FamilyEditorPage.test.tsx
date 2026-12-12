@@ -94,6 +94,39 @@ describe('FamilyEditorPage', () => {
     expect(assign).toHaveBeenCalledTimes(2);
   });
 
+  it('names the family to open when the retry of a create finds it changed by someone else', async () => {
+    assign.mockRejectedValueOnce({ response: { status: 403, data: { error: 'no' } } });
+    form.values = values({ policy: 'gold' });
+    render(<FamilyEditorPage creating />);
+    fireEvent.click(screen.getByText('submit'));
+    await waitFor(() => expect(toast.error).toHaveBeenCalled());
+
+    save.mockRejectedValueOnce({ response: { status: 412, data: { error: 'changed' } } });
+    fireEvent.click(screen.getByText('submit'));
+    const notice = await screen.findByRole('alert');
+    expect(notice).toHaveTextContent(/Family acme was created, and then changed by someone else/);
+    expect(screen.getByRole('link', { name: 'Open the family' })).toHaveAttribute('href', '/registrar-families/acme');
+    expect(assign).toHaveBeenCalledTimes(1);
+  });
+
+  it('changes the policy alone without saving the family, which needs another permission', async () => {
+    const query = { data: { name: 'acme', display_name: 'Acme Group', epp_policy: 'gold', members: ['rar-b', 'rar-a'], updated_at: '2026-12-12T09:00:00Z' }, dataUpdatedAt: Date.now() + 1000, isFetching: false };
+    vi.mocked(hooks.useRegistrarFamily).mockReturnValue(query as any);
+    form.values = values({ policy: '', members: ['rar-a', 'rar-b'] });
+    render(<FamilyEditorPage name="acme" />);
+    fireEvent.click(screen.getByText('submit'));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Family acme saved.'));
+    expect(save).not.toHaveBeenCalled();
+    expect(assign).toHaveBeenCalledWith({ name: 'acme', policy: '' });
+
+    // Refused, it says only the policy was at stake.
+    assign.mockRejectedValueOnce({ response: { status: 403, data: { error: 'this action requires the epp:policy:admin permission' } } });
+    fireEvent.click(screen.getByText('submit'));
+    await waitFor(() => expect(toast.error).toHaveBeenCalled());
+    expect(vi.mocked(toast.error).mock.calls[0][0]).toMatch(/^The EPP policy of family acme was not changed: /);
+    expect(save).not.toHaveBeenCalled();
+  });
+
   it('leaves the policy alone when the form did not change it, whatever it has become meanwhile', async () => {
     // The form loaded the family with gold; someone removed the policy since, and the query refetched.
     const loadedAt = Date.now() + 1000;

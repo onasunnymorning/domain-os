@@ -242,7 +242,7 @@ func (r *EPPPolicyRepository) DeletePolicy(ctx context.Context, name string, eve
 		if legacy {
 			// A family a release before ADR 0025 wrote since the migration
 			// ran still has its policy in the legacy column
-			// (legacyFamilyPolicies), and is as much assigned it.
+			// (familyRow.policy), and is as much assigned it.
 			var unmigrated []string
 			if err := tx.Raw("SELECT name FROM registrar_families WHERE epp_policy_migrated = false AND policy = ? ORDER BY name LIMIT 5", name).Scan(&unmigrated).Error; err != nil {
 				return err
