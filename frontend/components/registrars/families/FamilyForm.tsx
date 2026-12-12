@@ -57,7 +57,11 @@ export function FamilyForm({
   // The family's current policy is offered even when the policies cannot be
   // listed (that needs epp:policy:admin), so the form never drops it.
   const policyNames = (policies.data ?? []).map((p) => p.name);
-  const policyOptions = v.policy && !policyNames.includes(v.policy) ? [v.policy, ...policyNames] : policyNames;
+  // It stays offered whatever is selected, so a choice of "None" made by
+  // mistake can be put back.
+  const policyOptions = [initial.policy, v.policy]
+    .filter((p, i, own) => p && !policyNames.includes(p) && own.indexOf(p) === i)
+    .concat(policyNames);
   const describe = (name: string) => policies.data?.find((p) => p.name === name)?.description;
   const found = (() => {
     const list = candidates.data?.Data ?? [];
@@ -95,7 +99,9 @@ export function FamilyForm({
               id="family-name"
               value={v.name}
               onChange={(e) => setV((s) => ({ ...s, name: e.target.value }))}
-              disabled={mode === "edit" || nameLocked}
+              // Fixed while a save is on its way too: the version that save
+              // returns belongs to the name it was sent with.
+              disabled={mode === "edit" || nameLocked || saving}
               className="max-w-xs font-mono"
               placeholder="acme-group"
             />
