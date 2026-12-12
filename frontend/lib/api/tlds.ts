@@ -33,6 +33,8 @@ export interface TLDListResponse {
   Data: TLD[];
   Meta?: {
     Cursor?: string;
+    /** The next page's cursor; empty on the last page. */
+    PageCursor?: string;
     Count?: number;
     PageSize?: number;
     Filter?: any;

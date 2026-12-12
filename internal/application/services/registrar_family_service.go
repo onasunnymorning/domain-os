@@ -215,13 +215,7 @@ func (s *RegistrarFamilyService) Report(ctx context.Context, filter entities.Reg
 	if !filter.CreatedAfter.IsZero() && !filter.CreatedBefore.IsZero() && !filter.CreatedAfter.Before(filter.CreatedBefore) {
 		return nil, fmt.Errorf("%w: created_after must be before created_before", entities.ErrInvalidRegistrarFamily)
 	}
-	// The counts first: a family made between the two reads is then listed
-	// with no domains, rather than its domains counted as unaffiliated.
-	counts, err := s.repo.FamilyDomainCounts(ctx, filter)
-	if err != nil {
-		return nil, err
-	}
-	families, err := s.repo.ListFamilies(ctx)
+	families, counts, err := s.repo.FamilyDomainCounts(ctx, filter)
 	if err != nil {
 		return nil, err
 	}

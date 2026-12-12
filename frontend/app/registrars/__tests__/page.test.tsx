@@ -15,6 +15,8 @@ import { RegistrarStatus, IANARegistrarStatus } from '@/lib/types/registrar';
 // Mock the hooks and components
 vi.mock('@/lib/hooks/useRegistrars');
 vi.mock('@/lib/hooks/useTLDs');
+// The report has its own tests; here it would only need more of the hooks above.
+vi.mock('@/components/registrars/families/FamilyReportCard', () => ({ FamilyReportCard: () => null }));
 vi.mock('@/lib/hooks/useEPP', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/lib/hooks/useEPP')>();
   return { ...actual, useRegistrarFamilies: vi.fn(), useRegistrarFamilySuggestions: vi.fn(() => ({ data: undefined })), useRegistrarFamilyReport: vi.fn(() => ({ data: undefined, isLoading: true })) };

@@ -13193,7 +13193,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "members": {
-                    "description": "Members is how many registrars the family has; absent on the\nunaffiliated row, where only those with domains are known.",
+                    "description": "Members is how many registrars the family has, 0 for one with none;\nabsent on the unaffiliated row, where only those with domains are\nknown.",
                     "type": "integer"
                 },
                 "share": {
@@ -14817,17 +14817,16 @@ const docTemplate = `{
             "type": "integer",
             "format": "int64",
             "enum": [
+                -9223372036854775808,
+                9223372036854775807,
                 1,
                 1000,
                 1000000,
                 1000000000,
                 60000000000,
                 3600000000000,
-                1,
-                1000,
-                1000000,
-                1000000000,
-                60000000000,
+                -9223372036854775808,
+                9223372036854775807,
                 1,
                 1000,
                 1000000,
@@ -14842,17 +14841,16 @@ const docTemplate = `{
                 3600000000000
             ],
             "x-enum-varnames": [
+                "minDuration",
+                "maxDuration",
                 "Nanosecond",
                 "Microsecond",
                 "Millisecond",
                 "Second",
                 "Minute",
                 "Hour",
-                "Nanosecond",
-                "Microsecond",
-                "Millisecond",
-                "Second",
-                "Minute",
+                "minDuration",
+                "maxDuration",
                 "Nanosecond",
                 "Microsecond",
                 "Millisecond",

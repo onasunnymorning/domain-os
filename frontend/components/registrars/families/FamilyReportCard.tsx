@@ -8,7 +8,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { EPPSectionHeader } from "@/components/epp/EPPSectionHeader";
 import { eppErrorMessage, useRegistrarFamilyReport } from "@/lib/hooks/useEPP";
-import { useTLDs } from "@/lib/hooks/useTLDs";
+import { useAllTLDNames } from "@/lib/hooks/useTLDs";
 import type { RegistrarFamilyReportParams, RegistrarFamilyReportRow } from "@/lib/types/epp";
 
 const ALL_TLDS = "__all__";
@@ -69,7 +69,7 @@ function Row({ row, label }: { row: RegistrarFamilyReportRow; label: React.React
 export function FamilyReportCard() {
   const [tld, setTld] = useState(ALL_TLDS);
   const [period, setPeriod] = useState<(typeof PERIODS)[number]["value"]>("all");
-  const { data: tlds } = useTLDs({ pagesize: 1000 });
+  const { data: tlds } = useAllTLDNames();
 
   const params = useMemo(() => {
     const p: RegistrarFamilyReportParams = {};
@@ -94,9 +94,9 @@ export function FamilyReportCard() {
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value={ALL_TLDS}>All TLDs</SelectItem>
-                {tlds?.Data?.map((t: { Name: string }) => (
-                  <SelectItem key={t.Name} value={t.Name}>
-                    .{t.Name}
+                {tlds?.map((name) => (
+                  <SelectItem key={name} value={name}>
+                    .{name}
                   </SelectItem>
                 ))}
               </SelectContent>

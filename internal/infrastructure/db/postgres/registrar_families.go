@@ -495,23 +495,36 @@ func migrateRegistrarFamilyEPPPolicy(db *gorm.DB) error {
 
 // FamilyDomainCounts implements repositories.RegistrarFamilyRepository: one
 // grouped pass over the domains, each joined to its registrar's family.
-func (r *EPPPolicyRepository) FamilyDomainCounts(ctx context.Context, filter entities.RegistrarFamilyReportFilter) ([]entities.RegistrarFamilyDomainCount, error) {
-	q := r.db.WithContext(ctx).Table("domains AS d").
-		Select("COALESCE(m.family, '') AS family, COUNT(DISTINCT d.cl_id) AS registrars, COUNT(*) AS domains").
-		Joins("LEFT JOIN registrar_family_members m ON m.cl_id = d.cl_id").
-		Group("COALESCE(m.family, '')").Order("family")
-	if filter.TLD != "" {
-		q = q.Where("d.tld_name = ?", filter.TLD)
-	}
-	if !filter.CreatedAfter.IsZero() {
-		q = q.Where("d.created_at > ?", filter.CreatedAfter)
-	}
-	if !filter.CreatedBefore.IsZero() {
-		q = q.Where("d.created_at < ?", filter.CreatedBefore)
-	}
+func (r *EPPPolicyRepository) FamilyDomainCounts(ctx context.Context, filter entities.RegistrarFamilyReportFilter) ([]*entities.RegistrarFamily, []entities.RegistrarFamilyDomainCount, error) {
+	var families []*entities.RegistrarFamily
 	var rows []entities.RegistrarFamilyDomainCount
-	if err := q.Scan(&rows).Error; err != nil {
-		return nil, err
+	// One snapshot for the counts and the families: a registrar that moves
+	// between two families meanwhile is a member of the one its domains are
+	// counted in.
+	opts := &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true}
+	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		q := tx.Table("domains AS d").
+			Select("COALESCE(m.family, '') AS family, COUNT(DISTINCT d.cl_id) AS registrars, COUNT(*) AS domains").
+			Joins("LEFT JOIN registrar_family_members m ON m.cl_id = d.cl_id").
+			Group("COALESCE(m.family, '')").Order("family")
+		if filter.TLD != "" {
+			q = q.Where("d.tld_name = ?", filter.TLD)
+		}
+		if !filter.CreatedAfter.IsZero() {
+			q = q.Where("d.created_at > ?", filter.CreatedAfter)
+		}
+		if !filter.CreatedBefore.IsZero() {
+			q = q.Where("d.created_at < ?", filter.CreatedBefore)
+		}
+		if err := q.Scan(&rows).Error; err != nil {
+			return err
+		}
+		var err error
+		families, err = listFamilies(tx, "")
+		return err
+	}, opts)
+	if err != nil {
+		return nil, nil, err
 	}
-	return rows, nil
+	return families, rows, nil
 }

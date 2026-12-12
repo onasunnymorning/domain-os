@@ -46,9 +46,10 @@ type RegistrarFamilyReportRow struct {
 	// Family and DisplayName are empty on the unaffiliated row.
 	Family      string `json:"family,omitempty"`
 	DisplayName string `json:"display_name,omitempty"`
-	// Members is how many registrars the family has; absent on the
-	// unaffiliated row, where only those with domains are known.
-	Members int `json:"members,omitempty"`
+	// Members is how many registrars the family has, 0 for one with none;
+	// absent on the unaffiliated row, where only those with domains are
+	// known.
+	Members *int `json:"members,omitempty"`
 	// ActiveRegistrars is how many of them sponsor at least one of the
 	// domains counted.
 	ActiveRegistrars int64 `json:"active_registrars"`
@@ -58,14 +59,14 @@ type RegistrarFamilyReportRow struct {
 }
 
 // NewRegistrarFamilyReport builds the report from the families and the
-// counts by family. A count for a family that is not in families (deleted
-// between the two reads) is counted as unaffiliated, which is what its
-// registrars now are.
+// counts by family, read as of one moment. A count for a family that is not
+// in families is counted as unaffiliated.
 func NewRegistrarFamilyReport(filter RegistrarFamilyReportFilter, families []*RegistrarFamily, counts []RegistrarFamilyDomainCount) *RegistrarFamilyReport {
 	rep := &RegistrarFamilyReport{Filter: filter, Families: make([]RegistrarFamilyReportRow, len(families))}
 	row := map[string]*RegistrarFamilyReportRow{}
 	for i, f := range families {
-		rep.Families[i] = RegistrarFamilyReportRow{Family: f.Name, DisplayName: f.DisplayName, Members: len(f.Members)}
+		members := len(f.Members)
+		rep.Families[i] = RegistrarFamilyReportRow{Family: f.Name, DisplayName: f.DisplayName, Members: &members}
 		row[f.Name] = &rep.Families[i]
 	}
 	for _, c := range counts {

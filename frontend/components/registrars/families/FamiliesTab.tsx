@@ -77,7 +77,8 @@ export function FamiliesTab() {
         )}
       </CardContent>
     </Card>
-    {(q.data ?? []).length > 0 && <FamilyReportCard />}
+    {/* Also with no family: every domain is then on the "in no family" line. */}
+    <FamilyReportCard />
     </div>
   );
 }

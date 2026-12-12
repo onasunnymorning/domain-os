@@ -265,7 +265,8 @@ func TestRegistrarFamilyReport(t *testing.T) {
 	rep, err := svc.Report(ctx, entities.RegistrarFamilyReportFilter{TLD: "example"})
 	require.NoError(t, err)
 	assert.Equal(t, int64(4), rep.Domains)
-	assert.Equal(t, []entities.RegistrarFamilyReportRow{{Family: "acme", DisplayName: "Acme Group", Members: 2, ActiveRegistrars: 1, Domains: 3, Share: 0.75}}, rep.Families)
+	two := 2
+	assert.Equal(t, []entities.RegistrarFamilyReportRow{{Family: "acme", DisplayName: "Acme Group", Members: &two, ActiveRegistrars: 1, Domains: 3, Share: 0.75}}, rep.Families)
 	assert.Equal(t, entities.RegistrarFamilyReportRow{ActiveRegistrars: 2, Domains: 1, Share: 0.25}, rep.Unaffiliated)
 
 	now := time.Now()

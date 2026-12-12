@@ -196,22 +196,27 @@ func TestEPPPolicyRepository(t *testing.T) {
 			name := fmt.Sprintf("famrep%d.famreptld", i)
 			require.NoError(t, tx.Create(&Domain{RoID: int64(990000001 + i), Name: name, OriginalName: name, UName: name, ClID: d.clid, TLDName: "famreptld", ExpiryDate: time.Now().AddDate(1, 0, 0), CreatedAt: d.created}).Error)
 		}
-		counts, err := repo.FamilyDomainCounts(ctx, entities.RegistrarFamilyReportFilter{TLD: "famreptld"})
+		reported, counts, err := repo.FamilyDomainCounts(ctx, entities.RegistrarFamilyReportFilter{TLD: "famreptld"})
 		require.NoError(t, err)
 		assert.Equal(t, []entities.RegistrarFamilyDomainCount{
 			{Family: "", Registrars: 1, Domains: 1},
 			{Family: "acme-test", Registrars: 2, Domains: 3},
 		}, counts)
-		counts, err = repo.FamilyDomainCounts(ctx, entities.RegistrarFamilyReportFilter{TLD: "famreptld", CreatedBefore: time.Now().UTC().AddDate(-1, 0, 0)})
+		var names []string
+		for _, f := range reported {
+			names = append(names, f.Name)
+		}
+		assert.Contains(t, names, "acme-test", "the families come with the counts")
+		_, counts, err = repo.FamilyDomainCounts(ctx, entities.RegistrarFamilyReportFilter{TLD: "famreptld", CreatedBefore: time.Now().UTC().AddDate(-1, 0, 0)})
 		require.NoError(t, err)
 		assert.Equal(t, []entities.RegistrarFamilyDomainCount{{Family: "acme-test", Registrars: 1, Domains: 1}}, counts)
-		counts, err = repo.FamilyDomainCounts(ctx, entities.RegistrarFamilyReportFilter{TLD: "famreptld", CreatedAfter: time.Now().UTC().AddDate(-1, 0, 0)})
+		_, counts, err = repo.FamilyDomainCounts(ctx, entities.RegistrarFamilyReportFilter{TLD: "famreptld", CreatedAfter: time.Now().UTC().AddDate(-1, 0, 0)})
 		require.NoError(t, err)
 		assert.Equal(t, []entities.RegistrarFamilyDomainCount{{Family: "", Registrars: 1, Domains: 1}, {Family: "acme-test", Registrars: 2, Domains: 2}}, counts)
-		counts, err = repo.FamilyDomainCounts(ctx, entities.RegistrarFamilyReportFilter{TLD: "no-such-tld"})
+		_, counts, err = repo.FamilyDomainCounts(ctx, entities.RegistrarFamilyReportFilter{TLD: "no-such-tld"})
 		require.NoError(t, err)
 		assert.Empty(t, counts)
-		all, err := repo.FamilyDomainCounts(ctx, entities.RegistrarFamilyReportFilter{})
+		_, all, err := repo.FamilyDomainCounts(ctx, entities.RegistrarFamilyReportFilter{})
 		require.NoError(t, err)
 		assert.NotEmpty(t, all, "every domain, whatever its TLD")
 		require.NoError(t, tx.Where("tld_name = ?", "famreptld").Delete(&Domain{}).Error)

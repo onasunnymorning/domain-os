@@ -299,8 +299,12 @@ func (r *EPPPolicies) DeleteFamily(_ context.Context, name string, events func(*
 	return nil
 }
 
-func (r *EPPPolicies) FamilyDomainCounts(context.Context, entities.RegistrarFamilyReportFilter) ([]entities.RegistrarFamilyDomainCount, error) {
+func (r *EPPPolicies) FamilyDomainCounts(ctx context.Context, _ entities.RegistrarFamilyReportFilter) ([]*entities.RegistrarFamily, []entities.RegistrarFamilyDomainCount, error) {
+	families, err := r.ListFamilies(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return slices.Clone(r.DomainCounts), nil
+	return families, slices.Clone(r.DomainCounts), nil
 }

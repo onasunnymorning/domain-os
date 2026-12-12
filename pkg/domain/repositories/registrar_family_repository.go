@@ -57,5 +57,8 @@ type RegistrarFamilyRepository interface {
 	// FamilyDomainCounts counts the domains filter keeps by the family of
 	// their sponsoring registrar; the entry with no family is the domains
 	// of the registrars in none. A family with no such domain has no entry.
-	FamilyDomainCounts(ctx context.Context, filter entities.RegistrarFamilyReportFilter) ([]entities.RegistrarFamilyDomainCount, error)
+	// The families are returned with the counts, both as of one moment, so
+	// a registrar that changes family meanwhile is counted, and listed, in
+	// one of them.
+	FamilyDomainCounts(ctx context.Context, filter entities.RegistrarFamilyReportFilter) ([]*entities.RegistrarFamily, []entities.RegistrarFamilyDomainCount, error)
 }

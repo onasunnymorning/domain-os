@@ -26,7 +26,7 @@ describe('formatShare', () => {
 describe('FamilyReportCard', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    vi.mocked(tldHooks.useTLDs).mockReturnValue({ data: { Data: [{ Name: 'example' }] } } as any);
+    vi.mocked(tldHooks.useAllTLDNames).mockReturnValue({ data: ['example'] } as any);
   });
 
   it('lists every family with its domains and share, then the registrars in no family', () => {
@@ -39,7 +39,7 @@ describe('FamilyReportCard', () => {
         families: [
           { family: 'big', members: 1, active_registrars: 1, domains: 1000, share: 0.5 },
           { family: 'acme', display_name: 'Acme Group', members: 3, active_registrars: 2, domains: 600, share: 0.3 },
-          { family: 'empty', members: 1, active_registrars: 0, domains: 0, share: 0 },
+          { family: 'empty', members: 0, active_registrars: 0, domains: 0, share: 0 },
         ],
         unaffiliated: { active_registrars: 7, domains: 400, share: 0.2 },
       },
@@ -55,6 +55,7 @@ describe('FamilyReportCard', () => {
     expect(within(rows[1]).getByText('600')).toBeInTheDocument();
     expect(within(rows[1]).getByText('30.0%')).toBeInTheDocument();
     expect(within(rows[2]).getByText('0%')).toBeInTheDocument();
+    expect(within(rows[2]).getByText('0 of 0')).toBeInTheDocument();
     expect(within(rows[3]).getByText('In no family')).toBeInTheDocument();
     expect(within(rows[3]).getByText('7')).toBeInTheDocument();
     expect(within(rows[3]).getByText('20.0%')).toBeInTheDocument();
