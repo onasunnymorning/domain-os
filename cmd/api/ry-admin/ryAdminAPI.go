@@ -13,6 +13,7 @@ import (
 
 	"github.com/onasunnymorning/domain-os/cmd/api/ry-admin/config"
 	"github.com/onasunnymorning/domain-os/internal/application/interfaces"
+	"github.com/onasunnymorning/domain-os/internal/application/registrarcatalogue"
 	appservices "github.com/onasunnymorning/domain-os/internal/application/services"
 	"github.com/onasunnymorning/domain-os/internal/askg"
 	anthropicprovider "github.com/onasunnymorning/domain-os/internal/askg/provider/anthropic"
@@ -433,7 +434,13 @@ func main() {
 	// take the same lock (ADR 0025).
 	eppPolicyRepo := postgres.NewEPPPolicyRepository(gormDB)
 	rest.NewEPPPoliciesController(r, appservices.NewEPPPolicyService(eppPolicyRepo, eppPolicyRepo, registrarRepo, postgres.NewEPPCreateOutcomeRepository(gormDB)), authMiddleware)
-	rest.NewRegistrarFamiliesController(r, appservices.NewRegistrarFamilyService(eppPolicyRepo, registrarRepo), authMiddleware)
+	// The catalogue of known registrar groups ships in the binary; what it
+	// would change is offered as suggestions (ADR 0025).
+	registrarFamilyCatalogue, err := registrarcatalogue.Load()
+	if err != nil {
+		log.Fatalf("registrar family catalogue: %v", err)
+	}
+	rest.NewRegistrarFamiliesController(r, appservices.NewRegistrarFamilyService(eppPolicyRepo, registrarRepo, registrarFamilyCatalogue), authMiddleware)
 	// RDAP publication policies (ADR 0021): the RDAP servers reload them
 	// within RDAP_POLICY_REFRESH_INTERVAL.
 	rest.NewRDAPPublicationController(r, appservices.NewRDAPPublicationPolicyService(postgres.NewRDAPPublicationPolicyRepository(gormDB), tldRepo), authMiddleware)

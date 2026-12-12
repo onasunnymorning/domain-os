@@ -90,7 +90,7 @@ func TestRegistrarFamiliesLimitedFamilyNeedsPolicyPermission(t *testing.T) {
 
 	// The same repository, for a caller who holds both.
 	both := gin.New()
-	NewRegistrarFamiliesController(both, services.NewRegistrarFamilyService(repo, policyRegistrars{}), func(c *gin.Context) {
+	NewRegistrarFamiliesController(both, services.NewRegistrarFamilyService(repo, policyRegistrars{}, nil), func(c *gin.Context) {
 		c.Request = c.Request.WithContext(appcontext.WithAuthScopes(c.Request.Context(), []string{ScopeRegistrarFamiliesAdmin, ScopeEPPPolicyAdmin}))
 		c.Next()
 	})
@@ -122,4 +122,30 @@ func TestRegistrarFamiliesConditionalSave(t *testing.T) {
 
 	version := f.UpdatedAt.Format("2006-01-02T15:04:05.999999999Z07:00")
 	assert.Equal(t, http.StatusOK, with("If-Match", `"`+version+`"`, `{"members":["rar-b"]}`).Code, "the version that was read")
+}
+
+// Suggestions are an administrator's: reading them needs the permission too.
+func TestRegistrarFamilySuggestionsAPI(t *testing.T) {
+	reader, _ := eppPoliciesRouter(t)
+	assert.Equal(t, http.StatusForbidden, do(reader, http.MethodGet, "/registrar-family-suggestions", "").Code)
+	assert.Equal(t, http.StatusForbidden, do(reader, http.MethodPost, "/registrar-family-suggestions/apply", `{"all":true}`).Code)
+
+	r, _ := eppPoliciesRouter(t, ScopeRegistrarFamiliesAdmin)
+	w := do(r, http.MethodGet, "/registrar-family-suggestions", "")
+	require.Equal(t, http.StatusOK, w.Code)
+	assert.JSONEq(t, `{"catalogue_as_of":"","suggestions":[],"dismissed":0}`, w.Body.String(), "the test router has no catalogue")
+
+	w = do(r, http.MethodPost, "/registrar-family-suggestions/apply", `{"all":true}`)
+	require.Equal(t, http.StatusOK, w.Code)
+	assert.JSONEq(t, `{"applied":[],"skipped":[]}`, w.Body.String())
+
+	assert.Equal(t, http.StatusBadRequest, do(r, http.MethodPost, "/registrar-family-suggestions/apply", `{}`).Code, "ids or all")
+	assert.Equal(t, http.StatusBadRequest, do(r, http.MethodPost, "/registrar-family-suggestions/apply", `{"everything":true}`).Code, "an unknown field")
+	assert.Equal(t, http.StatusBadRequest, do(r, http.MethodPost, "/registrar-family-suggestions/dismiss", `{"ids":[]}`).Code)
+	assert.Equal(t, http.StatusNoContent, do(r, http.MethodPost, "/registrar-family-suggestions/dismiss", `{"ids":["add_member:acme:rar-a"]}`).Code)
+	assert.Equal(t, http.StatusNoContent, do(r, http.MethodPost, "/registrar-family-suggestions/restore", "").Code)
+
+	// A family may be named "suggestions": the routes do not take the name.
+	assert.Equal(t, http.StatusOK, do(r, http.MethodPut, "/registrar-families/suggestions", `{"members":[]}`).Code)
+	assert.Equal(t, http.StatusOK, do(r, http.MethodGet, "/registrar-families/suggestions", "").Code)
 }

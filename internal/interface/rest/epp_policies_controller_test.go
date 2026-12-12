@@ -47,7 +47,7 @@ func eppPoliciesRouter(t *testing.T, scopes ...string) (*gin.Engine, *memstore.E
 		c.Next()
 	}
 	NewEPPPoliciesController(r, services.NewEPPPolicyService(repo, repo, policyRegistrars{}, outcomes), grant)
-	NewRegistrarFamiliesController(r, services.NewRegistrarFamilyService(repo, policyRegistrars{}), grant)
+	NewRegistrarFamiliesController(r, services.NewRegistrarFamilyService(repo, policyRegistrars{}, nil), grant)
 	return r, repo
 }
 

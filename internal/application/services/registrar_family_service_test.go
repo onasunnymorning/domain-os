@@ -16,7 +16,7 @@ import (
 
 func TestRegistrarFamilyService(t *testing.T) {
 	repo := memstore.NewEPPPolicies()
-	svc := NewRegistrarFamilyService(repo, policyTestRegistrars)
+	svc := NewRegistrarFamilyService(repo, policyTestRegistrars, nil)
 	ctx := appcontext.WithUserID(context.Background(), "ops@example.com")
 
 	t.Run("created: it only groups", func(t *testing.T) {
@@ -95,5 +95,161 @@ func TestRegistrarFamilyService(t *testing.T) {
 		_, err := svc.GetFamily(ctx, "acme")
 		assert.ErrorIs(t, err, entities.ErrRegistrarFamilyNotFound)
 		assert.ErrorIs(t, svc.DeleteFamily(ctx, "acme", commands.DeleteRegistrarFamilyCommand{}), entities.ErrRegistrarFamilyNotFound)
+	})
+}
+
+func TestRegistrarFamilySuggestions(t *testing.T) {
+	catalogue := &entities.RegistrarFamilyCatalogue{AsOf: "2026-12-01", Families: []entities.RegistrarCatalogueGroup{
+		{Name: "acme", DisplayName: "Acme Group", Description: "the Acme accreditations", IANAIDs: []int{10, 11, 12}},
+	}}
+	require.NoError(t, catalogue.Validate())
+	ctx := appcontext.WithUserID(context.Background(), "ops@example.com")
+	setup := func() (*RegistrarFamilyService, *memstore.EPPPolicies) {
+		repo := memstore.NewEPPPolicies()
+		repo.Registrars = []entities.RegistrarIdentity{
+			{ClID: "rar-a", Name: "A", GurID: 10}, {ClID: "rar-b", Name: "B", GurID: 11}, {ClID: "rar-c", Name: "C", GurID: 12},
+			{ClID: "rar-x", Name: "X", GurID: 99},
+		}
+		return NewRegistrarFamilyService(repo, policyTestRegistrars, catalogue), repo
+	}
+	suggested := func(t *testing.T, svc *RegistrarFamilyService) []string {
+		t.Helper()
+		out, err := svc.Suggestions(ctx)
+		require.NoError(t, err)
+		ids := []string{}
+		for _, s := range out.Suggestions {
+			ids = append(ids, s.ID)
+		}
+		return ids
+	}
+
+	t.Run("no catalogue suggests nothing", func(t *testing.T) {
+		svc := NewRegistrarFamilyService(memstore.NewEPPPolicies(), policyTestRegistrars, nil)
+		out, err := svc.Suggestions(ctx)
+		require.NoError(t, err)
+		assert.Empty(t, out.Suggestions)
+		assert.NotNil(t, out.Suggestions, "an empty list, not null")
+	})
+
+	t.Run("accept all on a new installation", func(t *testing.T) {
+		svc, repo := setup()
+		assert.Equal(t, []string{"create_family:acme"}, suggested(t, svc))
+
+		out, err := svc.ApplySuggestions(ctx, commands.ApplyRegistrarFamilySuggestionsCommand{All: true})
+		require.NoError(t, err)
+		require.Len(t, out.Applied, 1)
+		assert.Empty(t, out.Skipped)
+
+		f, err := svc.GetFamily(ctx, "acme")
+		require.NoError(t, err)
+		assert.Equal(t, "Acme Group", f.DisplayName)
+		assert.Equal(t, []entities.ClIDType{"rar-a", "rar-b", "rar-c"}, f.Members)
+		assert.Equal(t, f.Members, f.CatalogueMembers)
+		assert.Empty(t, f.EPPPolicy, "it only groups")
+		assert.Equal(t, "ops@example.com", f.UpdatedBy)
+
+		require.Len(t, repo.Events, 1)
+		assert.Equal(t, entities.EventRegistrarFamilySaved, repo.Events[0].Type)
+		assert.Equal(t, "ops@example.com", repo.Events[0].Actor)
+		assert.Nil(t, repo.Events[0].BeforeState)
+		assert.Empty(t, suggested(t, svc), "applied, so no longer due")
+
+		// Nothing due: nothing changes, and no event is written.
+		out, err = svc.ApplySuggestions(ctx, commands.ApplyRegistrarFamilySuggestionsCommand{All: true})
+		require.NoError(t, err)
+		assert.Empty(t, out.Applied)
+		assert.Len(t, repo.Events, 1)
+	})
+
+	t.Run("a hand-made member is never suggested for removal, a catalogue one the catalogue drops is", func(t *testing.T) {
+		svc, _ := setup()
+		svc.catalogue = &entities.RegistrarFamilyCatalogue{AsOf: "2026-12-01", Families: []entities.RegistrarCatalogueGroup{
+			{Name: "acme", DisplayName: "Acme Group", IANAIDs: []int{10, 11}},
+		}}
+		_, err := svc.ApplySuggestions(ctx, commands.ApplyRegistrarFamilySuggestionsCommand{All: true})
+		require.NoError(t, err)
+		// rar-c joins by hand; a save keeps how the others joined.
+		f, err := svc.SaveFamily(ctx, "acme", commands.SaveRegistrarFamilyCommand{Members: []entities.ClIDType{"rar-a", "rar-b", "rar-c"}})
+		require.NoError(t, err)
+		assert.Equal(t, []entities.ClIDType{"rar-a", "rar-b"}, f.CatalogueMembers)
+		assert.Empty(t, suggested(t, svc))
+
+		// The next release's catalogue no longer lists IANA ID 11.
+		svc.catalogue = &entities.RegistrarFamilyCatalogue{AsOf: "2027-01-01", Families: []entities.RegistrarCatalogueGroup{
+			{Name: "acme", DisplayName: "Acme Group", IANAIDs: []int{10}},
+		}}
+		out, err := svc.Suggestions(ctx)
+		require.NoError(t, err)
+		require.Len(t, out.Suggestions, 1, "rar-c, added by hand, is left alone")
+		assert.Equal(t, "remove_member:acme:rar-b", out.Suggestions[0].ID)
+	})
+
+	t.Run("named suggestions: a stale one is skipped, not failed", func(t *testing.T) {
+		svc, _ := setup()
+		_, err := svc.SaveFamily(ctx, "acme", commands.SaveRegistrarFamilyCommand{Members: []entities.ClIDType{"rar-a"}})
+		require.NoError(t, err)
+		assert.Equal(t, []string{"add_member:acme:rar-b", "add_member:acme:rar-c"}, suggested(t, svc))
+
+		out, err := svc.ApplySuggestions(ctx, commands.ApplyRegistrarFamilySuggestionsCommand{IDs: []string{"add_member:acme:rar-b", "add_member:acme:rar-b", "create_family:acme"}})
+		require.NoError(t, err)
+		require.Len(t, out.Applied, 1)
+		require.Len(t, out.Skipped, 1)
+		assert.Equal(t, "create_family:acme", out.Skipped[0].ID)
+		assert.Contains(t, out.Skipped[0].Reason, "no longer suggested")
+		f, _ := svc.GetFamily(ctx, "acme")
+		assert.Equal(t, []entities.ClIDType{"rar-a", "rar-b"}, f.Members)
+		assert.Equal(t, []entities.ClIDType{"rar-b"}, f.CatalogueMembers, "rar-a was added by hand")
+	})
+
+	t.Run("ids or all, not both and not neither", func(t *testing.T) {
+		svc, _ := setup()
+		_, err := svc.ApplySuggestions(ctx, commands.ApplyRegistrarFamilySuggestionsCommand{})
+		assert.ErrorIs(t, err, entities.ErrInvalidRegistrarFamily)
+		_, err = svc.ApplySuggestions(ctx, commands.ApplyRegistrarFamilySuggestionsCommand{All: true, IDs: []string{"create_family:acme"}})
+		assert.ErrorIs(t, err, entities.ErrInvalidRegistrarFamily)
+		assert.ErrorIs(t, svc.DismissSuggestions(ctx, commands.DismissRegistrarFamilySuggestionsCommand{}), entities.ErrInvalidRegistrarFamily)
+	})
+
+	t.Run("a family with an EPP policy is changed only by someone who may change EPP limits", func(t *testing.T) {
+		svc, repo := setup()
+		_, err := svc.SaveFamily(ctx, "acme", commands.SaveRegistrarFamilyCommand{Members: []entities.ClIDType{"rar-a"}})
+		require.NoError(t, err)
+		require.NoError(t, repo.AssignFamilyPolicy(ctx, "acme", entities.EPPPolicyDefault, func(string) []entities.DomainEvent { return nil }))
+
+		out, err := svc.ApplySuggestions(ctx, commands.ApplyRegistrarFamilySuggestionsCommand{All: true})
+		require.NoError(t, err)
+		assert.Empty(t, out.Applied)
+		require.Len(t, out.Skipped, 2)
+		assert.Contains(t, out.Skipped[0].Reason, "EPP policy")
+		f, _ := svc.GetFamily(ctx, "acme")
+		assert.Equal(t, []entities.ClIDType{"rar-a"}, f.Members)
+
+		out, err = svc.ApplySuggestions(ctx, commands.ApplyRegistrarFamilySuggestionsCommand{All: true, MayChangeEPPLimits: true})
+		require.NoError(t, err)
+		assert.Len(t, out.Applied, 2)
+		f, _ = svc.GetFamily(ctx, "acme")
+		assert.Equal(t, []entities.ClIDType{"rar-a", "rar-b", "rar-c"}, f.Members)
+		assert.Equal(t, entities.EPPPolicyDefault, f.EPPPolicy, "its policy is kept")
+	})
+
+	t.Run("dismissed, it does not return until restored", func(t *testing.T) {
+		svc, _ := setup()
+		_, err := svc.SaveFamily(ctx, "acme", commands.SaveRegistrarFamilyCommand{Members: []entities.ClIDType{"rar-a"}})
+		require.NoError(t, err)
+		require.NoError(t, svc.DismissSuggestions(ctx, commands.DismissRegistrarFamilySuggestionsCommand{IDs: []string{"add_member:acme:rar-b", "never:suggested"}}))
+		assert.Equal(t, []string{"add_member:acme:rar-c"}, suggested(t, svc))
+		out, err := svc.Suggestions(ctx)
+		require.NoError(t, err)
+		assert.Equal(t, 1, out.Dismissed)
+
+		// Accept all leaves a dismissed one alone.
+		applied, err := svc.ApplySuggestions(ctx, commands.ApplyRegistrarFamilySuggestionsCommand{All: true})
+		require.NoError(t, err)
+		assert.Len(t, applied.Applied, 1)
+		f, _ := svc.GetFamily(ctx, "acme")
+		assert.Equal(t, []entities.ClIDType{"rar-a", "rar-c"}, f.Members)
+
+		require.NoError(t, svc.RestoreSuggestions(ctx))
+		assert.Equal(t, []string{"add_member:acme:rar-b"}, suggested(t, svc))
 	})
 }

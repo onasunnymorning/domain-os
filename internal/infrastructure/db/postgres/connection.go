@@ -69,6 +69,7 @@ func AutoMigrate(db *gorm.DB) error {
 		&EPPPolicyAssignmentRecord{},
 		&RegistrarFamilyRecord{},
 		&RegistrarFamilyMemberRecord{},
+		&RegistrarFamilySuggestionDismissalRecord{},
 		&EPPCreateOutcomeRecord{},
 		&RDAPPublicationPolicyRecord{},
 		&RDAPPublicationAssignmentRecord{},

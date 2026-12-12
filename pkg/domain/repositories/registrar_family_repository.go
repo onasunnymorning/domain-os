@@ -2,6 +2,7 @@ package repositories
 
 import (
 	"context"
+	"time"
 
 	"github.com/onasunnymorning/domain-os/pkg/domain/entities"
 )
@@ -24,6 +25,8 @@ type RegistrarFamilyRepository interface {
 	// deletion removes it from its family. The family's EPP policy is not
 	// the save's to change: the stored one is kept, and set on f before
 	// events is called, so f is the family as stored.
+	// A member that was a catalogue member stays one; one added is not,
+	// whatever f.CatalogueMembers says: it is set to what is stored.
 	// events is called inside the transaction with the family being
 	// replaced (nil when f is new) and returns the change's events; an
 	// error from it saves nothing, so a caller can refuse to replace what
@@ -32,4 +35,22 @@ type RegistrarFamilyRepository interface {
 	// DeleteFamily deletes a family; its members belong to none. events is
 	// as for SaveFamily: an error from it deletes nothing.
 	DeleteFamily(ctx context.Context, name string, events func(before *entities.RegistrarFamily) ([]entities.DomainEvent, error)) error
+
+	// FamilySuggestionState reads what catalogue suggestions are computed
+	// from: every family, the registrars that have one of ianaIDs or are a
+	// family's catalogue member, and the dismissed suggestion IDs.
+	FamilySuggestionState(ctx context.Context, ianaIDs []int) (*entities.RegistrarFamilySuggestionState, error)
+	// ChangeFamilies stores several families in one transaction. plan is
+	// called inside it with the state as FamilySuggestionState reads it,
+	// and returns the families to store, each whole (members and catalogue
+	// members), and the change's events; an error from it stores nothing.
+	// As in SaveFamily, a family's EPP policy is the stored one. A member
+	// that is in a family plan did not return is
+	// entities.ErrRegistrarInFamily.
+	ChangeFamilies(ctx context.Context, ianaIDs []int, plan func(st *entities.RegistrarFamilySuggestionState) ([]*entities.RegistrarFamily, []entities.DomainEvent, error)) error
+	// DismissFamilySuggestions records the suggestion IDs as dismissed;
+	// one already dismissed stays as it was.
+	DismissFamilySuggestions(ctx context.Context, ids []string, at time.Time, by string) error
+	// RestoreFamilySuggestions forgets every dismissal.
+	RestoreFamilySuggestions(ctx context.Context) error
 }

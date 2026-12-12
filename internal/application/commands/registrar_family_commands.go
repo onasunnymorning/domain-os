@@ -41,3 +41,23 @@ type DeleteRegistrarFamilyCommand struct {
 type AssignFamilyEPPPolicyCommand struct {
 	Policy string `json:"policy"`
 }
+
+// ApplyRegistrarFamilySuggestionsCommand accepts catalogue suggestions (POST
+// /registrar-family-suggestions/apply): those named, or all that are due.
+type ApplyRegistrarFamilySuggestionsCommand struct {
+	// IDs are the suggestions to apply (entities.RegistrarFamilySuggestion.ID).
+	IDs []string `json:"ids"`
+	// All applies every suggestion that is due; IDs must then be empty.
+	All bool `json:"all"`
+	// MayChangeEPPLimits is as for SaveRegistrarFamilyCommand: without it,
+	// a suggestion that changes the members of a family that has an EPP
+	// policy is skipped.
+	MayChangeEPPLimits bool `json:"-"`
+}
+
+// DismissRegistrarFamilySuggestionsCommand dismisses catalogue suggestions
+// (POST /registrar-family-suggestions/dismiss), so they are not offered
+// again.
+type DismissRegistrarFamilySuggestionsCommand struct {
+	IDs []string `json:"ids"`
+}
