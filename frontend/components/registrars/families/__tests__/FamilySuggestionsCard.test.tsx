@@ -28,7 +28,7 @@ const create: RegistrarFamilySuggestion = {
   ],
 };
 const move: RegistrarFamilySuggestion = {
-  id: 'move_member:acme:rar-c',
+  id: 'move_member:acme:mine:rar-c',
   kind: 'move_member',
   family: 'acme',
   display_name: 'Acme Group',
@@ -82,7 +82,7 @@ describe('FamilySuggestionsCard', () => {
     expect(screen.queryByText(/dismissed/)).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Accept: Move rar-c from mine to Acme Group' }));
-    expect(apply.mock.calls[0][0]).toEqual({ ids: ['move_member:acme:rar-c'] });
+    expect(apply.mock.calls[0][0]).toEqual({ ids: ['move_member:acme:mine:rar-c'] });
 
     fireEvent.click(screen.getByRole('button', { name: 'Accept all' }));
     expect(apply.mock.calls[1][0]).toEqual({ all: true });

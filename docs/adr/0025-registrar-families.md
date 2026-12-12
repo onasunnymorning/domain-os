@@ -26,7 +26,7 @@ Two things follow from making the family the general grouping. Grouping must not
    - *create a family* the catalogue has and the installation does not, with its registrars that are in no family;
    - *add* a registrar that is in no family to its catalogue family, which is also how a registrar created later (by the IANA sync, say) joins;
    - *move* a registrar that is in another family;
-   - *remove* a member the catalogue no longer lists, but only one that joined by an accepted suggestion. Each member records how it joined (`catalogue_members`), so a member added by hand is never suggested for removal, and a registrar already in the right family suggests nothing, however it got there.
+   - *remove* a member the catalogue no longer lists anywhere, also when it dropped the whole group, but only one that joined by an accepted suggestion. A member the catalogue now lists under another group is a move, not a removal, and the family of a dropped group stays, with the members made by hand. Each member records how it joined (`catalogue_members`), so a member added by hand is never suggested for removal, and a registrar already in the right family suggests nothing, however it got there.
 
    There is no seeding step: a new installation's first visit shows the suggestions, and "accept all" is the seed. A family the catalogue creates has no EPP policy (decision 3), and a suggestion that changes the members of a family that has one is skipped unless the caller may change EPP limits (decision 4). A dismissed suggestion does not return until dismissals are restored; dismissing a family's creation dismisses everything that would create it. Accepting is one transaction that recomputes what is due, so a suggestion that went stale is skipped, not failed.
 
