@@ -84,6 +84,20 @@ var _ = Describe("TLDController", Ordered, func() {
 		Expect(len(itemSlice)).To(BeNumerically(">", 0))
 	})
 
+	It("should list TLDs without their counts when asked to", func() {
+		resp := api.GET("/tlds?counts=false&pagesize=1")
+		Expect(resp.Code).To(Equal(http.StatusOK))
+
+		var res struct {
+			Data []map[string]interface{}
+			Meta struct{ NextLink string }
+		}
+		Expect(DecodeJSON(resp, &res)).To(Succeed())
+		Expect(res.Data).To(HaveLen(1))
+		Expect(res.Data[0]["Name"]).NotTo(BeEmpty())
+		Expect(res.Data[0]["DomainCount"]).To(BeNumerically("==", 0))
+	})
+
 	It("should count TLDs", func() {
 		resp := api.GET("/tlds/count")
 		Expect(resp.Code).To(Equal(http.StatusOK))

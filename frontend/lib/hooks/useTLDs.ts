@@ -26,7 +26,8 @@ export function useAllTLDNames() {
       const names: string[] = [];
       let cursor: string | undefined;
       for (let page = 0; page < ALL_TLD_PAGES; page++) {
-        const res = await tldsApi.list({ pagesize: 1000, cursor });
+        // Without the counts: they cost a count of every TLD's domains.
+        const res = await tldsApi.list({ pagesize: 1000, cursor, counts: false });
         for (const t of res.Data ?? []) names.push(t.Name);
         cursor = res.Meta?.PageCursor || undefined;
         if (!cursor) break;

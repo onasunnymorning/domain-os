@@ -19,6 +19,6 @@ describe('useAllTLDNames', () => {
       .mockResolvedValueOnce({ Data: [{ Name: 'org' }], Meta: { PageCursor: '' } } as any);
     const { result } = renderHook(() => useAllTLDNames(), { wrapper });
     await waitFor(() => expect(result.current.data).toEqual(['com', 'net', 'org']));
-    expect(vi.mocked(tldsApi.list).mock.calls).toEqual([[{ pagesize: 1000, cursor: undefined }], [{ pagesize: 1000, cursor: 'bmV0' }]]);
+    expect(vi.mocked(tldsApi.list).mock.calls).toEqual([[{ pagesize: 1000, cursor: undefined, counts: false }], [{ pagesize: 1000, cursor: 'bmV0', counts: false }]]);
   });
 });

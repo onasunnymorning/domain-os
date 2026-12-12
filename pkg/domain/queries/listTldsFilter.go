@@ -8,6 +8,10 @@ type ListTldsFilter struct {
 	TypeEquals string
 	// RyIDEquals does an equals search on the RyID
 	RyIDEquals string
+	// WithoutCounts leaves each TLD's domain and registrar counts out (they
+	// are then 0): for a caller that only needs the TLDs, such as a
+	// selector, so that listing them does not count every domain.
+	WithoutCounts bool
 }
 
 // ToQueryParams converts the Filter to a query string that can be appended to the URL
@@ -21,6 +25,9 @@ func (f ListTldsFilter) ToQueryParams() string {
 	}
 	if f.RyIDEquals != "" {
 		queryString += "ry_id_equals=" + f.RyIDEquals + "&"
+	}
+	if f.WithoutCounts {
+		queryString += "counts=false&"
 	}
 	return queryString
 }

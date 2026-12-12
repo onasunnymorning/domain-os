@@ -82,6 +82,7 @@ func (ctrl *TLDController) GetTLDByName(ctx *gin.Context) {
 // @Param name_like query string false "Filter by name, partial match"
 // @Param type_equals query string false "Filter by type, exact match"
 // @Param ryid_equals query string false "Filter by ryid, exact match"
+// @Param counts query bool false "false leaves out each TLD's domain and registrar counts (they are then 0), which is much cheaper"
 // @Success 200 {array} response.ListItemResult
 // @Failure 400 {object} gin.H
 // @Failure 500 {object} gin.H
@@ -470,5 +471,6 @@ func getTldListFilterFromContext(ctx *gin.Context) queries.ListTldsFilter {
 	filter.NameLike = ctx.Query("name_like")
 	filter.TypeEquals = ctx.Query("type_equals")
 	filter.RyIDEquals = ctx.Query("ryid_equals")
+	filter.WithoutCounts = ctx.Query("counts") == "false"
 	return filter
 }
