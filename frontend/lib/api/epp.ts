@@ -29,6 +29,8 @@ import type {
   EPPSessionListParams,
   EPPSessionListResponse,
   RegistrarFamily,
+  RegistrarFamilyReport,
+  RegistrarFamilyReportParams,
   RegistrarFamilySuggestions,
   RegistrarFamilySuggestionsApplied,
   RetireEPPCredentialRequest,
@@ -210,6 +212,12 @@ export async function assignRegistrarFamilyEPPPolicy(name: string, body: AssignF
 
 export async function deleteRegistrarFamily(name: string): Promise<void> {
   await apiClient.delete(`/registrar-families/${enc(name)}`);
+}
+
+/** Domains under management by family, and by the registrars in none. */
+export async function getRegistrarFamilyReport(params?: RegistrarFamilyReportParams): Promise<RegistrarFamilyReport> {
+  const { data } = await apiClient.get('/registrar-family-report', { params });
+  return data;
 }
 
 /** What the shipped catalogue of known groups would change. Needs registrar:families:admin. */

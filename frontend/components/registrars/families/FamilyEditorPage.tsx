@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { DeleteConfirmDialog } from "@/components/shared/DeleteConfirmDialog";
 import { FamilyForm, type FamilyFormValues } from "./FamilyForm";
+import { FamilyMembersCard } from "./FamilyMembersCard";
 import {
   useAssignRegistrarFamilyEPPPolicy,
   useDeleteRegistrarFamily,
@@ -152,6 +153,7 @@ export function FamilyEditorPage({ name = "", creating = false }: { name?: strin
             onSave={onSave}
             onDelete={() => setConfirmDelete(true)}
           />
+          <FamilyMembersCard family={name} />
           </>
         )}
 

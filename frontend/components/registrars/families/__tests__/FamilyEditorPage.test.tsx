@@ -20,6 +20,7 @@ vi.mock('@/lib/hooks/useEPP', async (importOriginal) => {
 });
 vi.mock('@/components/layout/DashboardLayout', () => ({ DashboardLayout: ({ children }: { children: React.ReactNode }) => <div>{children}</div> }));
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+vi.mock('../FamilyMembersCard', () => ({ FamilyMembersCard: () => null }));
 vi.mock('../FamilyForm', () => ({
   FamilyForm: ({ onSave }: { onSave: (v: FamilyFormValues) => Promise<void> }) => (
     <button onClick={() => onSave(form.values as FamilyFormValues)}>submit</button>

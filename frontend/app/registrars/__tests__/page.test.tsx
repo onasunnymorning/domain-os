@@ -17,7 +17,7 @@ vi.mock('@/lib/hooks/useRegistrars');
 vi.mock('@/lib/hooks/useTLDs');
 vi.mock('@/lib/hooks/useEPP', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/lib/hooks/useEPP')>();
-  return { ...actual, useRegistrarFamilies: vi.fn(), useRegistrarFamilySuggestions: vi.fn(() => ({ data: undefined })) };
+  return { ...actual, useRegistrarFamilies: vi.fn(), useRegistrarFamilySuggestions: vi.fn(() => ({ data: undefined })), useRegistrarFamilyReport: vi.fn(() => ({ data: undefined, isLoading: true })) };
 });
 vi.mock('sonner', () => ({
   toast: {
