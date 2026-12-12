@@ -367,6 +367,27 @@ var eppPolicyForeignKeys = []struct{ table, name, def string }{
 	{"registrar_family_members", "fk_registrar_family_members_family", "FOREIGN KEY (family) REFERENCES registrar_families(name) ON DELETE CASCADE"},
 }
 
+// migrateEPPPolicyReferences gives the families of a release before ADR 0025
+// their policy in the new column and then adds the policy tables' foreign
+// keys, as one transaction holding eppPolicyLock. The previous release may
+// be serving meanwhile, and it takes the same lock for every policy and
+// family change: without it, it could delete a policy between the two
+// steps, after a family's copy of its name was written and before the key
+// that refuses the deletion exists, and the key could then never be added.
+func migrateEPPPolicyReferences(db *gorm.DB) error {
+	return db.Transaction(func(tx *gorm.DB) error {
+		if tx.Dialector.Name() == "postgres" {
+			if err := tx.Exec("SELECT pg_advisory_xact_lock(?)", eppPolicyLock).Error; err != nil {
+				return fmt.Errorf("lock EPP policies: %w", err)
+			}
+		}
+		if err := migrateRegistrarFamilyEPPPolicy(tx); err != nil {
+			return err
+		}
+		return ensureEPPPolicyForeignKeys(tx)
+	})
+}
+
 // ensureEPPPolicyForeignKeys adds eppPolicyForeignKeys that are missing.
 // They are declared here rather than as GORM relations, which would put
 // the registrar's key on the wrong table. Postgres only: the SQLite
