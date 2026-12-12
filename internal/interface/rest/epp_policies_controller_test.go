@@ -46,7 +46,8 @@ func eppPoliciesRouter(t *testing.T, scopes ...string) (*gin.Engine, *memstore.E
 		c.Request = c.Request.WithContext(appcontext.WithUserID(ctx, "ops@example.com"))
 		c.Next()
 	}
-	NewEPPPoliciesController(r, services.NewEPPPolicyService(repo, policyRegistrars{}, outcomes), grant)
+	NewEPPPoliciesController(r, services.NewEPPPolicyService(repo, repo, policyRegistrars{}, outcomes), grant)
+	NewRegistrarFamiliesController(r, services.NewRegistrarFamilyService(repo, policyRegistrars{}), grant)
 	return r, repo
 }
 
@@ -60,15 +61,21 @@ func do(r *gin.Engine, method, path, body string) *httptest.ResponseRecorder {
 
 func TestEPPPoliciesRequirePermission(t *testing.T) {
 	r, _ := eppPoliciesRouter(t, ScopeEPPSessionsAdmin)
-	for _, p := range []string{"/epp/policies", "/epp/families", "/registrars/rar-a/epp/policy", "/registrars/rar-a/epp/create-outcomes"} {
+	for _, p := range []string{"/epp/policies", "/registrars/rar-a/epp/policy", "/registrars/rar-a/epp/create-outcomes"} {
 		w := do(r, http.MethodGet, p, "")
 		assert.Equal(t, http.StatusForbidden, w.Code, p)
 		assert.Contains(t, w.Body.String(), ScopeEPPPolicyAdmin)
 	}
+	// Limiting a family is a policy change, whoever may edit the family.
+	r, _ = eppPoliciesRouter(t, ScopeRegistrarFamiliesAdmin)
+	require.Equal(t, http.StatusOK, do(r, http.MethodPut, "/registrar-families/acme", `{"members":["rar-a"]}`).Code)
+	w := do(r, http.MethodPut, "/registrar-families/acme/epp/policy", `{"policy":"default"}`)
+	assert.Equal(t, http.StatusForbidden, w.Code)
+	assert.Contains(t, w.Body.String(), ScopeEPPPolicyAdmin)
 }
 
 func TestEPPPoliciesAPI(t *testing.T) {
-	r, repo := eppPoliciesRouter(t, ScopeEPPPolicyAdmin)
+	r, repo := eppPoliciesRouter(t, ScopeEPPPolicyAdmin, ScopeRegistrarFamiliesAdmin)
 	limits := `{"limits":{"sessions_per_registrar":20,"sessions_per_login":5,"sessions_per_family":60,"check_names":25,` +
 		`"rates":{"check":{"per_second":250,"burst":1000},"info":{"per_second":20,"burst":100},"transform":{"per_second":10,"burst":50},"poll":{"per_second":5,"burst":20}},` +
 		`"family_rates":{"check":{"per_second":750,"burst":3000},"info":{"per_second":60,"burst":300},"transform":{"per_second":30,"burst":150},"poll":{"per_second":15,"burst":60}},` +
@@ -101,9 +108,18 @@ func TestEPPPoliciesAPI(t *testing.T) {
 	assert.Equal(t, http.StatusNotFound, do(r, http.MethodPut, "/registrars/nobody/epp/policy", `{"policy":"gold"}`).Code)
 	assert.Equal(t, http.StatusNotFound, do(r, http.MethodPut, "/registrars/rar-a/epp/policy", `{"policy":"platinum"}`).Code)
 
-	w = do(r, http.MethodPut, "/epp/families/acme", `{"policy":"gold","members":["rar-a","rar-b"]}`)
+	w = do(r, http.MethodPut, "/registrar-families/acme", `{"members":["rar-a","rar-b"]}`)
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
-	assert.Equal(t, http.StatusConflict, do(r, http.MethodPut, "/epp/families/other", `{"members":["rar-b"]}`).Code)
+	w = do(r, http.MethodGet, "/registrars/rar-b/epp/policy", "")
+	require.Equal(t, http.StatusOK, w.Code)
+	assert.Contains(t, w.Body.String(), `"family":{"name":"acme"`)
+	assert.NotContains(t, w.Body.String(), "family_policy", "a family with no policy only groups")
+
+	w = do(r, http.MethodPut, "/registrar-families/acme/epp/policy", `{"policy":"gold"}`)
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	assert.Contains(t, w.Body.String(), `"epp_policy":"gold"`)
+	assert.Equal(t, http.StatusNotFound, do(r, http.MethodPut, "/registrar-families/nobody/epp/policy", `{"policy":"gold"}`).Code)
+	assert.Equal(t, http.StatusNotFound, do(r, http.MethodPut, "/registrar-families/acme/epp/policy", `{"policy":"platinum"}`).Code)
 
 	w = do(r, http.MethodGet, "/registrars/rar-b/epp/policy", "")
 	require.Equal(t, http.StatusOK, w.Code)
@@ -115,8 +131,9 @@ func TestEPPPoliciesAPI(t *testing.T) {
 
 	assert.Equal(t, http.StatusConflict, do(r, http.MethodDelete, "/epp/policies/default", "").Code)
 	assert.Equal(t, http.StatusConflict, do(r, http.MethodDelete, "/epp/policies/gold", "").Code, "in use")
-	assert.Equal(t, http.StatusNoContent, do(r, http.MethodDelete, "/epp/families/acme", "").Code)
-	assert.Equal(t, http.StatusNotFound, do(r, http.MethodGet, "/epp/families/acme", "").Code)
+	w = do(r, http.MethodPut, "/registrar-families/acme/epp/policy", `{"policy":""}`)
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	assert.NotContains(t, w.Body.String(), "epp_policy", "removed")
 	assert.NotEmpty(t, repo.Events)
 }
 
@@ -145,12 +162,6 @@ func TestEPPPoliciesCreateOnly(t *testing.T) {
 	w = do(r, http.MethodGet, "/epp/policies/gold", "")
 	assert.Contains(t, w.Body.String(), `"description":"first"`, "the refused save changed nothing")
 	assert.Equal(t, http.StatusOK, do(r, http.MethodPut, "/epp/policies/gold", strings.Replace(limits, "first", "second", 1)).Code, "a plain PUT still replaces")
-
-	require.Equal(t, http.StatusOK, createOnly(http.MethodPut, "/epp/families/acme", `{"members":["rar-a"]}`).Code)
-	w = createOnly(http.MethodPut, "/epp/families/acme", `{"members":[]}`)
-	assert.Equal(t, http.StatusPreconditionFailed, w.Code, "an existing family keeps its members")
-	w = do(r, http.MethodGet, "/epp/families/acme", "")
-	assert.Contains(t, w.Body.String(), `"rar-a"`)
 }
 
 // PUT with If-Match: "<updated_at>" is refused once the stored version differs.
@@ -193,11 +204,6 @@ func TestEPPPoliciesIfMatch(t *testing.T) {
 	require.Equal(t, http.StatusOK, withMatch("/epp/policies/probation", limits, `"`+zero+`"`).Code, "the first edit of an unstored built-in")
 	assert.Equal(t, http.StatusPreconditionFailed, withMatch("/epp/policies/probation", limits, `"`+zero+`"`).Code, "a concurrent first edit")
 	assert.Equal(t, http.StatusPreconditionFailed, withMatch("/epp/policies/nothere", limits, `"`+zero+`"`).Code, "a custom policy that does not exist")
-
-	require.Equal(t, http.StatusOK, do(r, http.MethodPut, "/epp/families/acme", `{"members":["rar-a"]}`).Code)
-	assert.Equal(t, http.StatusPreconditionFailed, withMatch("/epp/families/acme", `{"members":[]}`, `"2000-01-01T00:00:00Z"`).Code)
-	w = do(r, http.MethodGet, "/epp/families/acme", "")
-	assert.Contains(t, w.Body.String(), `"rar-a"`, "members kept")
 }
 
 func TestEPPCreateOutcomesAPI(t *testing.T) {

@@ -262,10 +262,10 @@ func (e *Enforcer) Escalation() Escalation { return e.esc }
 func IsDomainCreate(c Command) bool { return c.Name == "create" && c.Object == "domain" }
 
 // failedCreateScopes are the counts a registrar's creates are held to: its
-// own and its family's, with their budgets.
+// own, and its family's when it is limited with one, with their budgets.
 func failedCreateScopes(clid entities.ClIDType, rp entities.EPPRegistrarPolicy) []entities.EPPFailedCreateScope {
 	out := []entities.EPPFailedCreateScope{{Key: "reg:" + clid.String(), Budget: rp.Policy.Limits.FailedCreates}}
-	if rp.Family != nil {
+	if rp.FamilyLimited() {
 		out = append(out, entities.EPPFailedCreateScope{Key: "fam:" + rp.Family.Name, Budget: rp.FamilyPolicy.Limits.FamilyFailedCreates})
 	}
 	return out
@@ -295,10 +295,10 @@ func RateFor(r entities.EPPCommandRates, class Class) entities.EPPRate {
 }
 
 // Buckets are the buckets a command of class takes from: the registrar's,
-// and its family's when it is in one.
+// and its family's when it is limited with one.
 func Buckets(clid entities.ClIDType, rp entities.EPPRegistrarPolicy, class Class) []entities.EPPRateBucket {
 	out := []entities.EPPRateBucket{{Key: "reg:" + clid.String() + ":" + string(class), Rate: RateFor(rp.Policy.Limits.Rates, class)}}
-	if rp.Family != nil {
+	if rp.FamilyLimited() {
 		out = append(out, entities.EPPRateBucket{Key: "fam:" + rp.Family.Name + ":" + string(class), Rate: RateFor(rp.FamilyPolicy.Limits.FamilyRates, class)})
 	}
 	return out
@@ -338,7 +338,7 @@ func QuotaKey(clid entities.ClIDType, now time.Time) string {
 func (e *Enforcer) Enforce(ctx context.Context, who Caller, rp entities.EPPRegistrarPolicy, c Command) (d Decision, release func(context.Context)) {
 	clid := who.ClID
 	limits := rp.Policy.Limits
-	if rp.Family != nil {
+	if rp.FamilyLimited() {
 		limits.CheckNames = min(limits.CheckNames, rp.FamilyPolicy.Limits.FamilyRates.Check.Burst)
 	}
 	if d := Decide(who.Role, limits, c); d.Action != Allow {
@@ -407,7 +407,7 @@ func (e *Enforcer) failedCreates(ctx context.Context, who Caller, rp entities.EP
 	case st.Suspended > 0:
 		left := st.Suspended.Round(time.Second)
 		sus := entities.EPPLoginSuspension{ClID: who.ClID, Login: who.Login, Scope: scope, EndsAt: e.now().Add(st.Suspended).UTC().Truncate(time.Second)}
-		if st.Over > 0 && rp.Family != nil {
+		if st.Over > 0 && rp.FamilyLimited() {
 			sus.Family = rp.Family.Name
 		}
 		return Decision{Action: Close, Rule: RuleFailedCreates, Code: codeSessionLimitClosing,

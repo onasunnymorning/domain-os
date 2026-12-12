@@ -1905,7 +1905,7 @@ const docTemplate = `{
         },
         "/domains/{name}/register": {
             "post": {
-                "description": "This operation requires the Registrar to be accredited for the TLD.\nAny references to Contact or Host objects must exist in the system prior to calling this endpoint.\nThe optional Phase parameter can be used to register a domain in a specific phase. The phase must be active at the moment of regisration.\nIf the Registrar is not accredited, the request will fail with a 403 status code.\nIf the domain is invalid in some way, the request will fail with a 400 status code with an error message.",
+                "description": "This operation requires the Registrar to be accredited for the TLD.\nAny references to Contact or Host objects must exist in the system prior to calling this endpoint.\nThe optional PhaseName names a launch phase to register in; it must be an active launch phase of the TLD (a GA phase, an ended or a future phase is a 400). Without it the domain is registered in the TLD's current GA phase.\nIf the Registrar is not accredited, the request will fail with a 403 status code.\nIf the domain is invalid in some way, the request will fail with a 400 status code with an error message.",
                 "consumes": [
                     "application/json"
                 ],
@@ -2253,130 +2253,6 @@ const docTemplate = `{
                     },
                     "403": {
                         "description": "Forbidden"
-                    }
-                }
-            }
-        },
-        "/epp/families": {
-            "get": {
-                "produces": [
-                    "application/json"
-                ],
-                "tags": [
-                    "EPP"
-                ],
-                "summary": "List registrar families",
-                "responses": {
-                    "200": {
-                        "description": "OK",
-                        "schema": {
-                            "type": "array",
-                            "items": {
-                                "$ref": "#/definitions/entities.RegistrarFamily"
-                            }
-                        }
-                    }
-                }
-            }
-        },
-        "/epp/families/{name}": {
-            "get": {
-                "produces": [
-                    "application/json"
-                ],
-                "tags": [
-                    "EPP"
-                ],
-                "summary": "Get a registrar family",
-                "parameters": [
-                    {
-                        "type": "string",
-                        "description": "Family name",
-                        "name": "name",
-                        "in": "path",
-                        "required": true
-                    }
-                ],
-                "responses": {
-                    "200": {
-                        "description": "OK",
-                        "schema": {
-                            "$ref": "#/definitions/entities.RegistrarFamily"
-                        }
-                    },
-                    "404": {
-                        "description": "Not Found"
-                    }
-                }
-            },
-            "put": {
-                "description": "Its members are replaced. A registrar is in at most one family. With the header If-None-Match: * the save is create-only and an existing family is 412, checked in the same transaction",
-                "consumes": [
-                    "application/json"
-                ],
-                "produces": [
-                    "application/json"
-                ],
-                "tags": [
-                    "EPP"
-                ],
-                "summary": "Create or replace a registrar family",
-                "parameters": [
-                    {
-                        "type": "string",
-                        "description": "Family name: lower-case letters, digits and hyphens",
-                        "name": "name",
-                        "in": "path",
-                        "required": true
-                    },
-                    {
-                        "description": "The family",
-                        "name": "family",
-                        "in": "body",
-                        "required": true,
-                        "schema": {
-                            "$ref": "#/definitions/commands.SaveRegistrarFamilyCommand"
-                        }
-                    }
-                ],
-                "responses": {
-                    "200": {
-                        "description": "OK",
-                        "schema": {
-                            "$ref": "#/definitions/entities.RegistrarFamily"
-                        }
-                    },
-                    "400": {
-                        "description": "Bad Request"
-                    },
-                    "404": {
-                        "description": "Not Found"
-                    },
-                    "409": {
-                        "description": "Conflict"
-                    }
-                }
-            },
-            "delete": {
-                "tags": [
-                    "EPP"
-                ],
-                "summary": "Delete a registrar family",
-                "parameters": [
-                    {
-                        "type": "string",
-                        "description": "Family name",
-                        "name": "name",
-                        "in": "path",
-                        "required": true
-                    }
-                ],
-                "responses": {
-                    "204": {
-                        "description": "No Content"
-                    },
-                    "404": {
-                        "description": "Not Found"
                     }
                 }
             }
@@ -4490,9 +4366,185 @@ const docTemplate = `{
                 }
             }
         },
+        "/launch-applications/{applicationID}": {
+            "get": {
+                "description": "One application by its ID, within the operator's scope.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Launch applications"
+                ],
+                "summary": "Get a launch application",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Application ID",
+                        "name": "applicationID",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/entities.LaunchApplication"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found"
+                    }
+                }
+            }
+        },
+        "/launch-applications/{applicationID}/allocate": {
+            "post": {
+                "description": "Registers the name to a pendingAllocation application in its phase (which may have ended), under the quote from filing; rejects every other open application for the name; and tells each applicant by poll message, all in one transaction. Needs registry:launch:admin. An application in another status is 409; a name registered meanwhile is 409.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Launch applications"
+                ],
+                "summary": "Allocate a name to a launch application",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Application ID",
+                        "name": "applicationID",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/entities.LaunchApplication"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden"
+                    },
+                    "404": {
+                        "description": "Not Found"
+                    },
+                    "409": {
+                        "description": "Conflict"
+                    }
+                }
+            }
+        },
+        "/launch-applications/{applicationID}/reject": {
+            "post": {
+                "description": "Ends a non-final application with the reason and tells the applicant by poll message. Needs registry:launch:admin. A final application is 409.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Launch applications"
+                ],
+                "summary": "Reject a launch application",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Application ID",
+                        "name": "applicationID",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "The reason",
+                        "name": "reason",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/commands.RejectApplicationCommand"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/entities.LaunchApplication"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request"
+                    },
+                    "403": {
+                        "description": "Forbidden"
+                    },
+                    "404": {
+                        "description": "Not Found"
+                    },
+                    "409": {
+                        "description": "Conflict"
+                    }
+                }
+            }
+        },
+        "/launch-applications/{applicationID}/validate": {
+            "post": {
+                "description": "Moves a pendingValidation application to pendingAllocation (valid) or ends it as invalid with the reason (valid false), and tells the applicant by poll message. Needs registry:launch:admin. An application in another status is 409.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Launch applications"
+                ],
+                "summary": "Record the validation of a launch application",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Application ID",
+                        "name": "applicationID",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "The outcome",
+                        "name": "outcome",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/commands.ValidateApplicationCommand"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/entities.LaunchApplication"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request"
+                    },
+                    "403": {
+                        "description": "Forbidden"
+                    },
+                    "404": {
+                        "description": "Not Found"
+                    },
+                    "409": {
+                        "description": "Conflict"
+                    }
+                }
+            }
+        },
         "/lifecycle-policies": {
             "get": {
-                "description": "Every lifecycle policy, gtld-standard included, each with the phases that name it (usedBy) and its settings resolved.",
+                "description": "Every lifecycle policy, gtld-standard included, each with the phases that name it (usedBy) and its settings resolved. Any authenticated caller may read the catalogue; changing it needs registry:policy:admin.",
                 "produces": [
                     "application/json"
                 ],
@@ -4509,9 +4561,6 @@ const docTemplate = `{
                                 "$ref": "#/definitions/entities.LifecyclePolicy"
                             }
                         }
-                    },
-                    "403": {
-                        "description": "Forbidden"
                     }
                 }
             }
@@ -5590,6 +5639,185 @@ const docTemplate = `{
                     },
                     "409": {
                         "description": "Conflict"
+                    }
+                }
+            }
+        },
+        "/registrar-families": {
+            "get": {
+                "description": "Every registrar family with its members. Any authenticated caller may read them; changing one needs registrar:families:admin.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Registrar Families"
+                ],
+                "summary": "List registrar families",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/entities.RegistrarFamily"
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/registrar-families/{name}": {
+            "get": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Registrar Families"
+                ],
+                "summary": "Get a registrar family",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Family name",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/entities.RegistrarFamily"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found"
+                    }
+                }
+            },
+            "put": {
+                "description": "Needs the registrar:families:admin permission. Its members are replaced. A registrar is in at most one family. The family's EPP policy is kept: assign it with PUT /registrar-families/{name}/epp/policy; a field the family does not have, policy included, is 400. Changing the members of a family that has an EPP policy also needs epp:policy:admin (403). With the header If-None-Match: * the save is create-only and an existing family is 412; with If-Match set to the updated_at that was read, a family saved since is 412. Both are checked in the same transaction as the save.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Registrar Families"
+                ],
+                "summary": "Create or replace a registrar family",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Family name: lower-case letters, digits and hyphens",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "The family",
+                        "name": "family",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/commands.SaveRegistrarFamilyCommand"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/entities.RegistrarFamily"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request"
+                    },
+                    "403": {
+                        "description": "Forbidden"
+                    },
+                    "404": {
+                        "description": "Not Found"
+                    },
+                    "409": {
+                        "description": "Conflict"
+                    },
+                    "412": {
+                        "description": "Precondition Failed"
+                    }
+                }
+            },
+            "delete": {
+                "description": "Needs the registrar:families:admin permission, and epp:policy:admin as well for a family that has an EPP policy. Its members belong to no family afterwards.",
+                "tags": [
+                    "Registrar Families"
+                ],
+                "summary": "Delete a registrar family",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Family name",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    },
+                    "403": {
+                        "description": "Forbidden"
+                    },
+                    "404": {
+                        "description": "Not Found"
+                    }
+                }
+            }
+        },
+        "/registrar-families/{name}/epp/policy": {
+            "put": {
+                "description": "The policy whose family limits cap the family's members together. An empty policy removes it: the family then only groups, and its members are not limited together. \"default\" is a policy like any other here.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "EPP"
+                ],
+                "summary": "Assign a registrar family its EPP policy",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Family name",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "The policy",
+                        "name": "assignment",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/commands.AssignFamilyEPPPolicyCommand"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/entities.RegistrarFamily"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found"
                     }
                 }
             }
@@ -7633,6 +7861,66 @@ const docTemplate = `{
                 }
             }
         },
+        "/tlds/{tldName}/phases/{phaseName}/applications": {
+            "get": {
+                "description": "A page of the applications registrars filed in an application phase (ADR 0024 §3), oldest first; status narrows to one status (pendingValidation, pendingAllocation, allocated, rejected, invalid); pagesize and cursor page as every list does (the cursor is the one the previous page's meta gave). The request names the TLD's operator in X-Tenant-ID (another operator's TLD is 404), or holds registry:platform:admin.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Launch applications"
+                ],
+                "summary": "List the applications filed in a launch phase",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "TLD name",
+                        "name": "tldName",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Phase name",
+                        "name": "phaseName",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "One status",
+                        "name": "status",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Page size",
+                        "name": "pagesize",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "The previous page's cursor",
+                        "name": "cursor",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/response.ListItemResult"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request"
+                    },
+                    "404": {
+                        "description": "Not Found"
+                    }
+                }
+            }
+        },
         "/tlds/{tldName}/phases/{phaseName}/end": {
             "put": {
                 "description": "Sets or updates an end date on a phase by name and tld name. End date must be in the future and after the start date. TLD name and phase name are case sensitive. The resulting phase will be checked for validity and will be returned if valid.",
@@ -7843,9 +8131,72 @@ const docTemplate = `{
                 }
             }
         },
+        "/tlds/{tldName}/phases/{phaseName}/launch": {
+            "put": {
+                "description": "Replaces the launch settings (ADR 0024) of a launch phase: its mode (open, landrush, custom, sunrise, claims), its registration model (first-come or application) and which trademark evidence a sunrise accepts. A GA phase has none (400). The mode is fixed once the phase has started, the model once it has started or has applications, and nothing changes on an ended phase (400). Sunrise and claims phases are not yet served over EPP. A tenant's phase edit: the request names the TLD's operator in X-Tenant-ID (another operator's TLD is 404), or holds registry:platform:admin.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "TLDs"
+                ],
+                "summary": "Set a launch phase's launch settings",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "TLD name",
+                        "name": "tldName",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Phase name",
+                        "name": "phaseName",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Operator scope (RegistryOperator RyID). Omit only with the registry:platform:admin permission.",
+                        "name": "X-Tenant-ID",
+                        "in": "header"
+                    },
+                    {
+                        "description": "The launch settings",
+                        "name": "settings",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/commands.SetLaunchSettingsCommand"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/entities.Phase"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request"
+                    },
+                    "404": {
+                        "description": "Not Found"
+                    },
+                    "500": {
+                        "description": "Internal Server Error"
+                    }
+                }
+            }
+        },
         "/tlds/{tldName}/phases/{phaseName}/lifecycle-policy": {
             "put": {
-                "description": "Names the lifecycle policy (ADR 0023) the phase follows; the policy must exist and the phase must not have ended. The response carries the policy name and the resolved policy. A tenant's phase edit: it needs no policy permission, since it changes no policy.",
+                "description": "Names the lifecycle policy (ADR 0023) the phase follows; the policy must exist and the phase must not have ended. The response carries the policy name and the resolved policy. A tenant's phase edit: the request names the TLD's operator in X-Tenant-ID (another operator's TLD is 404), or holds registry:platform:admin; it needs no policy permission, since it changes no policy.",
                 "consumes": [
                     "application/json"
                 ],
@@ -7870,6 +8221,12 @@ const docTemplate = `{
                         "name": "phaseName",
                         "in": "path",
                         "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Operator scope (RegistryOperator RyID). Omit only with the registry:platform:admin permission.",
+                        "name": "X-Tenant-ID",
+                        "in": "header"
                     },
                     {
                         "description": "The policy to name",
@@ -8350,6 +8707,62 @@ const docTemplate = `{
                     },
                     "500": {
                         "description": "Internal Server Error"
+                    }
+                }
+            }
+        },
+        "/tmch": {
+            "get": {
+                "description": "When the Clearinghouse generated each stored set (the CA bundle, the SMD revocation list, the DNL list), when this registry fetched it, and how many entries it holds. A set never fetched is null.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "TMCH"
+                ],
+                "summary": "The freshness of the TMCH data sets",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/rest.tmchStatusResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/tmch/refresh": {
+            "post": {
+                "description": "Fetches the three sets from the Clearinghouse and stores each newer generation, as the refresh-tmch schedule does. Needs the registry:policy:admin permission. 409 when the installation has no TMCH feed configured; 502 when a set could not be fetched or stored (the result says which).",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "TMCH"
+                ],
+                "summary": "Refresh the TMCH data sets now",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/queries.TMCHRefreshResult"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "502": {
+                        "description": "Bad Gateway",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
                     }
                 }
             }
@@ -9502,6 +9915,14 @@ const docTemplate = `{
                 }
             }
         },
+        "commands.AssignFamilyEPPPolicyCommand": {
+            "type": "object",
+            "properties": {
+                "policy": {
+                    "type": "string"
+                }
+            }
+        },
         "commands.AssignRDAPAccessNetworkCommand": {
             "type": "object",
             "required": [
@@ -9739,6 +10160,14 @@ const docTemplate = `{
                 "ends": {
                     "type": "string",
                     "example": "2022-01-01T00:00:00Z"
+                },
+                "launch": {
+                    "description": "Launch sets a launch phase's launch settings at creation (ADR 0024);\nomitted, a launch phase starts open and first come. Refused on a GA\nphase.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/entities.LaunchSettings"
+                        }
+                    ]
                 },
                 "name": {
                     "type": "string",
@@ -10029,6 +10458,17 @@ const docTemplate = `{
                 }
             }
         },
+        "commands.RejectApplicationCommand": {
+            "type": "object",
+            "required": [
+                "reason"
+            ],
+            "properties": {
+                "reason": {
+                    "type": "string"
+                }
+            }
+        },
         "commands.RenewDomainCommand": {
             "type": "object",
             "required": [
@@ -10135,14 +10575,47 @@ const docTemplate = `{
                 "description": {
                     "type": "string"
                 },
+                "display_name": {
+                    "type": "string"
+                },
                 "members": {
                     "type": "array",
                     "items": {
                         "type": "string"
                     }
+                }
+            }
+        },
+        "commands.SetLaunchSettingsCommand": {
+            "type": "object",
+            "properties": {
+                "acceptCodeMarks": {
+                    "description": "AcceptCodeMarks accepts \u003claunch:codeMark\u003e (a mark with a validator code).",
+                    "type": "boolean"
                 },
-                "policy": {
-                    "type": "string"
+                "acceptSignedMarks": {
+                    "description": "AcceptSignedMarks accepts \u003csmd:signedMark\u003e and \u003csmd:encodedSignedMark\u003e.",
+                    "type": "boolean"
+                },
+                "mode": {
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/entities.LaunchMode"
+                        }
+                    ],
+                    "example": "landrush"
+                },
+                "model": {
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/entities.RegistrationModel"
+                        }
+                    ],
+                    "example": "application"
+                },
+                "retainMarks": {
+                    "description": "RetainMarks keeps the marks given with applications.",
+                    "type": "boolean"
                 }
             }
         },
@@ -10260,6 +10733,22 @@ const docTemplate = `{
             "properties": {
                 "policy": {
                     "$ref": "#/definitions/entities.PhasePolicy"
+                }
+            }
+        },
+        "commands.ValidateApplicationCommand": {
+            "type": "object",
+            "required": [
+                "valid"
+            ],
+            "properties": {
+                "reason": {
+                    "description": "Reason says why an invalid application failed; required when Valid is\nfalse.",
+                    "type": "string"
+                },
+                "valid": {
+                    "description": "Valid is the decision, and must be given: an omitted outcome is not\nan invalid application.",
+                    "type": "boolean"
                 }
             }
         },
@@ -10422,6 +10911,38 @@ const docTemplate = `{
                     "example": "AR"
                 }
             }
+        },
+        "entities.ApplicationQuote": {
+            "type": "object",
+            "properties": {
+                "amount": {
+                    "type": "integer",
+                    "format": "int64"
+                },
+                "class": {
+                    "type": "string"
+                },
+                "currency": {
+                    "type": "string"
+                }
+            }
+        },
+        "entities.ApplicationStatus": {
+            "type": "string",
+            "enum": [
+                "pendingValidation",
+                "pendingAllocation",
+                "allocated",
+                "rejected",
+                "invalid"
+            ],
+            "x-enum-varnames": [
+                "ApplicationStatusPendingValidation",
+                "ApplicationStatusPendingAllocation",
+                "ApplicationStatusAllocated",
+                "ApplicationStatusRejected",
+                "ApplicationStatusInvalid"
+            ]
         },
         "entities.Contact": {
             "type": "object",
@@ -10696,6 +11217,10 @@ const docTemplate = `{
                     "$ref": "#/definitions/entities.DomainRGPStatus"
                 },
                 "RegistrantID": {
+                    "type": "string"
+                },
+                "RegistrationPhaseName": {
+                    "description": "RegistrationPhaseName names the launch phase the domain was\nregistered in (ADR 0024); empty for a GA registration, and for every\ndomain registered or imported before launch phases governed\nregistrations. Later lifecycle decisions do not read it: the GA phase\nin force at the time decides (ADR 0023).",
                     "type": "string"
                 },
                 "RenewedYears": {
@@ -11161,7 +11686,12 @@ const docTemplate = `{
                     "$ref": "#/definitions/entities.RegistrarFamily"
                 },
                 "family_policy": {
-                    "$ref": "#/definitions/entities.EPPPolicy"
+                    "description": "FamilyPolicy is nil for a family that only groups.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/entities.EPPPolicy"
+                        }
+                    ]
                 },
                 "policy": {
                     "$ref": "#/definitions/entities.EPPPolicy"
@@ -11551,6 +12081,139 @@ const docTemplate = `{
                 "IANARegistrarStatusUnknown"
             ]
         },
+        "entities.LaunchApplication": {
+            "type": "object",
+            "properties": {
+                "adminID": {
+                    "type": "string"
+                },
+                "authInfo": {
+                    "description": "AuthInfo is the transfer code the domain gets when allocated, kept\nhashed as a domain's is (RFC 9154).",
+                    "type": "string"
+                },
+                "billingID": {
+                    "type": "string"
+                },
+                "clID": {
+                    "description": "ClID is the registrar that filed it, the only one that may see,\nchange or withdraw it (ADR 0006).",
+                    "type": "string"
+                },
+                "createdAt": {
+                    "type": "string"
+                },
+                "domainRoID": {
+                    "description": "DomainRoID is the domain registered to the application, once\nallocated.",
+                    "type": "string"
+                },
+                "dsrecords": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/entities.DSRecord"
+                    }
+                },
+                "hostNames": {
+                    "description": "HostNames are the nameservers, host objects of the registrar, in\nlower case, each once.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "id": {
+                    "description": "ID is the server-assigned applicationID: roidType-valid, minted as\nROIDs are (NewRoidType with RoidTypeApplication).",
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "phaseMode": {
+                    "description": "PhaseMode is the phase's launch mode when the application was filed\n(a phase that has started cannot change it): the value of the\n\u003claunch:phase\u003e in every answer about the application.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/entities.LaunchMode"
+                        }
+                    ]
+                },
+                "phaseName": {
+                    "type": "string"
+                },
+                "quote": {
+                    "$ref": "#/definitions/entities.ApplicationQuote"
+                },
+                "reason": {
+                    "description": "Reason says why the application is rejected or invalid.",
+                    "type": "string"
+                },
+                "registrantID": {
+                    "type": "string"
+                },
+                "status": {
+                    "$ref": "#/definitions/entities.ApplicationStatus"
+                },
+                "techID": {
+                    "type": "string"
+                },
+                "tldname": {
+                    "type": "string"
+                },
+                "updatedAt": {
+                    "description": "UpdatedAt is the version the application was read with: the\nrepository sets it on every write and refuses a write made on another\nversion (ErrApplicationChanged). The transitions below leave it alone\nfor that reason.",
+                    "type": "string"
+                },
+                "years": {
+                    "type": "integer"
+                }
+            }
+        },
+        "entities.LaunchMode": {
+            "type": "string",
+            "enum": [
+                "open",
+                "landrush",
+                "custom",
+                "sunrise",
+                "claims"
+            ],
+            "x-enum-varnames": [
+                "LaunchModeOpen",
+                "LaunchModeLandrush",
+                "LaunchModeCustom",
+                "LaunchModeSunrise",
+                "LaunchModeClaims"
+            ]
+        },
+        "entities.LaunchSettings": {
+            "type": "object",
+            "properties": {
+                "acceptCodeMarks": {
+                    "description": "AcceptCodeMarks accepts \u003claunch:codeMark\u003e (a mark with a validator code).",
+                    "type": "boolean"
+                },
+                "acceptSignedMarks": {
+                    "description": "AcceptSignedMarks accepts \u003csmd:signedMark\u003e and \u003csmd:encodedSignedMark\u003e.",
+                    "type": "boolean"
+                },
+                "mode": {
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/entities.LaunchMode"
+                        }
+                    ],
+                    "example": "landrush"
+                },
+                "model": {
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/entities.RegistrationModel"
+                        }
+                    ],
+                    "example": "application"
+                },
+                "retainMarks": {
+                    "description": "RetainMarks keeps the marks given with applications.",
+                    "type": "boolean"
+                }
+            }
+        },
         "entities.LifecyclePolicy": {
             "type": "object",
             "properties": {
@@ -11719,6 +12382,14 @@ const docTemplate = `{
                 },
                 "id": {
                     "type": "integer"
+                },
+                "launch": {
+                    "description": "Launch is what kind of launch phase this is and how it registers\n(ADR 0024); the zero value on a GA phase.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/entities.LaunchSettings"
+                        }
+                    ]
                 },
                 "lifecyclePolicy": {
                     "$ref": "#/definitions/entities.LifecyclePolicy"
@@ -12186,6 +12857,14 @@ const docTemplate = `{
                 "description": {
                     "type": "string"
                 },
+                "display_name": {
+                    "description": "DisplayName is the family as people know it (\"Team Internet\"); empty\nshows the name.",
+                    "type": "string"
+                },
+                "epp_policy": {
+                    "description": "EPPPolicy is the EPP policy whose family limits cap the members\ntogether. Empty is none: the family only groups. It is assigned apart\nfrom the family (EPPPolicyService.AssignFamilyPolicy), and a save of\nthe family keeps it.",
+                    "type": "string"
+                },
                 "members": {
                     "type": "array",
                     "items": {
@@ -12193,10 +12872,7 @@ const docTemplate = `{
                     }
                 },
                 "name": {
-                    "type": "string"
-                },
-                "policy": {
-                    "description": "Policy is the family's policy; empty is \"default\".",
+                    "description": "Name identifies the family: lower-case letters, digits and hyphens.",
                     "type": "string"
                 },
                 "updated_at": {
@@ -12271,6 +12947,17 @@ const docTemplate = `{
                 "RegistrarStatusTerminated",
                 "RegistrarStatusOK",
                 "RegistrarStatusReadonly"
+            ]
+        },
+        "entities.RegistrationModel": {
+            "type": "string",
+            "enum": [
+                "first-come",
+                "application"
+            ],
+            "x-enum-varnames": [
+                "RegistrationModelFirstCome",
+                "RegistrationModelApplication"
             ]
         },
         "entities.RegistryOperator": {
@@ -12523,6 +13210,38 @@ const docTemplate = `{
                 },
                 "soa": {
                     "$ref": "#/definitions/dns.SOA"
+                }
+            }
+        },
+        "entities.TMCHSetStatus": {
+            "type": "object",
+            "properties": {
+                "entries": {
+                    "type": "integer"
+                },
+                "expiresAt": {
+                    "type": "string"
+                },
+                "fetchedAt": {
+                    "description": "FetchedAt is when this registry last fetched the set from the\nClearinghouse, whether or not that fetch brought a new generation.",
+                    "type": "string"
+                },
+                "fingerprint": {
+                    "description": "Fingerprint identifies the contents of a set that has no monotonic\ngeneration (the certificate bundle); empty for the lists.",
+                    "type": "string"
+                },
+                "generatedAt": {
+                    "type": "string"
+                },
+                "rejected": {
+                    "description": "Rejected counts the rows of the fetched file left out of the stored\nset (see DNLList and SMDRevocationList).",
+                    "type": "integer"
+                },
+                "set": {
+                    "type": "string"
+                },
+                "source": {
+                    "type": "string"
                 }
             }
         },
@@ -12828,6 +13547,40 @@ const docTemplate = `{
                 "Years": {
                     "type": "integer",
                     "example": 2
+                }
+            }
+        },
+        "queries.TMCHRefreshResult": {
+            "type": "object",
+            "properties": {
+                "completedAt": {
+                    "type": "string"
+                },
+                "sets": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/queries.TMCHSetRefresh"
+                    }
+                },
+                "startedAt": {
+                    "type": "string"
+                }
+            }
+        },
+        "queries.TMCHSetRefresh": {
+            "type": "object",
+            "properties": {
+                "error": {
+                    "type": "string"
+                },
+                "outcome": {
+                    "type": "string"
+                },
+                "set": {
+                    "type": "string"
+                },
+                "status": {
+                    "$ref": "#/definitions/entities.TMCHSetStatus"
                 }
             }
         },
@@ -13550,6 +14303,23 @@ const docTemplate = `{
                 }
             }
         },
+        "rest.tmchStatusResponse": {
+            "type": "object",
+            "properties": {
+                "certificates": {
+                    "$ref": "#/definitions/entities.TMCHSetStatus"
+                },
+                "configured": {
+                    "type": "boolean"
+                },
+                "dnl": {
+                    "$ref": "#/definitions/entities.TMCHSetStatus"
+                },
+                "smdrl": {
+                    "$ref": "#/definitions/entities.TMCHSetStatus"
+                }
+            }
+        },
         "rest.updateStatusRequest": {
             "type": "object",
             "required": [
@@ -13614,11 +14384,32 @@ const docTemplate = `{
                 1000000000,
                 60000000000,
                 3600000000000,
+                -9223372036854775808,
+                9223372036854775807,
                 1,
                 1000,
                 1000000,
                 1000000000,
                 60000000000,
+                3600000000000,
+                -9223372036854775808,
+                9223372036854775807,
+                1,
+                1000,
+                1000000,
+                1000000000,
+                60000000000,
+                3600000000000,
+                -9223372036854775808,
+                9223372036854775807,
+                1,
+                1000,
+                1000000,
+                1000000000,
+                60000000000,
+                3600000000000,
+                -9223372036854775808,
+                9223372036854775807,
                 1,
                 1000,
                 1000000,
@@ -13635,11 +14426,32 @@ const docTemplate = `{
                 "Second",
                 "Minute",
                 "Hour",
+                "minDuration",
+                "maxDuration",
                 "Nanosecond",
                 "Microsecond",
                 "Millisecond",
                 "Second",
                 "Minute",
+                "Hour",
+                "minDuration",
+                "maxDuration",
+                "Nanosecond",
+                "Microsecond",
+                "Millisecond",
+                "Second",
+                "Minute",
+                "Hour",
+                "minDuration",
+                "maxDuration",
+                "Nanosecond",
+                "Microsecond",
+                "Millisecond",
+                "Second",
+                "Minute",
+                "Hour",
+                "minDuration",
+                "maxDuration",
                 "Nanosecond",
                 "Microsecond",
                 "Millisecond",

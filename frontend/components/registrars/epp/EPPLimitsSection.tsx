@@ -98,8 +98,15 @@ export function EPPLimitsSection({
                   <Link href={`/epp/families/${encodeURIComponent(policy.family.name)}`} className="font-semibold text-primary hover:underline">
                     {policy.family.name}
                   </Link>
-                  {policy.family_policy && <> (family policy {policy.family_policy.name})</>}: its sessions and
-                  commands are also counted together with the other members.
+                  {policy.family_policy ? (
+                    <>
+                      {" "}
+                      (family policy {policy.family_policy.name}): its sessions and commands are also counted together
+                      with the other members.
+                    </>
+                  ) : (
+                    <>. The family has no EPP policy, so its members are not limited together.</>
+                  )}
                 </div>
               )}
             </div>

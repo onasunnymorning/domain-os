@@ -6,9 +6,11 @@ import (
 	"github.com/onasunnymorning/domain-os/pkg/domain/entities"
 )
 
-// EPPPolicyRepository stores EPP policies, their assignment to registrars,
-// and registrar families (entities.EPPPolicy). Every change is serialised
-// with every other: it reads what it replaces and writes its outbox events,
+// EPPPolicyRepository stores EPP policies and their assignment to
+// registrars and to registrar families (entities.EPPPolicy). Every change
+// is serialised with every other, and with changes to the families
+// (RegistrarFamilyRepository): it reads what it replaces and writes its
+// outbox events,
 // built from that, in the same transaction, so each event's before and
 // after are exact even under concurrent changes. The events functions are
 // given the stored object before the change, nil (or "") if there was none.
@@ -34,15 +36,9 @@ type EPPPolicyRepository interface {
 	// has "default". A registrar's deletion deletes its assignment.
 	AssignPolicy(ctx context.Context, clid entities.ClIDType, policy string, events func(before string) []entities.DomainEvent) error
 
-	// ListFamilies returns every family with its members, by name.
-	ListFamilies(ctx context.Context) ([]*entities.RegistrarFamily, error)
-	// GetFamily returns a family, or entities.ErrRegistrarFamilyNotFound.
-	GetFamily(ctx context.Context, name string) (*entities.RegistrarFamily, error)
-	// SaveFamily creates or replaces f, its members included. A member of
-	// another family is entities.ErrRegistrarInFamily. A registrar's
-	// deletion removes it from its family.
-	// events is as for SavePolicy: an error from it saves nothing.
-	SaveFamily(ctx context.Context, f *entities.RegistrarFamily, events func(before *entities.RegistrarFamily) ([]entities.DomainEvent, error)) error
-	// DeleteFamily deletes a family; its members belong to none.
-	DeleteFamily(ctx context.Context, name string, events func(before *entities.RegistrarFamily) []entities.DomainEvent) error
+	// AssignFamilyPolicy assigns policy, which must exist, to the family
+	// (entities.ErrRegistrarFamilyNotFound if there is none); an empty
+	// policy removes it, so the family only groups. events is given the
+	// policy assigned before, "" for none.
+	AssignFamilyPolicy(ctx context.Context, family, policy string, events func(before string) []entities.DomainEvent) error
 }

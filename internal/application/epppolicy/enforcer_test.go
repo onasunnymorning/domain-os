@@ -125,6 +125,20 @@ func TestEnforce(t *testing.T) {
 			{Key: "fam:acme:check", Rate: famPolicy.Limits.FamilyRates.Check},
 		}, f.buckets, "the family's bucket has its own policy's family rates")
 	})
+	t.Run("a family with no policy only groups: nothing of the family's is taken or counted", func(t *testing.T) {
+		grouped := entities.EPPRegistrarPolicy{Policy: gold, Family: &entities.RegistrarFamily{Name: "acme"}}
+		f, failed := &fakeRates{take: entities.EPPRateTake{Taken: true}}, &fakeFailed{}
+		e := NewEnforcer(f, failed, &fakeOutcomes{})
+		d, _ := e.Enforce(ctx, Caller{ClID: "rar-a", Login: "login-a", Role: rw}, grouped, Command{Name: "check", Objects: gold.Limits.CheckNames})
+		assert.Equal(t, Allow, d.Action, "the registrar's own check size, with no family burst to hold it under")
+		assert.Equal(t, []entities.EPPRateBucket{{Key: "reg:rar-a:check", Rate: gold.Limits.Rates.Check}}, f.buckets)
+
+		create := Command{Name: "create", Object: "domain"}
+		d, _ = e.Enforce(ctx, Caller{ClID: "rar-a", Login: "login-a", Role: rw}, grouped, create)
+		assert.Equal(t, Allow, d.Action)
+		e.Recorded(ctx, "rar-a", grouped, create, 2302)
+		assert.Equal(t, []string{"reg:rar-a"}, failed.recorded, "its failed creates count against the registrar only")
+	})
 	t.Run("every other command takes one token from its class's bucket", func(t *testing.T) {
 		for c, class := range map[Command]Class{
 			{Name: "info"}: ClassInfo, {Name: "transfer", Op: "query"}: ClassInfo,

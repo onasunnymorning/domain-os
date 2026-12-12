@@ -105,7 +105,8 @@ func AutoMigrate(db *gorm.DB) error {
 	if err := seedEPPPolicies(db); err != nil {
 		return err
 	}
-	if err := ensureEPPPolicyForeignKeys(db); err != nil {
+	// After the seed, so "default" is stored for the families it names.
+	if err := migrateEPPPolicyReferences(db); err != nil {
 		return err
 	}
 	if err := seedRDAPPublicationPolicies(db); err != nil {

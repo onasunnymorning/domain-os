@@ -164,6 +164,8 @@ func run(cfg config.EPP, repositoryID entities.RepositoryID, logger *slog.Logger
 	tldRepo := postgres.NewGormTLDRepo(db)
 	phaseRepo := postgres.NewGormPhaseRepository(db)
 	registrarRepo := postgres.NewGormRegistrarRepository(db)
+	// EPP policies and registrar families are one repository (ADR 0025).
+	eppPolicyRepo := postgres.NewEPPPolicyRepository(db)
 	roids := services.NewRoidService(ids, repositoryID)
 	events := postgres.NewPostgresEventPublisher(db, zap.NewNop(), false) // events are not logged here; the EPP audit log records the command
 	// Registration goes through DomainService, as from the admin API: it
@@ -198,7 +200,7 @@ func run(cfg config.EPP, repositoryID entities.RepositoryID, logger *slog.Logger
 		Polls:         services.NewEPPPollService(transfers),
 		// The registrars' EPP policies (ADR 0019), reloaded with the
 		// credentials.
-		Policies:       services.NewEPPPolicyService(postgres.NewEPPPolicyRepository(db), registrarRepo, outcomeRepo),
+		Policies:       services.NewEPPPolicyService(eppPolicyRepo, eppPolicyRepo, registrarRepo, outcomeRepo),
 		Rates:          rates,
 		FailedCreates:  failedCreates,
 		CreateOutcomes: outcomes,

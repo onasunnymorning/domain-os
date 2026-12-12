@@ -154,8 +154,9 @@ func (s *Server) refreshPolicies(ctx context.Context) {
 }
 
 // reconcileFamilies attributes every logged-in session on this node to its
-// registrar's family in set: a registrar that joined a family counts
-// against it from now on, and one that left no longer does. Sessions stay
+// registrar's family in set, if the family has a policy: a registrar that
+// joined such a family counts against it from now on, and one that left,
+// or whose family lost its policy, no longer does. Sessions stay
 // open whatever the new counts, as they do when a cap is lowered. It
 // reports whether any session moved.
 func (s *Server) reconcileFamilies(set *entities.EPPPolicySet) bool {
@@ -166,8 +167,8 @@ func (s *Server) reconcileFamilies(set *entities.EPPPolicySet) bool {
 			continue
 		}
 		family := ""
-		if f := set.ForRegistrar(auth.ClID).Family; f != nil {
-			family = f.Name
+		if rp := set.ForRegistrar(auth.ClID); rp.FamilyLimited() {
+			family = rp.Family.Name
 		}
 		if sess.familyName() != family {
 			sess.family.Store(&family)

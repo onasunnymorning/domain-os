@@ -28,9 +28,11 @@ func (k knownRegistrars) GetByClID(_ context.Context, clid string, _ bool) (*ent
 	return &entities.Registrar{ClID: entities.ClIDType(clid)}, nil
 }
 
+var policyTestRegistrars = knownRegistrars{clids: map[string]bool{"rar-a": true, "rar-b": true, "rar-c": true}}
+
 func policyTestService() (*EPPPolicyService, *memstore.EPPPolicies, context.Context) {
 	repo := memstore.NewEPPPolicies()
-	svc := NewEPPPolicyService(repo, knownRegistrars{clids: map[string]bool{"rar-a": true, "rar-b": true, "rar-c": true}}, memstore.NewEPPCreateOutcomes())
+	svc := NewEPPPolicyService(repo, repo, policyTestRegistrars, memstore.NewEPPCreateOutcomes())
 	return svc, repo, appcontext.WithUserID(context.Background(), "ops@example.com")
 }
 
@@ -113,26 +115,55 @@ func TestEPPPolicyServiceAssignmentsAndFamilies(t *testing.T) {
 		_, err = svc.AssignPolicy(ctx, "rar-b", commands.AssignEPPPolicyCommand{Policy: "platinum"})
 		assert.ErrorIs(t, err, entities.ErrEPPPolicyNotFound)
 	})
-	t.Run("a family, under its own policy", func(t *testing.T) {
-		f, err := svc.SaveFamily(ctx, "acme", commands.SaveRegistrarFamilyCommand{Policy: "gold", Members: []entities.ClIDType{"rar-b", "rar-a", "rar-a"}})
+	families := NewRegistrarFamilyService(repo, policyTestRegistrars)
+	t.Run("a family with no policy only groups", func(t *testing.T) {
+		_, err := families.SaveFamily(ctx, "acme", commands.SaveRegistrarFamilyCommand{Members: []entities.ClIDType{"rar-b", "rar-a"}})
 		require.NoError(t, err)
-		assert.Equal(t, []entities.ClIDType{"rar-a", "rar-b"}, f.Members, "sorted, without repeats")
+		rp, err := svc.RegistrarPolicy(ctx, "rar-b")
+		require.NoError(t, err)
+		require.NotNil(t, rp.Family)
+		assert.Equal(t, "acme", rp.Family.Name)
+		assert.Nil(t, rp.FamilyPolicy)
+		assert.Equal(t, entities.EPPSessionLimits{PerRegistrar: 10, PerLogin: 10}, rp.SessionLimits(0), "not limited with its family")
+	})
+	t.Run("a family, under its own policy", func(t *testing.T) {
+		f, err := svc.AssignFamilyPolicy(ctx, "acme", commands.AssignFamilyEPPPolicyCommand{Policy: "gold"})
+		require.NoError(t, err)
+		assert.Equal(t, "gold", f.EPPPolicy)
+		assert.Equal(t, []entities.ClIDType{"rar-a", "rar-b"}, f.Members, "the family as stored")
+		e := repo.Events[len(repo.Events)-1]
+		assert.Equal(t, entities.EventEPPFamilyPolicyAssigned, e.Type)
+		assert.Equal(t, entities.EPPFamilyPolicyAssignment{Family: "acme"}, e.BeforeState)
+		assert.Equal(t, entities.EPPFamilyPolicyAssignment{Family: "acme", Policy: "gold"}, e.AfterState)
+		assert.Equal(t, "ops@example.com", e.Actor)
+
 		rp, err := svc.RegistrarPolicy(ctx, "rar-b")
 		require.NoError(t, err)
 		assert.Equal(t, entities.EPPPolicyDefault, rp.Policy.Name, "its own policy is unchanged")
-		require.NotNil(t, rp.Family)
-		assert.Equal(t, "acme", rp.Family.Name)
 		assert.Equal(t, "gold", rp.FamilyPolicy.Name)
 		limits := rp.SessionLimits(0)
 		assert.Equal(t, entities.EPPSessionLimits{PerRegistrar: 10, PerLogin: 10, Family: "acme", PerFamily: 3}, limits)
 		assert.Equal(t, 4, rp.SessionLimits(4).PerLogin, "a login's own cap replaces the policy's")
 	})
-	t.Run("refused: a member of another family, an unknown member or policy", func(t *testing.T) {
-		_, err := svc.SaveFamily(ctx, "other", commands.SaveRegistrarFamilyCommand{Members: []entities.ClIDType{"rar-a"}})
-		assert.ErrorIs(t, err, entities.ErrRegistrarInFamily)
-		_, err = svc.SaveFamily(ctx, "other", commands.SaveRegistrarFamilyCommand{Members: []entities.ClIDType{"nobody"}})
-		assert.ErrorIs(t, err, entities.ErrRegistrarNotFound)
-		_, err = svc.SaveFamily(ctx, "other", commands.SaveRegistrarFamilyCommand{Policy: "platinum"})
+	t.Run("a save of the family keeps its policy", func(t *testing.T) {
+		f, err := families.SaveFamily(ctx, "acme", commands.SaveRegistrarFamilyCommand{DisplayName: "Acme", Members: []entities.ClIDType{"rar-a", "rar-b"}})
+		require.NoError(t, err)
+		assert.Equal(t, "gold", f.EPPPolicy)
+	})
+	t.Run("default is a policy like any other for a family", func(t *testing.T) {
+		f, err := svc.AssignFamilyPolicy(ctx, "acme", commands.AssignFamilyEPPPolicyCommand{Policy: entities.EPPPolicyDefault})
+		require.NoError(t, err)
+		assert.Equal(t, entities.EPPPolicyDefault, f.EPPPolicy)
+		rp, err := svc.RegistrarPolicy(ctx, "rar-b")
+		require.NoError(t, err)
+		assert.Equal(t, entities.DefaultEPPPolicyLimits().SessionsPerFamily, rp.SessionLimits(0).PerFamily)
+		_, err = svc.AssignFamilyPolicy(ctx, "acme", commands.AssignFamilyEPPPolicyCommand{Policy: "gold"})
+		require.NoError(t, err)
+	})
+	t.Run("refused: an unknown family or policy", func(t *testing.T) {
+		_, err := svc.AssignFamilyPolicy(ctx, "nobody", commands.AssignFamilyEPPPolicyCommand{Policy: "gold"})
+		assert.ErrorIs(t, err, entities.ErrRegistrarFamilyNotFound)
+		_, err = svc.AssignFamilyPolicy(ctx, "acme", commands.AssignFamilyEPPPolicyCommand{Policy: "platinum"})
 		assert.ErrorIs(t, err, entities.ErrEPPPolicyNotFound)
 	})
 	t.Run("a family's policy is in use", func(t *testing.T) {
@@ -140,12 +171,14 @@ func TestEPPPolicyServiceAssignmentsAndFamilies(t *testing.T) {
 		require.NoError(t, err)
 		assert.ErrorIs(t, svc.DeletePolicy(ctx, "gold"), entities.ErrEPPPolicyInUse)
 	})
-	t.Run("deleted, its members belong to none", func(t *testing.T) {
-		require.NoError(t, svc.DeleteFamily(ctx, "acme"))
+	t.Run("removed, the family only groups again and the policy is free", func(t *testing.T) {
+		f, err := svc.AssignFamilyPolicy(ctx, "acme", commands.AssignFamilyEPPPolicyCommand{})
+		require.NoError(t, err)
+		assert.Empty(t, f.EPPPolicy)
 		rp, err := svc.RegistrarPolicy(ctx, "rar-b")
 		require.NoError(t, err)
-		assert.Nil(t, rp.Family)
-		assert.ErrorIs(t, svc.DeleteFamily(ctx, "acme"), entities.ErrRegistrarFamilyNotFound)
+		assert.False(t, rp.FamilyLimited())
+		assert.NoError(t, svc.DeletePolicy(ctx, "gold"))
 	})
 }
 

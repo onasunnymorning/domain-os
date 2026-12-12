@@ -89,6 +89,27 @@ func TestFamilySessionCap(t *testing.T) {
 	assert.Equal(t, "acme", snap[0].familyName())
 }
 
+// A family with no policy only groups (ADR 0025): its members' sessions are
+// not counted together, however low the default policy's family cap.
+func TestFamilyWithoutPolicyIsNotLimited(t *testing.T) {
+	creds := newTestCredentials(t)
+	rstRegistrar2(t, creds)
+	def := entities.DefaultEPPPolicyLimits()
+	def.SessionsPerFamily = 1
+	creds.policies.assign("unused", entities.EPPPolicyDefault, def) // stores the policy
+	creds.policies.family("acme", "", testRegistrar, "registrar2")
+	ts := startServerWith(t, testConfig(), listenLoopback(t), creds)
+
+	dial(t, ts.addr).login()
+	other := dial(t, ts.addr)
+	requireCode(t, other.roundTrip(objectsLoginXML("registrar2", "secret-pw-02")), "1000")
+	snap := ts.sessions.all()
+	require.Len(t, snap, 2)
+	for _, sess := range snap {
+		assert.Empty(t, sess.familyName(), "no family to count against")
+	}
+}
+
 func TestPoliciesReloadWithoutRestart(t *testing.T) {
 	creds := newTestCredentials(t)
 	ts := startServerWith(t, testConfig(), listenLoopback(t), creds)
@@ -121,7 +142,7 @@ func TestFamilyMembershipFollowsReload(t *testing.T) {
 	one := entities.DefaultEPPPolicyLimits()
 	one.SessionsPerFamily = 1
 	creds.policies.assign("unused", "one", one)
-	both := &entities.RegistrarFamily{Name: "acme", Policy: "one", Members: []entities.ClIDType{testRegistrar, "registrar2"}}
+	both := &entities.RegistrarFamily{Name: "acme", EPPPolicy: "one", Members: []entities.ClIDType{testRegistrar, "registrar2"}}
 	creds.policies.setFamilies(both)
 	ts := startServerWith(t, testConfig(), listenLoopback(t), creds)
 	ctx := context.Background()
@@ -131,7 +152,7 @@ func TestFamilyMembershipFollowsReload(t *testing.T) {
 	requireCode(t, dial(t, ts.addr).roundTrip(objectsLoginXML("registrar2", "secret-pw-02")), "2502")
 
 	// registrar1 leaves: its session no longer holds acme's slot.
-	creds.policies.setFamilies(&entities.RegistrarFamily{Name: "acme", Policy: "one", Members: []entities.ClIDType{"registrar2"}})
+	creds.policies.setFamilies(&entities.RegistrarFamily{Name: "acme", EPPPolicy: "one", Members: []entities.ClIDType{"registrar2"}})
 	ts.refreshPolicies(ctx)
 	r2 := dial(t, ts.addr)
 	requireCode(t, r2.roundTrip(objectsLoginXML("registrar2", "secret-pw-02")), "1000")

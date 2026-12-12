@@ -65,23 +65,15 @@ func TestFailedCreateBudget(t *testing.T) {
 	assert.False(t, b.Over(899, 101), "a busy registrar with failures, under 90%")
 }
 
-func TestNewRegistrarFamily(t *testing.T) {
-	f, err := NewRegistrarFamily("acme", "", EPPPolicyDefault, []ClIDType{"rar-b", "rar-a", "rar-b"})
-	require.NoError(t, err)
-	assert.Equal(t, []ClIDType{"rar-a", "rar-b"}, f.Members)
-	assert.Equal(t, EPPPolicyDefault, f.PolicyName())
-	assert.Equal(t, EPPPolicyDefault, (&RegistrarFamily{}).PolicyName(), "none is default")
-	_, err = NewRegistrarFamily("Acme", "", "", nil)
-	assert.ErrorIs(t, err, ErrInvalidRegistrarFamily)
-	_, err = NewRegistrarFamily("acme", "", "", []ClIDType{"x"})
-	assert.ErrorIs(t, err, ErrInvalidRegistrarFamily, "a ClID too short")
-}
-
 func TestEPPPolicySet(t *testing.T) {
 	gold := &EPPPolicy{Name: "gold", Limits: EPPPolicyLimits{SessionsPerRegistrar: 20, SessionsPerLogin: 5, SessionsPerFamily: 3, CheckNames: 25}}
 	set := NewEPPPolicySet([]*EPPPolicy{gold},
 		map[ClIDType]string{"rar-a": "gold", "rar-z": "deleted-meanwhile"},
-		[]*RegistrarFamily{{Name: "acme", Policy: "gold", Members: []ClIDType{"rar-b"}}}, time.Now())
+		[]*RegistrarFamily{
+			{Name: "acme", EPPPolicy: "gold", Members: []ClIDType{"rar-b"}},
+			{Name: "grouped", Members: []ClIDType{"rar-g"}},
+			{Name: "orphan", EPPPolicy: "deleted-meanwhile", Members: []ClIDType{"rar-o"}},
+		}, time.Now())
 
 	assert.Equal(t, "gold", set.ForRegistrar("rar-a").Policy.Name)
 	assert.Equal(t, EPPPolicyDefault, set.ForRegistrar("rar-c").Policy.Name, "not assigned")
@@ -92,6 +84,20 @@ func TestEPPPolicySet(t *testing.T) {
 	require.NotNil(t, b.Family)
 	assert.Equal(t, EPPSessionLimits{PerRegistrar: 10, PerLogin: 10, Family: "acme", PerFamily: 3}, b.SessionLimits(0))
 	assert.Equal(t, EPPSessionLimits{PerRegistrar: 20, PerLogin: 2}, set.ForRegistrar("rar-a").SessionLimits(2))
+	assert.True(t, b.FamilyLimited())
+
+	// A family with no policy only groups: the registrar is in it, and is
+	// not limited with it.
+	g := set.ForRegistrar("rar-g")
+	require.NotNil(t, g.Family)
+	assert.Equal(t, "grouped", g.Family.Name)
+	assert.Nil(t, g.FamilyPolicy)
+	assert.False(t, g.FamilyLimited())
+	assert.Equal(t, EPPSessionLimits{PerRegistrar: 10, PerLogin: 10}, g.SessionLimits(0), "no family cap, and no family to count against")
+
+	o := set.ForRegistrar("rar-o")
+	require.True(t, o.FamilyLimited())
+	assert.Equal(t, EPPPolicyDefault, o.FamilyPolicy.Name, "a family's missing policy falls back to default: it stays limited")
 
 	empty := DefaultEPPPolicySet()
 	assert.Equal(t, DefaultEPPPolicyLimits(), empty.ForRegistrar("anyone").Policy.Limits)
