@@ -22,6 +22,9 @@ type dbRegistrarListItem struct {
 	Autorenew  bool   `gorm:"column:autorenew"`
 	DomainCount int    `gorm:"column:domain_count"`
 	TLDList     string `gorm:"column:tld_list"`
+	// FamilyName is NULL for a registrar in no family.
+	FamilyName        *string `gorm:"column:family_name"`
+	FamilyDisplayName *string `gorm:"column:family_display_name"`
 }
 
 // GormRegistrarRepository implements the RegistrarRepository interface
@@ -190,7 +193,8 @@ func (r *GormRegistrarRepository) List(ctx context.Context, params queries.ListI
 	// Select optimized query fields joining aggregated count and TLD string
 	selectFields := "registrars.cl_id, name, gur_id, status, autorenew, iana_status, " +
 		"COALESCE(dc.domain_count, 0) as domain_count, " +
-		"COALESCE(ac.tld_list, '') as tld_list"
+		"COALESCE(ac.tld_list, '') as tld_list, " +
+		"fam.family_name, fam.family_display_name"
 
 	// When listing the registrars accredited for one TLD, domain_count has to
 	// count only that TLD's domains. An unscoped count would both display and
@@ -204,7 +208,18 @@ func (r *GormRegistrarRepository) List(ctx context.Context, params queries.ListI
 
 	dbQuery = dbQuery.Select(selectFields).
 		Joins(domainCountJoin, domainCountArgs...).
-		Joins("LEFT JOIN (SELECT registrar_cl_id AS ac_cl_id, string_agg(tld_name, ',') as tld_list FROM accreditations GROUP BY registrar_cl_id) ac ON ac.ac_cl_id = registrars.cl_id")
+		Joins("LEFT JOIN (SELECT registrar_cl_id AS ac_cl_id, string_agg(tld_name, ',') as tld_list FROM accreditations GROUP BY registrar_cl_id) ac ON ac.ac_cl_id = registrars.cl_id").
+		// A registrar is in at most one family (ADR 0025), so this adds no
+		// rows. Its columns are aliased: the filters name registrars'
+		// columns without a table.
+		Joins("LEFT JOIN (SELECT m.cl_id AS fam_cl_id, f.name AS family_name, f.display_name AS family_display_name " +
+			"FROM registrar_family_members m JOIN registrar_families f ON f.name = m.family) fam ON fam.fam_cl_id = registrars.cl_id")
+	if filter.FamilyEquals != "" {
+		dbQuery = dbQuery.Where("fam.family_name = ?", filter.FamilyEquals)
+	}
+	if filter.NoFamily {
+		dbQuery = dbQuery.Where("fam.family_name IS NULL")
+	}
 
 	// Add filters if provided
 	if params.Filter != nil {
@@ -291,6 +306,12 @@ func (r *GormRegistrarRepository) List(ctx context.Context, params queries.ListI
 			DomainCount: dbRar.DomainCount,
 			TLDCount:    len(tlds),
 			TLDList:     tlds,
+		}
+		if dbRar.FamilyName != nil {
+			rarList[i].Family = &entities.RegistrarFamilyRef{Name: *dbRar.FamilyName}
+			if dbRar.FamilyDisplayName != nil {
+				rarList[i].Family.DisplayName = *dbRar.FamilyDisplayName
+			}
 		}
 	}
 

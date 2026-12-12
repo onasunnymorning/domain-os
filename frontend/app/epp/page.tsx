@@ -7,11 +7,10 @@ import { DashboardLayout } from "@/components/layout/DashboardLayout";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ExpiringCertificatesCard } from "@/components/epp/ExpiringCertificatesCard";
 import { PoliciesTab } from "@/components/epp/policies/PoliciesTab";
-import { FamiliesTab } from "@/components/epp/families/FamiliesTab";
 import { LockoutsCard, OpenSessionsCard, SuspensionsCard } from "@/components/epp/live/NowCards";
 import { SessionsTab } from "@/components/epp/live/SessionsTab";
 
-const TABS = ["now", "sessions", "policies", "families"] as const;
+const TABS = ["now", "sessions", "policies"] as const;
 type Tab = (typeof TABS)[number];
 
 function EPPPageInner() {
@@ -46,7 +45,6 @@ function EPPPageInner() {
           <TabsTrigger value="now">Now</TabsTrigger>
           <TabsTrigger value="sessions">Sessions</TabsTrigger>
           <TabsTrigger value="policies">Policies</TabsTrigger>
-          <TabsTrigger value="families">Families</TabsTrigger>
         </TabsList>
 
         <TabsContent value="now" className="space-y-6">
@@ -66,9 +64,6 @@ function EPPPageInner() {
           <PoliciesTab />
         </TabsContent>
 
-        <TabsContent value="families">
-          <FamiliesTab />
-        </TabsContent>
       </Tabs>
     </div>
   );

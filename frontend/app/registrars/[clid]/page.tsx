@@ -23,6 +23,7 @@ import { RegistrarTLDCountWidget } from "@/components/registrars/RegistrarTLDCou
 import posthog from "posthog-js";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { RegistrarEPPTab } from "@/components/registrars/epp/RegistrarEPPTab";
+import { useRegistrarFamilyOf } from "@/lib/hooks/useEPP";
 
 export default function RegistrarDetailPage() {
   const params = useParams();
@@ -38,6 +39,7 @@ export default function RegistrarDetailPage() {
   };
   const clid = typeof params?.clid === "string" ? params.clid : Array.isArray(params?.clid) ? params?.clid[0] : "";
   const { data, isLoading, error } = useRegistrar(clid, !!clid);
+  const { data: family } = useRegistrarFamilyOf(clid);
   const { data: accData, isLoading: accLoading } = useRegistrarAccreditations(clid, { pagesize: 100 });
   const accreditMutation = useAccreditRegistrar(clid);
   const deaccreditMutation = useDeaccreditRegistrar(clid);
@@ -121,6 +123,18 @@ export default function RegistrarDetailPage() {
                 <Field label="Name" value={data?.Name} />
                 <Field label="Client ID" value={data?.ClID} mono />
                 <Field label="IANA ID" value={data?.GurID?.toString()} mono />
+                <div className="space-y-1">
+                  <div className="text-xs text-muted-foreground">Family</div>
+                  <div>
+                    {family ? (
+                      <Link href={`/registrar-families/${encodeURIComponent(family.name)}`} className="text-primary hover:underline" title={family.name}>
+                        {family.display_name || family.name}
+                      </Link>
+                    ) : (
+                      "-"
+                    )}
+                  </div>
+                </div>
                 <Field label="Email" value={data?.Email} />
                 <Field label="URL" value={data?.URL} />
                 <Field label="RDAP Base URL" value={data?.RdapBaseURL} />

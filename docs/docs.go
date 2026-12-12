@@ -5892,6 +5892,18 @@ const docTemplate = `{
                         "description": "Autorenew equals",
                         "name": "autorenew_equals",
                         "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Members of the named registrar family",
+                        "name": "family_equals",
+                        "in": "query"
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "Registrars in no family",
+                        "name": "no_family",
+                        "in": "query"
                     }
                 ],
                 "responses": {
@@ -6802,6 +6814,41 @@ const docTemplate = `{
                         "schema": {
                             "$ref": "#/definitions/entities.EPPRegistrarPolicy"
                         }
+                    },
+                    "404": {
+                        "description": "Not Found"
+                    }
+                }
+            }
+        },
+        "/registrars/{clid}/family": {
+            "get": {
+                "description": "The family the registrar is a member of; 204 when it is in none.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Registrar Families"
+                ],
+                "summary": "The registrar family a registrar is in",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Registrar ClID",
+                        "name": "clid",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/entities.RegistrarFamily"
+                        }
+                    },
+                    "204": {
+                        "description": "No Content"
                     },
                     "404": {
                         "description": "Not Found"
@@ -12883,6 +12930,17 @@ const docTemplate = `{
                 }
             }
         },
+        "entities.RegistrarFamilyRef": {
+            "type": "object",
+            "properties": {
+                "display_name": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                }
+            }
+        },
         "entities.RegistrarListItem": {
             "type": "object",
             "properties": {
@@ -12894,6 +12952,14 @@ const docTemplate = `{
                 },
                 "domainCount": {
                     "type": "integer"
+                },
+                "family": {
+                    "description": "Family is the registrar's family (ADR 0025), nil when it is in none.\nOnly a list read from the repository carries it.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/entities.RegistrarFamilyRef"
+                        }
+                    ]
                 },
                 "gurID": {
                     "type": "integer"
@@ -14399,41 +14465,9 @@ const docTemplate = `{
                 1000000,
                 1000000000,
                 60000000000,
-                3600000000000,
-                -9223372036854775808,
-                9223372036854775807,
-                1,
-                1000,
-                1000000,
-                1000000000,
-                60000000000,
-                3600000000000,
-                -9223372036854775808,
-                9223372036854775807,
-                1,
-                1000,
-                1000000,
-                1000000000,
-                60000000000,
                 3600000000000
             ],
             "x-enum-varnames": [
-                "minDuration",
-                "maxDuration",
-                "Nanosecond",
-                "Microsecond",
-                "Millisecond",
-                "Second",
-                "Minute",
-                "Hour",
-                "minDuration",
-                "maxDuration",
-                "Nanosecond",
-                "Microsecond",
-                "Millisecond",
-                "Second",
-                "Minute",
-                "Hour",
                 "minDuration",
                 "maxDuration",
                 "Nanosecond",

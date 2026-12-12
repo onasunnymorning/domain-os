@@ -95,7 +95,7 @@ export function EPPLimitsSection({
               {policy?.family && (
                 <div className="text-sm text-muted-foreground">
                   Member of family{" "}
-                  <Link href={`/epp/families/${encodeURIComponent(policy.family.name)}`} className="font-semibold text-primary hover:underline">
+                  <Link href={`/registrar-families/${encodeURIComponent(policy.family.name)}`} className="font-semibold text-primary hover:underline">
                     {policy.family.name}
                   </Link>
                   {policy.family_policy ? (

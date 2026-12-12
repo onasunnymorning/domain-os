@@ -1,7 +1,7 @@
 "use client";
 
 import { useParams } from "next/navigation";
-import { FamilyEditorPage } from "@/components/epp/families/FamilyEditorPage";
+import { FamilyEditorPage } from "@/components/registrars/families/FamilyEditorPage";
 
 export default function RegistrarFamilyPage() {
   const params = useParams();

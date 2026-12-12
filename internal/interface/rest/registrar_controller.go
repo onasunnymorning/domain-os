@@ -123,6 +123,8 @@ func (ctrl *RegistrarController) GetByGurID(ctx *gin.Context) {
 // @Param status_equals query string false "Status equals"
 // @Param iana_status_equals query string false "IANAStatus equals"
 // @Param autorenew_equals query string false "Autorenew equals"
+// @Param family_equals query string false "Members of the named registrar family"
+// @Param no_family query bool false "Registrars in no family"
 // @Success 200 {array} entities.RegistrarListItem
 // @Failure 400
 // @Failure 500
@@ -421,6 +423,12 @@ func getRegistrarListFilterFromContext(ctx *gin.Context) (*queries.ListRegistrar
 	filter.IANAStatusEquals = ctx.Query("iana_status_equals")
 	filter.AutorenewEquals = ctx.Query("autorenew_equals")
 	filter.TLD = ctx.Query("tld")
+	filter.FamilyEquals = ctx.Query("family_equals")
+	if v := ctx.Query("no_family"); v != "" {
+		if filter.NoFamily, err = strconv.ParseBool(v); err != nil {
+			return nil, errors.New("no_family must be true or false")
+		}
+	}
 	filter.SortBy = ctx.Query("sort_by")
 	filter.SortOrder = ctx.Query("sort_order")
 

@@ -103,6 +103,19 @@ func (r *EPPPolicyRepository) GetFamily(ctx context.Context, name string) (*enti
 	return f, nil
 }
 
+// GetFamilyOf implements repositories.RegistrarFamilyRepository.
+func (r *EPPPolicyRepository) GetFamilyOf(ctx context.Context, clid entities.ClIDType) (*entities.RegistrarFamily, error) {
+	var names []string
+	if err := r.db.WithContext(ctx).Model(&RegistrarFamilyMemberRecord{}).Where("cl_id = ?", clid.String()).Pluck("family", &names).Error; err != nil {
+		return nil, err
+	}
+	if len(names) == 0 {
+		return nil, nil
+	}
+	// Nil if the family was deleted between the two reads.
+	return familyIn(r.db.WithContext(ctx), names[0])
+}
+
 // SaveFamily implements repositories.RegistrarFamilyRepository. Its members
 // are replaced; its EPP policy is the stored one.
 func (r *EPPPolicyRepository) SaveFamily(ctx context.Context, f *entities.RegistrarFamily, events func(*entities.RegistrarFamily) ([]entities.DomainEvent, error)) error {

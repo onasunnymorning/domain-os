@@ -51,6 +51,12 @@ func TestRegistrarFamiliesAPI(t *testing.T) {
 	assert.Equal(t, http.StatusConflict, do(r, http.MethodPut, "/registrar-families/other", `{"members":["rar-b"]}`).Code, "in another family")
 	assert.Equal(t, http.StatusNotFound, do(r, http.MethodPut, "/registrar-families/other", `{"members":["nobody"]}`).Code, "an unknown member")
 
+	w = do(r, http.MethodGet, "/registrars/rar-b/family", "")
+	require.Equal(t, http.StatusOK, w.Code)
+	assert.Contains(t, w.Body.String(), `"name":"acme"`)
+	assert.Equal(t, http.StatusNoContent, do(r, http.MethodGet, "/registrars/rar-c/family", "").Code, "in no family")
+	assert.Equal(t, http.StatusNotFound, do(r, http.MethodGet, "/registrars/nobody/family", "").Code)
+
 	// A policy is not the family's save to set: a body naming one is
 	// refused, not accepted and ignored.
 	for _, body := range []string{`{"policy":"probation","members":["rar-a"]}`, `{"epp_policy":"probation","members":["rar-a"]}`} {

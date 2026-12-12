@@ -16,6 +16,9 @@ type RegistrarFamilyRepository interface {
 	ListFamilies(ctx context.Context) ([]*entities.RegistrarFamily, error)
 	// GetFamily returns a family, or entities.ErrRegistrarFamilyNotFound.
 	GetFamily(ctx context.Context, name string) (*entities.RegistrarFamily, error)
+	// GetFamilyOf returns the family clid is a member of, nil if it is in
+	// none.
+	GetFamilyOf(ctx context.Context, clid entities.ClIDType) (*entities.RegistrarFamily, error)
 	// SaveFamily creates or replaces f, its members included. A member of
 	// another family is entities.ErrRegistrarInFamily. A registrar's
 	// deletion removes it from its family. The family's EPP policy is not

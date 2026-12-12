@@ -136,6 +136,18 @@ func (r *EPPPolicies) GetFamily(_ context.Context, name string) (*entities.Regis
 	return &c, nil
 }
 
+func (r *EPPPolicies) GetFamilyOf(_ context.Context, clid entities.ClIDType) (*entities.RegistrarFamily, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, f := range r.families {
+		if slices.Contains(f.Members, clid) {
+			c := *f
+			return &c, nil
+		}
+	}
+	return nil, nil
+}
+
 func (r *EPPPolicies) SaveFamily(_ context.Context, f *entities.RegistrarFamily, events func(*entities.RegistrarFamily) ([]entities.DomainEvent, error)) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()

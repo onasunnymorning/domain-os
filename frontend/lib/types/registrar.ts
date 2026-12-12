@@ -86,6 +86,15 @@ export interface RegistrarListItem {
   DomainCount?: number;
   TLDCount?: number;
   TLDList?: string[];
+  /** The registrar family it is in (ADR 0025); absent when in none. */
+  Family?: RegistrarFamilyRef;
+}
+
+/** A registrar family as other objects name it. */
+export interface RegistrarFamilyRef {
+  name: string;
+  /** The family as people know it; absent shows the name. */
+  display_name?: string;
 }
 
 /**
@@ -128,6 +137,10 @@ export interface RegistrarListParams {
   iana_status_equals?: string;
   autorenew_equals?: "true" | "false";
   tld?: string;
+  /** Only members of this family. */
+  family_equals?: string;
+  /** Only registrars in no family. */
+  no_family?: "true";
   sort_by?: string;
   sort_order?: string;
 }

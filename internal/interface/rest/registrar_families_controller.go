@@ -25,7 +25,7 @@ type RegistrarFamiliesController struct {
 }
 
 // NewRegistrarFamiliesController registers the routes under
-// /registrar-families.
+// /registrar-families, and /registrars/:clid/family.
 func NewRegistrarFamiliesController(e *gin.Engine, svc interfaces.RegistrarFamilyService, handler gin.HandlerFunc) *RegistrarFamiliesController {
 	ctrl := &RegistrarFamiliesController{svc: svc}
 	permitted := func(ctx *gin.Context) {
@@ -40,6 +40,7 @@ func NewRegistrarFamiliesController(e *gin.Engine, svc interfaces.RegistrarFamil
 		f.PUT(":name", permitted, ctrl.SaveFamily)
 		f.DELETE(":name", permitted, ctrl.DeleteFamily)
 	}
+	e.GET("/registrars/:clid/family", handler, ctrl.GetRegistrarFamily)
 	return ctrl
 }
 
@@ -71,6 +72,29 @@ func (ctrl *RegistrarFamiliesController) GetFamily(ctx *gin.Context) {
 	f, err := ctrl.svc.GetFamily(ctx.Request.Context(), ctx.Param("name"))
 	if err != nil {
 		registrarFamilyError(ctx, err)
+		return
+	}
+	ctx.JSON(http.StatusOK, f)
+}
+
+// GetRegistrarFamily godoc
+// @Summary The registrar family a registrar is in
+// @Description The family the registrar is a member of; 204 when it is in none.
+// @Tags Registrar Families
+// @Produce json
+// @Param clid path string true "Registrar ClID"
+// @Success 200 {object} entities.RegistrarFamily
+// @Success 204
+// @Failure 404
+// @Router /registrars/{clid}/family [get]
+func (ctrl *RegistrarFamiliesController) GetRegistrarFamily(ctx *gin.Context) {
+	f, err := ctrl.svc.FamilyOf(ctx.Request.Context(), ctx.Param("clid"))
+	if err != nil {
+		registrarFamilyError(ctx, err)
+		return
+	}
+	if f == nil {
+		ctx.Status(http.StatusNoContent)
 		return
 	}
 	ctx.JSON(http.StatusOK, f)

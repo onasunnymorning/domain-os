@@ -97,6 +97,9 @@ type RegistrarListItem struct {
 	DomainCount int
 	TLDCount    int
 	TLDList     []string
+	// Family is the registrar's family (ADR 0025), nil when it is in none.
+	// Only a list read from the repository carries it.
+	Family *RegistrarFamilyRef `json:",omitempty"`
 }
 
 // GetListRegistrarItem returns a pointer to a ListRegistrarItem struct

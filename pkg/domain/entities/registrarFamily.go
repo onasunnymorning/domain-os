@@ -64,6 +64,12 @@ type RegistrarFamily struct {
 	UpdatedBy string     `json:"updated_by,omitempty"`
 }
 
+// RegistrarFamilyRef names a registrar's family where the registrar is shown.
+type RegistrarFamilyRef struct {
+	Name        string `json:"name"`
+	DisplayName string `json:"display_name,omitempty"`
+}
+
 // SameMembers reports whether f has exactly these members, in any order (a
 // database's order is its collation's, not Go's).
 func (f *RegistrarFamily) SameMembers(members []ClIDType) bool {

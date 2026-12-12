@@ -2,6 +2,7 @@ package queries
 
 import (
 	"fmt"
+	"net/url"
 )
 
 // ListRegistrarsFilter is a filter for the ListRegistrars query
@@ -15,8 +16,13 @@ type ListRegistrarsFilter struct {
 	IANAStatusEquals string
 	AutorenewEquals  string
 	TLD              string
-	SortBy           string
-	SortOrder        string
+	// FamilyEquals keeps the members of the named registrar family.
+	FamilyEquals string
+	// NoFamily keeps the registrars that are in no family. With
+	// FamilyEquals it matches nothing.
+	NoFamily  bool
+	SortBy    string
+	SortOrder string
 }
 
 // ToQueryParams converts the Filter to a query string that can be appended to the URL
@@ -48,6 +54,12 @@ func (f ListRegistrarsFilter) ToQueryParams() string {
 	}
 	if f.TLD != "" {
 		queryString += "&tld=" + f.TLD
+	}
+	if f.FamilyEquals != "" {
+		queryString += "&family_equals=" + url.QueryEscape(f.FamilyEquals)
+	}
+	if f.NoFamily {
+		queryString += "&no_family=true"
 	}
 	if f.SortBy != "" {
 		queryString += "&sort_by=" + f.SortBy

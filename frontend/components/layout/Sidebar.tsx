@@ -135,7 +135,9 @@ export function Sidebar({ isOpen = true, onClose }: SidebarProps) {
             {navigation.map((item) => {
               const isActive = item.href === '/'
                 ? pathname === '/'
-                : pathname.startsWith(item.href);
+                : pathname.startsWith(item.href) ||
+                  // A registrar family's pages are part of Registrars.
+                  (item.href === '/registrars' && /^\/(registrar-families|new-registrar-family)(\/|$)/.test(pathname));
               return (
                 <Link
                   key={item.name}

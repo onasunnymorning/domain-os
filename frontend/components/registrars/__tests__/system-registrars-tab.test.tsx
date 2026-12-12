@@ -8,11 +8,16 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { SystemRegistrarsTab } from '../system-registrars-tab';
 import * as registrarHooks from '@/lib/hooks/useRegistrars';
 import * as tldHooks from '@/lib/hooks/useTLDs';
+import * as eppHooks from '@/lib/hooks/useEPP';
 import { RegistrarStatus } from '@/lib/types/registrar';
 
 // Mock the hooks
 vi.mock('@/lib/hooks/useRegistrars');
 vi.mock('@/lib/hooks/useTLDs');
+vi.mock('@/lib/hooks/useEPP', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/hooks/useEPP')>();
+  return { ...actual, useRegistrarFamilies: vi.fn() };
+});
 
 const createWrapper = () => {
   const queryClient = new QueryClient({
@@ -34,6 +39,10 @@ describe('SystemRegistrarsTab', () => {
     vi.mocked(tldHooks.useTLDs).mockReturnValue({
       data: { Data: [{ Name: 'com' }, { Name: 'net' }] },
       isLoading: false,
+    } as any);
+
+    vi.mocked(eppHooks.useRegistrarFamilies).mockReturnValue({
+      data: [{ name: 'acme', display_name: 'Acme Group', members: ['REG123'], updated_at: '2024-01-01T00:00:00Z' }],
     } as any);
 
     // Provide a safe default for start workflow mutation used by the component
@@ -286,6 +295,44 @@ describe('SystemRegistrarsTab', () => {
       expect(screen.getByText('Status')).toBeInTheDocument();
       // Note: "Created At" column was removed, replaced with "Auto-renew"
       expect(screen.getByText('Auto-renew')).toBeInTheDocument();
+    });
+  });
+
+  describe('Family', () => {
+    it('shows the family a registrar is in, linked to its page, and a dash for one in none', () => {
+      vi.mocked(registrarHooks.useRegistrars).mockReturnValue({
+        data: {
+          Data: [
+            { ClID: 'REG123', GurID: 1, Name: 'Example Registrar', Status: RegistrarStatus.OK, Family: { name: 'acme', display_name: 'Acme Group' } },
+            { ClID: 'REG456', GurID: 2, Name: 'Bare Family', Status: RegistrarStatus.OK, Family: { name: 'bare' } },
+            { ClID: 'REG789', GurID: 3, Name: 'Independent', Status: RegistrarStatus.OK },
+          ],
+        },
+        isLoading: false,
+        error: null,
+        refetch: vi.fn(),
+      } as any);
+      vi.mocked(registrarHooks.useRegistrarCount).mockReturnValue({ data: { Count: 3 }, isLoading: false } as any);
+
+      render(<SystemRegistrarsTab />, { wrapper: createWrapper() });
+
+      expect(screen.getByRole('columnheader', { name: 'Family' })).toBeInTheDocument();
+      expect(screen.getByRole('link', { name: 'Acme Group' })).toHaveAttribute('href', '/registrar-families/acme');
+      // A family without a display name shows its name.
+      expect(screen.getByRole('link', { name: 'bare' })).toHaveAttribute('href', '/registrar-families/bare');
+      expect(screen.getAllByRole('link')).toHaveLength(2);
+    });
+
+    it('asks for every registrar until a family is chosen', () => {
+      vi.mocked(registrarHooks.useRegistrars).mockReturnValue({ data: { Data: [] }, isLoading: false, error: null } as any);
+      vi.mocked(registrarHooks.useRegistrarCount).mockReturnValue({ data: { Count: 0 }, isLoading: false } as any);
+
+      render(<SystemRegistrarsTab />, { wrapper: createWrapper() });
+
+      const params = vi.mocked(registrarHooks.useRegistrars).mock.calls[0][0];
+      expect(params).not.toHaveProperty('family_equals');
+      expect(params).not.toHaveProperty('no_family');
+      expect(screen.getByRole('combobox', { name: 'Family' })).toBeInTheDocument();
     });
   });
 
