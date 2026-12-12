@@ -5822,6 +5822,49 @@ const docTemplate = `{
                 }
             }
         },
+        "/registrar-family-report": {
+            "get": {
+                "description": "For each registrar family: its members, how many of them sponsor domains, the domains they sponsor together and their share of all domains counted; then the registrars in no family as one line. Families are listed largest first, and a family with no domains is listed with none. Optionally only the domains of one TLD, or created in a period. Any authenticated caller may read it; like the domain count, it is not scoped to a tenant.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Registrar Families"
+                ],
+                "summary": "Domains under management by registrar family",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Count only the domains of this TLD",
+                        "name": "tld",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Count only the domains created after this time (RFC 3339)",
+                        "name": "created_after",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Count only the domains created before this time (RFC 3339)",
+                        "name": "created_before",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/entities.RegistrarFamilyReport"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request"
+                    }
+                }
+            }
+        },
         "/registrar-family-suggestions": {
             "get": {
                 "description": "The changes that would bring the families in line with the shipped catalogue of known registrar groups, matched to the registrars here by IANA ID: families to create, registrars to add or move, and members the catalogue dropped. Nothing is changed until a suggestion is applied; a dismissed one is not listed. Requires registrar:families:admin.",
@@ -7457,6 +7500,12 @@ const docTemplate = `{
                         "type": "string",
                         "description": "Filter by ryid, exact match",
                         "name": "ryid_equals",
+                        "in": "query"
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "false leaves out each TLD's domain and registrar counts (they are then 0), which is much cheaper",
+                        "name": "counts",
                         "in": "query"
                     }
                 ],
@@ -13089,6 +13138,76 @@ const docTemplate = `{
                 }
             }
         },
+        "entities.RegistrarFamilyReport": {
+            "type": "object",
+            "properties": {
+                "domains": {
+                    "description": "Domains is every domain counted, the families' and the rest.",
+                    "type": "integer"
+                },
+                "families": {
+                    "description": "Families has every family, the largest first; one with no domains\nis listed with none.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/entities.RegistrarFamilyReportRow"
+                    }
+                },
+                "filter": {
+                    "$ref": "#/definitions/entities.RegistrarFamilyReportFilter"
+                },
+                "unaffiliated": {
+                    "description": "Unaffiliated is the registrars that are in no family, together.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/entities.RegistrarFamilyReportRow"
+                        }
+                    ]
+                }
+            }
+        },
+        "entities.RegistrarFamilyReportFilter": {
+            "type": "object",
+            "properties": {
+                "created_after": {
+                    "description": "CreatedAfter and CreatedBefore count only the domains created in\n(CreatedAfter, CreatedBefore); a zero time leaves that side open.",
+                    "type": "string"
+                },
+                "created_before": {
+                    "type": "string"
+                },
+                "tld": {
+                    "description": "TLD counts only the domains of this TLD.",
+                    "type": "string"
+                }
+            }
+        },
+        "entities.RegistrarFamilyReportRow": {
+            "type": "object",
+            "properties": {
+                "active_registrars": {
+                    "description": "ActiveRegistrars is how many of them sponsor at least one of the\ndomains counted.",
+                    "type": "integer"
+                },
+                "display_name": {
+                    "type": "string"
+                },
+                "domains": {
+                    "type": "integer"
+                },
+                "family": {
+                    "description": "Family and DisplayName are empty on the unaffiliated row.",
+                    "type": "string"
+                },
+                "members": {
+                    "description": "Members is how many registrars the family has, 0 for one with none;\nabsent on the unaffiliated row, where only those with domains are\nknown.",
+                    "type": "integer"
+                },
+                "share": {
+                    "description": "Share is Domains as a fraction of the report's, 0 to 1.",
+                    "type": "number"
+                }
+            }
+        },
         "entities.RegistrarFamilySuggestion": {
             "type": "object",
             "properties": {
@@ -14712,15 +14831,16 @@ const docTemplate = `{
                 1000000000,
                 60000000000,
                 3600000000000,
+                -9223372036854775808,
+                9223372036854775807,
                 1,
                 1000,
                 1000000,
                 1000000000,
                 60000000000,
-                1,
-                1000,
-                1000000,
-                1000000000,
+                3600000000000,
+                -9223372036854775808,
+                9223372036854775807,
                 1,
                 1000,
                 1000000,
@@ -14737,15 +14857,16 @@ const docTemplate = `{
                 "Second",
                 "Minute",
                 "Hour",
+                "minDuration",
+                "maxDuration",
                 "Nanosecond",
                 "Microsecond",
                 "Millisecond",
                 "Second",
                 "Minute",
-                "Nanosecond",
-                "Microsecond",
-                "Millisecond",
-                "Second",
+                "Hour",
+                "minDuration",
+                "maxDuration",
                 "Nanosecond",
                 "Microsecond",
                 "Millisecond",

@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"strings"
+	"time"
 
 	"github.com/gin-gonic/gin"
 
@@ -25,9 +27,10 @@ type RegistrarFamiliesController struct {
 }
 
 // NewRegistrarFamiliesController registers the routes under
-// /registrar-families and /registrar-family-suggestions, and
-// /registrars/:clid/family. Suggestions are not under /registrar-families,
-// where a family could have their name.
+// /registrar-families, /registrar-family-suggestions and
+// /registrar-family-report, and /registrars/:clid/family. Suggestions and
+// the report are not under /registrar-families, where a family could have
+// their name.
 func NewRegistrarFamiliesController(e *gin.Engine, svc interfaces.RegistrarFamilyService, handler gin.HandlerFunc) *RegistrarFamiliesController {
 	ctrl := &RegistrarFamiliesController{svc: svc}
 	permitted := func(ctx *gin.Context) {
@@ -43,6 +46,7 @@ func NewRegistrarFamiliesController(e *gin.Engine, svc interfaces.RegistrarFamil
 		f.DELETE(":name", permitted, ctrl.DeleteFamily)
 	}
 	e.GET("/registrars/:clid/family", handler, ctrl.GetRegistrarFamily)
+	e.GET("/registrar-family-report", handler, ctrl.GetReport)
 	s := e.Group("/registrar-family-suggestions", handler, permitted)
 	{
 		s.GET("", ctrl.ListSuggestions)
@@ -165,6 +169,39 @@ func (ctrl *RegistrarFamiliesController) DeleteFamily(ctx *gin.Context) {
 		return
 	}
 	ctx.Status(http.StatusNoContent)
+}
+
+// GetReport godoc
+// @Summary Domains under management by registrar family
+// @Description For each registrar family: its members, how many of them sponsor domains, the domains they sponsor together and their share of all domains counted; then the registrars in no family as one line. Families are listed largest first, and a family with no domains is listed with none. Optionally only the domains of one TLD, or created in a period. Any authenticated caller may read it; like the domain count, it is not scoped to a tenant.
+// @Tags Registrar Families
+// @Produce json
+// @Param tld query string false "Count only the domains of this TLD"
+// @Param created_after query string false "Count only the domains created after this time (RFC 3339)"
+// @Param created_before query string false "Count only the domains created before this time (RFC 3339)"
+// @Success 200 {object} entities.RegistrarFamilyReport
+// @Failure 400
+// @Router /registrar-family-report [get]
+func (ctrl *RegistrarFamiliesController) GetReport(ctx *gin.Context) {
+	filter := entities.RegistrarFamilyReportFilter{TLD: strings.ToLower(strings.TrimSpace(ctx.Query("tld")))}
+	for name, into := range map[string]*time.Time{"created_after": &filter.CreatedAfter, "created_before": &filter.CreatedBefore} {
+		v := ctx.Query(name)
+		if v == "" {
+			continue
+		}
+		t, err := time.Parse(time.RFC3339, v)
+		if err != nil {
+			ctx.JSON(http.StatusBadRequest, gin.H{"error": name + " must be an RFC 3339 time"})
+			return
+		}
+		*into = t.UTC()
+	}
+	rep, err := ctrl.svc.Report(ctx.Request.Context(), filter)
+	if err != nil {
+		registrarFamilyError(ctx, err)
+		return
+	}
+	ctx.JSON(http.StatusOK, rep)
 }
 
 // ListSuggestions godoc

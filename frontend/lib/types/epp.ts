@@ -161,6 +161,37 @@ export interface RegistrarFamilySuggestionsApplied {
   skipped: { id: string; reason: string }[];
 }
 
+/** One family's line of the report; family and members are absent on the unaffiliated line. */
+export interface RegistrarFamilyReportRow {
+  family?: string;
+  display_name?: string;
+  /** How many registrars the family has. */
+  members?: number;
+  /** How many of them sponsor at least one of the domains counted. */
+  active_registrars: number;
+  domains: number;
+  /** Its domains as a fraction of the report's, 0 to 1. */
+  share: number;
+}
+
+export interface RegistrarFamilyReportParams {
+  tld?: string;
+  /** RFC 3339 */
+  created_after?: string;
+  created_before?: string;
+}
+
+/** GET /registrar-family-report: domains under management by family. */
+export interface RegistrarFamilyReport {
+  filter: RegistrarFamilyReportParams;
+  /** Every domain counted. */
+  domains: number;
+  /** Every family, the largest first. */
+  families: RegistrarFamilyReportRow[];
+  /** The registrars in no family, together. */
+  unaffiliated: RegistrarFamilyReportRow;
+}
+
 /** GET /registrars/{clid}/epp/policy */
 export interface EPPRegistrarPolicy {
   policy: EPPPolicy;

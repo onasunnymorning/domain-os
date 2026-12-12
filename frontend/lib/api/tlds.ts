@@ -27,12 +27,16 @@ export interface ListQueryParams {
   name_like?: string;
   type_equals?: 'generic' | 'country-code' | 'second-level';
   ryid_equals?: string;
+  /** false leaves out each TLD's domain and registrar counts (they are then 0): much cheaper when only the TLDs are needed. */
+  counts?: boolean;
 }
 
 export interface TLDListResponse {
   Data: TLD[];
   Meta?: {
     Cursor?: string;
+    /** The next page's cursor; empty on the last page. */
+    PageCursor?: string;
     Count?: number;
     PageSize?: number;
     Filter?: any;

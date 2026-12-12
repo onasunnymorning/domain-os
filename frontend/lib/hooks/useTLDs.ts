@@ -12,6 +12,32 @@ export function useTLDs(params?: ListQueryParams) {
   });
 }
 
+/** The most pages useAllTLDNames follows: 50,000 TLDs. */
+const ALL_TLD_PAGES = 50;
+
+/**
+ * Every TLD's name, for a selector that must offer them all: the list API
+ * gives at most 1000 a page, so this follows the cursor to the last one.
+ */
+export function useAllTLDNames() {
+  return useQuery({
+    queryKey: ['tlds', 'all-names'],
+    queryFn: async () => {
+      const names: string[] = [];
+      let cursor: string | undefined;
+      for (let page = 0; page < ALL_TLD_PAGES; page++) {
+        // Without the counts: they cost a count of every TLD's domains.
+        const res = await tldsApi.list({ pagesize: 1000, cursor, counts: false });
+        for (const t of res.Data ?? []) names.push(t.Name);
+        cursor = res.Meta?.PageCursor || undefined;
+        if (!cursor) break;
+      }
+      return names.sort();
+    },
+    staleTime: 30_000,
+  });
+}
+
 // Get TLDs for a specific Registry Operator
 export function useTLDsByRyID(ryid: string) {
   return useQuery({

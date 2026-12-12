@@ -8,6 +8,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { EPPSectionHeader } from "@/components/epp/EPPSectionHeader";
 import { useRegistrarFamilies, eppErrorMessage } from "@/lib/hooks/useEPP";
 import { FamilySuggestionsCard } from "./FamilySuggestionsCard";
+import { FamilyReportCard } from "./FamilyReportCard";
 
 export function FamiliesTab() {
   const q = useRegistrarFamilies();
@@ -76,6 +77,8 @@ export function FamiliesTab() {
         )}
       </CardContent>
     </Card>
+    {/* Also with no family: every domain is then on the "in no family" line. */}
+    <FamilyReportCard />
     </div>
   );
 }

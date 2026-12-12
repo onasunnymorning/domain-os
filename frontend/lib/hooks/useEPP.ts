@@ -12,6 +12,7 @@ import {
   addEPPPassword,
   applyRegistrarFamilySuggestions,
   dismissRegistrarFamilySuggestions,
+  getRegistrarFamilyReport,
   getRegistrarFamilySuggestions,
   restoreRegistrarFamilySuggestions,
   assignRegistrarEPPPolicy,
@@ -47,6 +48,7 @@ import type {
   AddEPPCertificatePinRequest,
   AddEPPPasswordRequest,
   ApplyRegistrarFamilySuggestionsRequest,
+  RegistrarFamilyReportParams,
   CreateEPPLoginRequest,
   EPPSessionListParams,
   SaveEPPPolicyRequest,
@@ -68,6 +70,8 @@ export const eppKeys = {
   familyOf: (clid: string) => ["epp", "families", "of", clid] as const,
   // Not under "families": a family's save invalidates it by name below.
   familySuggestions: () => ["epp", "family-suggestions"] as const,
+  // Under "families": any change to a family refreshes the report.
+  familyReport: (params?: RegistrarFamilyReportParams) => ["epp", "families", "report", params ?? {}] as const,
   expiringPins: (within: string) => ["epp", "expiring-pins", within] as const,
   createOutcomes: (clid: string) => ["epp", "create-outcomes", clid] as const,
 };
@@ -331,6 +335,11 @@ export function useDeleteRegistrarFamily() {
       qc.invalidateQueries({ queryKey: eppKeys.familySuggestions() });
     },
   });
+}
+
+/** Domains under management by family. */
+export function useRegistrarFamilyReport(params?: RegistrarFamilyReportParams, enabled = true) {
+  return useQuery({ queryKey: eppKeys.familyReport(params), queryFn: () => getRegistrarFamilyReport(params), enabled });
 }
 
 /**

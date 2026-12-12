@@ -108,6 +108,9 @@ func (repo *GormTLDRepository) List(ctx context.Context, params queries.ListItem
 	selectFields := "tlds.*, " +
 		"(SELECT COUNT(*) FROM accreditations WHERE accreditations.tld_name = tlds.name) as registrar_count, " +
 		"(SELECT COUNT(*) FROM domains WHERE domains.tld_name = tlds.name) as domain_count"
+	if filter, ok := params.Filter.(queries.ListTldsFilter); ok && filter.WithoutCounts {
+		selectFields = "tlds.*, 0 as registrar_count, 0 as domain_count"
+	}
 	dbQuery = dbQuery.Select(selectFields)
 
 	// Add cursor pagination if a cursor is provided

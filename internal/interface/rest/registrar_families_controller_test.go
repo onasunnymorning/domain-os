@@ -149,3 +149,21 @@ func TestRegistrarFamilySuggestionsAPI(t *testing.T) {
 	assert.Equal(t, http.StatusOK, do(r, http.MethodPut, "/registrar-families/suggestions", `{"members":[]}`).Code)
 	assert.Equal(t, http.StatusOK, do(r, http.MethodGet, "/registrar-families/suggestions", "").Code)
 }
+
+// Anyone signed in reads the report, as the families themselves.
+func TestRegistrarFamilyReportAPI(t *testing.T) {
+	r, repo := eppPoliciesRouter(t)
+	repo.DomainCounts = []entities.RegistrarFamilyDomainCount{{Registrars: 2, Domains: 8}}
+
+	w := do(r, http.MethodGet, "/registrar-family-report?tld=Example&created_after=2026-01-01T00:00:00Z", "")
+	require.Equal(t, http.StatusOK, w.Code)
+	assert.JSONEq(t, `{
+		"filter": {"tld": "example", "created_after": "2026-01-01T00:00:00Z"},
+		"domains": 8,
+		"families": [],
+		"unaffiliated": {"active_registrars": 2, "domains": 8, "share": 1}
+	}`, w.Body.String())
+
+	assert.Equal(t, http.StatusBadRequest, do(r, http.MethodGet, "/registrar-family-report?created_before=yesterday", "").Code)
+	assert.Equal(t, http.StatusBadRequest, do(r, http.MethodGet, "/registrar-family-report?created_after=2026-02-01T00:00:00Z&created_before=2026-01-01T00:00:00Z", "").Code)
+}

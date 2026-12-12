@@ -207,3 +207,17 @@ func (s *RegistrarFamilyService) DismissSuggestions(ctx context.Context, cmd com
 func (s *RegistrarFamilyService) RestoreSuggestions(ctx context.Context) error {
 	return s.repo.RestoreFamilySuggestions(ctx)
 }
+
+// Report returns the domains under management by family, with the
+// registrars in no family as one line. Families are platform-wide and so is
+// the report: it counts every tenant's domains, as the domain count does.
+func (s *RegistrarFamilyService) Report(ctx context.Context, filter entities.RegistrarFamilyReportFilter) (*entities.RegistrarFamilyReport, error) {
+	if !filter.CreatedAfter.IsZero() && !filter.CreatedBefore.IsZero() && !filter.CreatedAfter.Before(filter.CreatedBefore) {
+		return nil, fmt.Errorf("%w: created_after must be before created_before", entities.ErrInvalidRegistrarFamily)
+	}
+	families, counts, err := s.repo.FamilyDomainCounts(ctx, filter)
+	if err != nil {
+		return nil, err
+	}
+	return entities.NewRegistrarFamilyReport(filter, families, counts), nil
+}
