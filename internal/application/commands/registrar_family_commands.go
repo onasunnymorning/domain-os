@@ -20,6 +20,18 @@ type SaveRegistrarFamilyCommand struct {
 	// family's UpdatedAt is exactly this (from If-Match, never the body):
 	// an edit that started from a version since replaced is not applied.
 	ExpectedUpdatedAt *time.Time `json:"-"`
+	// MayChangeEPPLimits says the caller may change EPP limits (set from
+	// the caller's permissions, never from the body). Without it, the
+	// members of a family that has an EPP policy cannot be changed.
+	MayChangeEPPLimits bool `json:"-"`
+}
+
+// DeleteRegistrarFamilyCommand deletes a registrar family (DELETE
+// /registrar-families/{name}).
+type DeleteRegistrarFamilyCommand struct {
+	// MayChangeEPPLimits is as for SaveRegistrarFamilyCommand: without it,
+	// a family that has an EPP policy cannot be deleted.
+	MayChangeEPPLimits bool
 }
 
 // AssignFamilyEPPPolicyCommand assigns a registrar family its EPP policy

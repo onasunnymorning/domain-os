@@ -17,9 +17,13 @@ type RegistrarFamilyRecord struct {
 	Description string
 	// EPPPolicy is NULL for a family that only groups; a policy assigned
 	// cannot be deleted.
-	EPPPolicy *string   `gorm:"column:epp_policy;size:32;index"`
-	UpdatedAt time.Time `gorm:"not null;autoUpdateTime:false"`
-	UpdatedBy string
+	EPPPolicy *string `gorm:"column:epp_policy;size:32;index"`
+	// EPPPolicyMigrated is true for every family this release wrote. False
+	// marks one a release before ADR 0025 wrote, whose policy is still in
+	// the legacy policy column (migrateRegistrarFamilyEPPPolicy).
+	EPPPolicyMigrated bool      `gorm:"column:epp_policy_migrated;not null;default:false"`
+	UpdatedAt         time.Time `gorm:"not null;autoUpdateTime:false"`
+	UpdatedBy         string
 }
 
 // TableName pins the table name.
@@ -107,7 +111,7 @@ func (r *EPPPolicyRepository) SaveFamily(ctx context.Context, f *entities.Regist
 		if err != nil {
 			return err
 		}
-		rec := &RegistrarFamilyRecord{Name: f.Name, DisplayName: f.DisplayName, Description: f.Description, UpdatedAt: f.UpdatedAt, UpdatedBy: f.UpdatedBy}
+		rec := &RegistrarFamilyRecord{Name: f.Name, DisplayName: f.DisplayName, Description: f.Description, EPPPolicyMigrated: true, UpdatedAt: f.UpdatedAt, UpdatedBy: f.UpdatedBy}
 		f.EPPPolicy = ""
 		if before != nil && before.EPPPolicy != "" {
 			f.EPPPolicy = before.EPPPolicy
@@ -150,7 +154,7 @@ func (r *EPPPolicyRepository) SaveFamily(ctx context.Context, f *entities.Regist
 }
 
 // DeleteFamily implements repositories.RegistrarFamilyRepository.
-func (r *EPPPolicyRepository) DeleteFamily(ctx context.Context, name string, events func(*entities.RegistrarFamily) []entities.DomainEvent) error {
+func (r *EPPPolicyRepository) DeleteFamily(ctx context.Context, name string, events func(*entities.RegistrarFamily) ([]entities.DomainEvent, error)) error {
 	return r.change(ctx, func(tx *gorm.DB) error {
 		before, err := familyIn(tx, name)
 		if err != nil {
@@ -159,13 +163,17 @@ func (r *EPPPolicyRepository) DeleteFamily(ctx context.Context, name string, eve
 		if before == nil {
 			return fmt.Errorf("%w: %s", entities.ErrRegistrarFamilyNotFound, name)
 		}
+		evs, err := events(before)
+		if err != nil {
+			return err
+		}
 		if err := tx.Where("family = ?", name).Delete(&RegistrarFamilyMemberRecord{}).Error; err != nil {
 			return err
 		}
 		if err := tx.Where("name = ?", name).Delete(&RegistrarFamilyRecord{}).Error; err != nil {
 			return err
 		}
-		return writeEvents(tx, events(before))
+		return writeEvents(tx, evs)
 	})
 }
 
@@ -176,24 +184,29 @@ func (r *EPPPolicyRepository) DeleteFamily(ctx context.Context, name string, eve
 // So that no family loses the limits it has, each is given the policy it
 // had, by name: "default" where the column was NULL.
 //
-// The old column is dropped once copied (with its index and foreign key),
-// which is what makes a rerun read nothing.
+// It is additive (ADR 0010): the legacy column stays, for a release before
+// this one to run against, and is dropped in a later release. A family is
+// migrated once, marked by epp_policy_migrated, which every write of this
+// release sets. So a rerun changes nothing, and after a rollback and a
+// second deploy only the families the old release made are migrated: one
+// whose policy was assigned or removed by this release keeps it.
+//
+// The legacy column's foreign key goes, though: its values are no longer
+// kept up, and it would refuse the deletion of a policy that only they name.
 func migrateRegistrarFamilyEPPPolicy(db *gorm.DB) error {
 	const table = "registrar_families"
 	if !db.Migrator().HasTable(table) || !db.Migrator().HasColumn(table, "policy") {
-		return nil
+		return nil // made by this release: every family is written migrated
 	}
-	if err := db.Exec("UPDATE registrar_families SET epp_policy = COALESCE(policy, ?)", entities.EPPPolicyDefault).Error; err != nil {
+	err := db.Exec("UPDATE registrar_families SET epp_policy = COALESCE(policy, ?), epp_policy_migrated = true WHERE epp_policy_migrated = false",
+		entities.EPPPolicyDefault).Error
+	if err != nil {
 		return fmt.Errorf("registrar family policy migration: %w", err)
 	}
-	// Plain SQL: the migrator's DropColumn needs a model, and there is none
-	// left with this column. The index goes first, for SQLite, which refuses
-	// to drop a column an index is on.
-	if err := db.Exec("DROP INDEX IF EXISTS idx_registrar_families_policy").Error; err != nil {
-		return fmt.Errorf("registrar family policy migration: drop index: %w", err)
-	}
-	if err := db.Exec("ALTER TABLE registrar_families DROP COLUMN policy").Error; err != nil {
-		return fmt.Errorf("registrar family policy migration: drop column: %w", err)
+	if db.Dialector.Name() == "postgres" {
+		if err := db.Exec("ALTER TABLE registrar_families DROP CONSTRAINT IF EXISTS fk_registrar_families_policy").Error; err != nil {
+			return fmt.Errorf("registrar family policy migration: drop the legacy foreign key: %w", err)
+		}
 	}
 	return nil
 }

@@ -37,7 +37,8 @@ func (s *RegistrarFamilyService) GetFamily(ctx context.Context, name string) (*e
 
 // SaveFamily creates or replaces the named family. Its members must be
 // registrars, in no other family. Its EPP policy is kept: a new family has
-// none.
+// none. The members of a family that has one are limited together, so
+// changing them needs cmd.MayChangeEPPLimits.
 func (s *RegistrarFamilyService) SaveFamily(ctx context.Context, name string, cmd commands.SaveRegistrarFamilyCommand) (*entities.RegistrarFamily, error) {
 	f, err := entities.NewRegistrarFamily(name, cmd.DisplayName, cmd.Description, cmd.Members)
 	if err != nil {
@@ -56,6 +57,9 @@ func (s *RegistrarFamilyService) SaveFamily(ctx context.Context, name string, cm
 		if cmd.ExpectedUpdatedAt != nil && (before == nil || !before.UpdatedAt.Equal(*cmd.ExpectedUpdatedAt)) {
 			return nil, fmt.Errorf("%w: %s", entities.ErrRegistrarFamilyChanged, name)
 		}
+		if before != nil && before.EPPPolicy != "" && !cmd.MayChangeEPPLimits && !before.SameMembers(f.Members) {
+			return nil, fmt.Errorf("%w: %s has the policy %s", entities.ErrRegistrarFamilyLimited, name, before.EPPPolicy)
+		}
 		return []entities.DomainEvent{changeEvent(ctx, entities.EventRegistrarFamilySaved, name, fmt.Sprintf("Registrar family %s saved", name), f, before, f)}, nil
 	})
 	if err != nil {
@@ -64,9 +68,14 @@ func (s *RegistrarFamilyService) SaveFamily(ctx context.Context, name string, cm
 	return f, nil
 }
 
-// DeleteFamily deletes a family; its members belong to none.
-func (s *RegistrarFamilyService) DeleteFamily(ctx context.Context, name string) error {
-	return s.repo.DeleteFamily(ctx, name, func(before *entities.RegistrarFamily) []entities.DomainEvent {
-		return []entities.DomainEvent{changeEvent(ctx, entities.EventRegistrarFamilyDeleted, name, fmt.Sprintf("Registrar family %s deleted", name), before, before, nil)}
+// DeleteFamily deletes a family; its members belong to none. Deleting a
+// family that has an EPP policy lifts its limits, so it needs
+// cmd.MayChangeEPPLimits.
+func (s *RegistrarFamilyService) DeleteFamily(ctx context.Context, name string, cmd commands.DeleteRegistrarFamilyCommand) error {
+	return s.repo.DeleteFamily(ctx, name, func(before *entities.RegistrarFamily) ([]entities.DomainEvent, error) {
+		if before.EPPPolicy != "" && !cmd.MayChangeEPPLimits {
+			return nil, fmt.Errorf("%w: %s has the policy %s", entities.ErrRegistrarFamilyLimited, name, before.EPPPolicy)
+		}
+		return []entities.DomainEvent{changeEvent(ctx, entities.EventRegistrarFamilyDeleted, name, fmt.Sprintf("Registrar family %s deleted", name), before, before, nil)}, nil
 	})
 }

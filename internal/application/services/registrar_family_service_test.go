@@ -67,13 +67,33 @@ func TestRegistrarFamilyService(t *testing.T) {
 		assert.Equal(t, []entities.ClIDType{"rar-c"}, f.Members, "members are replaced")
 		assert.Empty(t, f.DisplayName, "as is everything else the save carries")
 	})
+	t.Run("a family with an EPP policy: its members are limited together, so changing them is a change of limits", func(t *testing.T) {
+		require.NoError(t, repo.AssignFamilyPolicy(ctx, "acme", entities.EPPPolicyDefault, func(string) []entities.DomainEvent { return nil }))
+		events := len(repo.Events)
+
+		_, err := svc.SaveFamily(ctx, "acme", commands.SaveRegistrarFamilyCommand{Members: []entities.ClIDType{"rar-c", "rar-b"}})
+		assert.ErrorIs(t, err, entities.ErrRegistrarFamilyLimited, "a member added")
+		_, err = svc.SaveFamily(ctx, "acme", commands.SaveRegistrarFamilyCommand{})
+		assert.ErrorIs(t, err, entities.ErrRegistrarFamilyLimited, "a member removed")
+		assert.ErrorIs(t, svc.DeleteFamily(ctx, "acme", commands.DeleteRegistrarFamilyCommand{}), entities.ErrRegistrarFamilyLimited)
+		assert.Len(t, repo.Events, events, "nothing changed, nothing recorded")
+
+		f, err := svc.SaveFamily(ctx, "acme", commands.SaveRegistrarFamilyCommand{DisplayName: "Acme", Members: []entities.ClIDType{"rar-c"}})
+		require.NoError(t, err, "its names are the family's to change")
+		assert.Equal(t, entities.EPPPolicyDefault, f.EPPPolicy)
+
+		f, err = svc.SaveFamily(ctx, "acme", commands.SaveRegistrarFamilyCommand{Members: []entities.ClIDType{"rar-c", "rar-b"}, MayChangeEPPLimits: true})
+		require.NoError(t, err, "with the permission to change limits")
+		assert.Len(t, f.Members, 2)
+		require.NoError(t, repo.AssignFamilyPolicy(ctx, "acme", "", func(string) []entities.DomainEvent { return nil }))
+	})
 	t.Run("deleted", func(t *testing.T) {
-		require.NoError(t, svc.DeleteFamily(ctx, "acme"))
+		require.NoError(t, svc.DeleteFamily(ctx, "acme", commands.DeleteRegistrarFamilyCommand{}))
 		e := repo.Events[len(repo.Events)-1]
 		assert.Equal(t, entities.EventRegistrarFamilyDeleted, e.Type)
 		assert.Nil(t, e.AfterState)
 		_, err := svc.GetFamily(ctx, "acme")
 		assert.ErrorIs(t, err, entities.ErrRegistrarFamilyNotFound)
-		assert.ErrorIs(t, svc.DeleteFamily(ctx, "acme"), entities.ErrRegistrarFamilyNotFound)
+		assert.ErrorIs(t, svc.DeleteFamily(ctx, "acme", commands.DeleteRegistrarFamilyCommand{}), entities.ErrRegistrarFamilyNotFound)
 	})
 }

@@ -36,6 +36,11 @@ var (
 	// ErrRegistrarFamilyChanged is a conditional save whose expected version
 	// is not the one stored: someone saved in between.
 	ErrRegistrarFamilyChanged = errors.New("registrar family changed since it was read")
+	// ErrRegistrarFamilyLimited is a change to who is in a family that has
+	// an EPP policy, by someone who may not change EPP limits: its members
+	// are limited together, so adding or removing one, or deleting the
+	// family, changes who is limited.
+	ErrRegistrarFamilyLimited = errors.New("the registrar family has an EPP policy: changing its members changes who is limited")
 )
 
 // RegistrarFamilyDisplayNameMax is the longest display name, in characters.
@@ -57,6 +62,15 @@ type RegistrarFamily struct {
 	Members   []ClIDType `json:"members"`
 	UpdatedAt time.Time  `json:"updated_at"`
 	UpdatedBy string     `json:"updated_by,omitempty"`
+}
+
+// SameMembers reports whether f has exactly these members, in any order (a
+// database's order is its collation's, not Go's).
+func (f *RegistrarFamily) SameMembers(members []ClIDType) bool {
+	a, b := slices.Clone(f.Members), slices.Clone(members)
+	slices.Sort(a)
+	slices.Sort(b)
+	return slices.Equal(slices.Compact(a), slices.Compact(b))
 }
 
 // NewRegistrarFamily returns a validated family, its members sorted and

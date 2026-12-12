@@ -18,6 +18,11 @@ func TestNewRegistrarFamily(t *testing.T) {
 	assert.Equal(t, "Acme Group", f.Label())
 	assert.Equal(t, "acme", (&RegistrarFamily{Name: "acme"}).Label(), "the name, without a display name")
 
+	assert.True(t, f.SameMembers([]ClIDType{"rar-b", "rar-a"}), "in any order")
+	assert.False(t, f.SameMembers([]ClIDType{"rar-a"}))
+	assert.False(t, f.SameMembers([]ClIDType{"rar-a", "rar-b", "rar-c"}))
+	assert.True(t, (&RegistrarFamily{}).SameMembers(nil))
+
 	_, err = NewRegistrarFamily("Acme", "", "", nil)
 	assert.ErrorIs(t, err, ErrInvalidRegistrarFamily)
 	_, err = NewRegistrarFamily("acme", "", "", []ClIDType{"x"})

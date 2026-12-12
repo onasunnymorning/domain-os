@@ -180,14 +180,18 @@ func (r *EPPPolicies) AssignFamilyPolicy(_ context.Context, family, policy strin
 	return nil
 }
 
-func (r *EPPPolicies) DeleteFamily(_ context.Context, name string, events func(*entities.RegistrarFamily) []entities.DomainEvent) error {
+func (r *EPPPolicies) DeleteFamily(_ context.Context, name string, events func(*entities.RegistrarFamily) ([]entities.DomainEvent, error)) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	before, ok := r.families[name]
 	if !ok {
 		return fmt.Errorf("%w: %s", entities.ErrRegistrarFamilyNotFound, name)
 	}
+	evs, err := events(before)
+	if err != nil {
+		return err // nothing deleted, as in the transaction
+	}
 	delete(r.families, name)
-	r.Events = append(r.Events, events(before)...)
+	r.Events = append(r.Events, evs...)
 	return nil
 }

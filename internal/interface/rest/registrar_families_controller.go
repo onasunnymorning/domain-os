@@ -1,6 +1,7 @@
 package rest
 
 import (
+	"encoding/json"
 	"errors"
 	"net/http"
 
@@ -16,7 +17,9 @@ import (
 // shown wherever registrars are. Changing one needs the
 // registrar:families:admin permission: a family is platform-wide, so tenant
 // membership cannot scope a change to it. A family's EPP policy is assigned
-// under epp:policy:admin (EPPPoliciesController).
+// under epp:policy:admin (EPPPoliciesController), and that permission is
+// needed as well to change the members of a family that has one, or to
+// delete it: either changes who is limited.
 type RegistrarFamiliesController struct {
 	svc interfaces.RegistrarFamilyService
 }
@@ -75,7 +78,7 @@ func (ctrl *RegistrarFamiliesController) GetFamily(ctx *gin.Context) {
 
 // SaveFamily godoc
 // @Summary Create or replace a registrar family
-// @Description Needs the registrar:families:admin permission. Its members are replaced. A registrar is in at most one family. The family's EPP policy is kept: assign it with PUT /registrar-families/{name}/epp/policy. With the header If-None-Match: * the save is create-only and an existing family is 412; with If-Match set to the updated_at that was read, a family saved since is 412. Both are checked in the same transaction as the save.
+// @Description Needs the registrar:families:admin permission. Its members are replaced. A registrar is in at most one family. The family's EPP policy is kept: assign it with PUT /registrar-families/{name}/epp/policy; a field the family does not have, policy included, is 400. Changing the members of a family that has an EPP policy also needs epp:policy:admin (403). With the header If-None-Match: * the save is create-only and an existing family is 412; with If-Match set to the updated_at that was read, a family saved since is 412. Both are checked in the same transaction as the save.
 // @Tags Registrar Families
 // @Accept json
 // @Produce json
@@ -90,11 +93,16 @@ func (ctrl *RegistrarFamiliesController) GetFamily(ctx *gin.Context) {
 // @Router /registrar-families/{name} [put]
 func (ctrl *RegistrarFamiliesController) SaveFamily(ctx *gin.Context) {
 	var cmd commands.SaveRegistrarFamilyCommand
-	var err error
-	if err = ctx.ShouldBindJSON(&cmd); err != nil {
+	// Unknown fields are refused, so a body that names a policy, as this
+	// endpoint's predecessor took one, is not accepted and then ignored.
+	dec := json.NewDecoder(ctx.Request.Body)
+	dec.DisallowUnknownFields()
+	err := dec.Decode(&cmd)
+	if err != nil {
 		ctx.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
+	cmd.MayChangeEPPLimits = hasAuthScope(ctx, ScopeEPPPolicyAdmin)
 	cmd.CreateOnly = createOnly(ctx)
 	if cmd.ExpectedUpdatedAt, err = expectedVersion(ctx); err != nil {
 		ctx.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
@@ -110,7 +118,7 @@ func (ctrl *RegistrarFamiliesController) SaveFamily(ctx *gin.Context) {
 
 // DeleteFamily godoc
 // @Summary Delete a registrar family
-// @Description Needs the registrar:families:admin permission. Its members belong to no family afterwards.
+// @Description Needs the registrar:families:admin permission, and epp:policy:admin as well for a family that has an EPP policy. Its members belong to no family afterwards.
 // @Tags Registrar Families
 // @Param name path string true "Family name"
 // @Success 204
@@ -118,7 +126,8 @@ func (ctrl *RegistrarFamiliesController) SaveFamily(ctx *gin.Context) {
 // @Failure 404
 // @Router /registrar-families/{name} [delete]
 func (ctrl *RegistrarFamiliesController) DeleteFamily(ctx *gin.Context) {
-	if err := ctrl.svc.DeleteFamily(ctx.Request.Context(), ctx.Param("name")); err != nil {
+	cmd := commands.DeleteRegistrarFamilyCommand{MayChangeEPPLimits: hasAuthScope(ctx, ScopeEPPPolicyAdmin)}
+	if err := ctrl.svc.DeleteFamily(ctx.Request.Context(), ctx.Param("name"), cmd); err != nil {
 		registrarFamilyError(ctx, err)
 		return
 	}
@@ -131,6 +140,8 @@ func registrarFamilyError(ctx *gin.Context, err error) {
 		ctx.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
 	case errors.Is(err, entities.ErrRegistrarInFamily):
 		ctx.JSON(http.StatusConflict, gin.H{"error": err.Error()})
+	case errors.Is(err, entities.ErrRegistrarFamilyLimited):
+		ctx.JSON(http.StatusForbidden, gin.H{"error": err.Error() + "; this also requires the " + ScopeEPPPolicyAdmin + " permission"})
 	// A failed If-None-Match or If-Match precondition is 412 (RFC 9110
 	// §13.1); 409 is kept for a conflict of state (in another family).
 	case errors.Is(err, entities.ErrRegistrarFamilyExists), errors.Is(err, entities.ErrRegistrarFamilyChanged):

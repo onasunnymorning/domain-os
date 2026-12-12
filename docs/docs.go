@@ -5697,7 +5697,7 @@ const docTemplate = `{
                 }
             },
             "put": {
-                "description": "Needs the registrar:families:admin permission. Its members are replaced. A registrar is in at most one family. The family's EPP policy is kept: assign it with PUT /registrar-families/{name}/epp/policy. With the header If-None-Match: * the save is create-only and an existing family is 412; with If-Match set to the updated_at that was read, a family saved since is 412. Both are checked in the same transaction as the save.",
+                "description": "Needs the registrar:families:admin permission. Its members are replaced. A registrar is in at most one family. The family's EPP policy is kept: assign it with PUT /registrar-families/{name}/epp/policy; a field the family does not have, policy included, is 400. Changing the members of a family that has an EPP policy also needs epp:policy:admin (403). With the header If-None-Match: * the save is create-only and an existing family is 412; with If-Match set to the updated_at that was read, a family saved since is 412. Both are checked in the same transaction as the save.",
                 "consumes": [
                     "application/json"
                 ],
@@ -5751,7 +5751,7 @@ const docTemplate = `{
                 }
             },
             "delete": {
-                "description": "Needs the registrar:families:admin permission. Its members belong to no family afterwards.",
+                "description": "Needs the registrar:families:admin permission, and epp:policy:admin as well for a family that has an EPP policy. Its members belong to no family afterwards.",
                 "tags": [
                     "Registrar Families"
                 ],
@@ -14384,17 +14384,38 @@ const docTemplate = `{
                 1000000000,
                 60000000000,
                 3600000000000,
+                -9223372036854775808,
+                9223372036854775807,
                 1,
                 1000,
                 1000000,
                 1000000000,
                 60000000000,
                 3600000000000,
+                -9223372036854775808,
+                9223372036854775807,
                 1,
                 1000,
                 1000000,
                 1000000000,
-                60000000000
+                60000000000,
+                3600000000000,
+                -9223372036854775808,
+                9223372036854775807,
+                1,
+                1000,
+                1000000,
+                1000000000,
+                60000000000,
+                3600000000000,
+                -9223372036854775808,
+                9223372036854775807,
+                1,
+                1000,
+                1000000,
+                1000000000,
+                60000000000,
+                3600000000000
             ],
             "x-enum-varnames": [
                 "minDuration",
@@ -14405,17 +14426,38 @@ const docTemplate = `{
                 "Second",
                 "Minute",
                 "Hour",
+                "minDuration",
+                "maxDuration",
                 "Nanosecond",
                 "Microsecond",
                 "Millisecond",
                 "Second",
                 "Minute",
                 "Hour",
+                "minDuration",
+                "maxDuration",
                 "Nanosecond",
                 "Microsecond",
                 "Millisecond",
                 "Second",
-                "Minute"
+                "Minute",
+                "Hour",
+                "minDuration",
+                "maxDuration",
+                "Nanosecond",
+                "Microsecond",
+                "Millisecond",
+                "Second",
+                "Minute",
+                "Hour",
+                "minDuration",
+                "maxDuration",
+                "Nanosecond",
+                "Microsecond",
+                "Millisecond",
+                "Second",
+                "Minute",
+                "Hour"
             ]
         },
         "workflows.WorkflowMeta": {

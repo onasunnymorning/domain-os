@@ -79,6 +79,28 @@ describe('FamilyEditorPage', () => {
     await waitFor(() => expect(toast.error).toHaveBeenCalled());
     expect(vi.mocked(toast.error).mock.calls[0][0]).toMatch(/Family acme was saved, but its EPP policy was not changed: .*epp:policy:admin/);
     expect(toast.success).not.toHaveBeenCalled();
+
+    // Saving again retries the policy on the family just made: the form is
+    // kept, and the second save replaces that version instead of creating.
+    assign.mockResolvedValue({});
+    fireEvent.click(screen.getByText('submit'));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Family acme created.'));
+    expect(save).toHaveBeenLastCalledWith(expect.objectContaining({ createOnly: false, ifUnchangedSince: '2026-12-12T10:00:00Z' }));
+    expect(assign).toHaveBeenCalledTimes(2);
+  });
+
+  it('leaves the policy alone when the form did not change it, whatever it has become meanwhile', async () => {
+    // The form loaded the family with gold; someone removed the policy since, and the query refetched.
+    const loadedAt = Date.now() + 1000;
+    const query = { data: { name: 'acme', epp_policy: 'gold', members: ['rar-a'], updated_at: '2026-12-12T09:00:00Z' }, dataUpdatedAt: loadedAt, isFetching: false };
+    vi.mocked(hooks.useRegistrarFamily).mockReturnValue(query as any);
+    form.values = values({ policy: 'gold', description: 'edited' });
+    const { rerender } = render(<FamilyEditorPage name="acme" />);
+    vi.mocked(hooks.useRegistrarFamily).mockReturnValue({ ...query, data: { ...query.data, epp_policy: undefined }, dataUpdatedAt: loadedAt + 5 } as any);
+    rerender(<FamilyEditorPage name="acme" />);
+    fireEvent.click(screen.getByText('submit'));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Family acme saved.'));
+    expect(assign).not.toHaveBeenCalled();
   });
 
   it('assigns nothing when the family is not saved', async () => {

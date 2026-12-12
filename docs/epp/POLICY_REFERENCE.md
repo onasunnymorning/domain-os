@@ -477,8 +477,8 @@ A command refused by one rule is not counted by the later ones. Session limits a
 | Assign a family its policy | `PUT /registrar-families/{name}/epp/policy` with `{"policy": "gold"}`; `""` removes it, and the family only groups. `"default"` is a policy like any other here: the default policy's family limits apply. 404 for an unknown family or policy |
 | List families (any signed-in caller) | `GET /registrar-families` |
 | One family (any signed-in caller) | `GET /registrar-families/{name}` |
-| Create or replace a family, its members included (`registrar:families:admin`). Its policy is kept: a new family has none. `If-None-Match: *` makes it create-only (412 if it exists) and `If-Match: "<updated_at>"` refuses a save over a newer version (412), as for policies | `PUT /registrar-families/{name}` with `{"display_name": "…", "description": "…", "members": ["clid1", "clid2"]}`. 409 for a member of another family; 404 for an unknown registrar |
-| Delete a family (`registrar:families:admin`) | `DELETE /registrar-families/{name}` → 204; its members belong to none |
+| Create or replace a family, its members included (`registrar:families:admin`). Its policy is kept: a new family has none. `If-None-Match: *` makes it create-only (412 if it exists) and `If-Match: "<updated_at>"` refuses a save over a newer version (412), as for policies | `PUT /registrar-families/{name}` with `{"display_name": "…", "description": "…", "members": ["clid1", "clid2"]}`. 409 for a member of another family; 404 for an unknown registrar; 400 for a field a family does not have, `policy` included; 403 for a change of members of a family that has a policy without `epp:policy:admin`, since it changes who is limited |
+| Delete a family (`registrar:families:admin`) | `DELETE /registrar-families/{name}` → 204; its members belong to none. 403 for a family that has a policy without `epp:policy:admin` |
 
 ### Sessions
 

@@ -26,6 +26,7 @@ type RegistrarFamilyRepository interface {
 	// error from it saves nothing, so a caller can refuse to replace what
 	// it finds.
 	SaveFamily(ctx context.Context, f *entities.RegistrarFamily, events func(before *entities.RegistrarFamily) ([]entities.DomainEvent, error)) error
-	// DeleteFamily deletes a family; its members belong to none.
-	DeleteFamily(ctx context.Context, name string, events func(before *entities.RegistrarFamily) []entities.DomainEvent) error
+	// DeleteFamily deletes a family; its members belong to none. events is
+	// as for SaveFamily: an error from it deletes nothing.
+	DeleteFamily(ctx context.Context, name string, events func(before *entities.RegistrarFamily) ([]entities.DomainEvent, error)) error
 }

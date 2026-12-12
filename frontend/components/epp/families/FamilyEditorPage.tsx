@@ -44,8 +44,16 @@ export function FamilyEditorPage({ name = "", creating = false }: { name?: strin
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [memberError, setMemberError] = useState<{ clid: string; message: string } | null>(null);
   const { fetchedAt, initialError } = useFreshRead(family);
-  const [loaded, setLoaded] = useState<{ at: number; updatedAt: string } | null>(null);
-  if (fetchedAt !== null && family.data && loaded?.at !== fetchedAt) setLoaded({ at: fetchedAt, updatedAt: family.data.updated_at });
+  // What the form was built on: the family's version and its policy. A later
+  // refetch does not move it, so a save never undoes a policy change someone
+  // else made meanwhile just because this form still shows the old one.
+  const [loaded, setLoaded] = useState<{ at: number; updatedAt: string; policy: string } | null>(null);
+  if (fetchedAt !== null && family.data && loaded?.at !== fetchedAt) {
+    setLoaded({ at: fetchedAt, updatedAt: family.data.updated_at, policy: family.data.epp_policy ?? "" });
+  }
+  // The version this page last saved. Once set, the family exists: a second
+  // save (after a failed policy change) replaces it instead of creating it.
+  const [savedVersion, setSavedVersion] = useState<string | null>(null);
   const [conflict, setConflict] = useState(false);
 
   const onSave = async (v: FamilyFormValues) => {
@@ -55,16 +63,16 @@ export function FamilyEditorPage({ name = "", creating = false }: { name?: strin
       const saved = await save.mutateAsync({
         name: v.name,
         body: { display_name: v.displayName, description: v.description, members: v.members },
-        createOnly: creating,
-        ifUnchangedSince: creating ? undefined : loaded?.updatedAt,
+        createOnly: creating && savedVersion === null,
+        ifUnchangedSince: savedVersion ?? (creating ? undefined : loaded?.updatedAt),
       });
       // The form now stands on the version just saved, so a second save
       // (after a failed policy change, below) is not taken for a conflict.
-      setLoaded((l) => (l ? { ...l, updatedAt: saved.updated_at } : l));
+      setSavedVersion(saved.updated_at);
     } catch (err) {
       // A 412 on an edit means someone saved first. On a create it means the
       // name is taken (or built in): the API's message says so, in the toast.
-      if (!creating && isVersionConflict(err)) {
+      if ((!creating || savedVersion !== null) && isVersionConflict(err)) {
         setConflict(true);
         return;
       }
@@ -77,12 +85,11 @@ export function FamilyEditorPage({ name = "", creating = false }: { name?: strin
     // The policy is assigned apart from the family, under its own
     // permission, and only when it was changed. The family is saved by now:
     // if this fails, say so and keep the form, so saving again retries it.
-    if (v.policy !== (creating ? "" : family.data?.epp_policy ?? "")) {
+    if (v.policy !== (creating ? "" : loaded?.policy ?? "")) {
       try {
         await assign.mutateAsync({ name: v.name, policy: v.policy });
       } catch (err) {
         toast.error(`Family ${v.name} was saved, but its EPP policy was not changed: ${eppErrorMessage(err, "the request failed")}`);
-        if (creating) router.replace(`/epp/families/${encodeURIComponent(v.name)}`);
         return;
       }
     }

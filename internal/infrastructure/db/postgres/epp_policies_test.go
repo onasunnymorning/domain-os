@@ -194,7 +194,14 @@ func TestEPPPolicyRepository(t *testing.T) {
 		assert.Empty(t, got.EPPPolicy, "removed: the family only groups")
 		assert.Equal(t, []string{"", "gold-test"}, prev)
 		require.NoError(t, assignFamily("acme-test", "gold-test"))
-		require.NoError(t, repo.DeleteFamily(ctx, "acme-test", func(before *entities.RegistrarFamily) []entities.DomainEvent { saw = before; return nil }))
+		refused := errors.New("refused")
+		assert.ErrorIs(t, repo.DeleteFamily(ctx, "acme-test", func(*entities.RegistrarFamily) ([]entities.DomainEvent, error) { return nil, refused }), refused)
+		_, err = repo.GetFamily(ctx, "acme-test")
+		require.NoError(t, err, "a refused deletion deletes nothing")
+		require.NoError(t, repo.DeleteFamily(ctx, "acme-test", func(before *entities.RegistrarFamily) ([]entities.DomainEvent, error) {
+			saw = before
+			return nil, nil
+		}))
 		assert.Equal(t, "acme-test", saw.Name)
 		_, err = repo.GetFamily(ctx, "acme-test")
 		assert.ErrorIs(t, err, entities.ErrRegistrarFamilyNotFound)

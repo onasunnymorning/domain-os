@@ -13,7 +13,10 @@ type RegistrarFamilyService interface {
 	ListFamilies(ctx context.Context) ([]*entities.RegistrarFamily, error)
 	GetFamily(ctx context.Context, name string) (*entities.RegistrarFamily, error)
 	// SaveFamily creates or replaces the named family and its members; its
-	// EPP policy is kept.
+	// EPP policy is kept. Changing the members of a family that has an EPP
+	// policy, or deleting it, changes who is limited on EPP, and is
+	// entities.ErrRegistrarFamilyLimited unless the command says the caller
+	// may do that.
 	SaveFamily(ctx context.Context, name string, cmd commands.SaveRegistrarFamilyCommand) (*entities.RegistrarFamily, error)
-	DeleteFamily(ctx context.Context, name string) error
+	DeleteFamily(ctx context.Context, name string, cmd commands.DeleteRegistrarFamilyCommand) error
 }
