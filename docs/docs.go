@@ -5822,6 +5822,120 @@ const docTemplate = `{
                 }
             }
         },
+        "/registrar-family-suggestions": {
+            "get": {
+                "description": "The changes that would bring the families in line with the shipped catalogue of known registrar groups, matched to the registrars here by IANA ID: families to create, registrars to add or move, and members the catalogue dropped. Nothing is changed until a suggestion is applied; a dismissed one is not listed. Requires registrar:families:admin.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Registrar Families"
+                ],
+                "summary": "What the catalogue of known registrar groups suggests",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/entities.RegistrarFamilySuggestions"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden"
+                    }
+                }
+            }
+        },
+        "/registrar-family-suggestions/apply": {
+            "post": {
+                "description": "Applies the named suggestions, or all of them, in one transaction. A suggestion that is no longer due is skipped, as is one that changes the members of a family that has an EPP policy unless the caller also has epp:policy:admin; the answer lists what was applied and what was skipped, with the reason. Families the catalogue creates have no EPP policy. Requires registrar:families:admin.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Registrar Families"
+                ],
+                "summary": "Accept catalogue suggestions",
+                "parameters": [
+                    {
+                        "description": "ids, or all",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/commands.ApplyRegistrarFamilySuggestionsCommand"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/entities.RegistrarFamilySuggestionsApplied"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request"
+                    },
+                    "403": {
+                        "description": "Forbidden"
+                    }
+                }
+            }
+        },
+        "/registrar-family-suggestions/dismiss": {
+            "post": {
+                "description": "The named suggestions are not offered again, until they are restored. Dismissing the creation of a family dismisses everything that would create it. Requires registrar:families:admin.",
+                "consumes": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Registrar Families"
+                ],
+                "summary": "Dismiss catalogue suggestions",
+                "parameters": [
+                    {
+                        "description": "ids",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/commands.DismissRegistrarFamilySuggestionsCommand"
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    },
+                    "400": {
+                        "description": "Bad Request"
+                    },
+                    "403": {
+                        "description": "Forbidden"
+                    }
+                }
+            }
+        },
+        "/registrar-family-suggestions/restore": {
+            "post": {
+                "description": "Every dismissed suggestion that is still due is offered again. Requires registrar:families:admin.",
+                "tags": [
+                    "Registrar Families"
+                ],
+                "summary": "Restore dismissed catalogue suggestions",
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    },
+                    "403": {
+                        "description": "Forbidden"
+                    }
+                }
+            }
+        },
         "/registrars": {
             "get": {
                 "description": "Returns paginated list of Registrars optinally filtered.",
@@ -9954,6 +10068,22 @@ const docTemplate = `{
                 }
             }
         },
+        "commands.ApplyRegistrarFamilySuggestionsCommand": {
+            "type": "object",
+            "properties": {
+                "all": {
+                    "description": "All applies every suggestion that is due; IDs must then be empty.",
+                    "type": "boolean"
+                },
+                "ids": {
+                    "description": "IDs are the suggestions to apply (entities.RegistrarFamilySuggestion.ID).",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
         "commands.AssignEPPPolicyCommand": {
             "type": "object",
             "properties": {
@@ -10415,6 +10545,17 @@ const docTemplate = `{
             "properties": {
                 "result": {
                     "$ref": "#/definitions/commands.TLDResult"
+                }
+            }
+        },
+        "commands.DismissRegistrarFamilySuggestionsCommand": {
+            "type": "object",
+            "properties": {
+                "ids": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
                 }
             }
         },
@@ -12901,6 +13042,13 @@ const docTemplate = `{
         "entities.RegistrarFamily": {
             "type": "object",
             "properties": {
+                "catalogue_members": {
+                    "description": "CatalogueMembers are the members that joined by an accepted catalogue\nsuggestion (RegistrarFamilyCatalogue); the others were added by hand.\nOnly these are ever suggested for removal. A save of the family keeps\nit for the members that stay.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
                 "description": {
                     "type": "string"
                 },
@@ -12935,6 +13083,120 @@ const docTemplate = `{
             "properties": {
                 "display_name": {
                     "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                }
+            }
+        },
+        "entities.RegistrarFamilySuggestion": {
+            "type": "object",
+            "properties": {
+                "changes_epp_limits": {
+                    "description": "ChangesEPPLimits says the change adds to or takes from a family that\nhas an EPP policy, so it changes who is limited together and needs\nthe permission to change EPP limits.",
+                    "type": "boolean"
+                },
+                "description": {
+                    "type": "string"
+                },
+                "display_name": {
+                    "type": "string"
+                },
+                "family": {
+                    "description": "Family is the catalogue family the change is to.",
+                    "type": "string"
+                },
+                "from_family": {
+                    "description": "FromFamily is the family a move takes the registrar out of.",
+                    "type": "string"
+                },
+                "id": {
+                    "description": "ID identifies the suggestion: the same change has the same ID for as\nlong as it is due, so a dismissal holds.",
+                    "type": "string"
+                },
+                "kind": {
+                    "$ref": "#/definitions/entities.RegistrarFamilySuggestionKind"
+                },
+                "registrars": {
+                    "description": "Registrars are the registrars it adds, moves or removes: several\nonly for create_family.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/entities.RegistrarIdentity"
+                    }
+                }
+            }
+        },
+        "entities.RegistrarFamilySuggestionKind": {
+            "type": "string",
+            "enum": [
+                "create_family",
+                "add_member",
+                "move_member",
+                "remove_member"
+            ],
+            "x-enum-varnames": [
+                "SuggestCreateFamily",
+                "SuggestAddMember",
+                "SuggestMoveMember",
+                "SuggestRemoveMember"
+            ]
+        },
+        "entities.RegistrarFamilySuggestionSkipped": {
+            "type": "object",
+            "properties": {
+                "id": {
+                    "type": "string"
+                },
+                "reason": {
+                    "type": "string"
+                }
+            }
+        },
+        "entities.RegistrarFamilySuggestions": {
+            "type": "object",
+            "properties": {
+                "catalogue_as_of": {
+                    "description": "CatalogueAsOf is the day the shipped catalogue was last reviewed.",
+                    "type": "string"
+                },
+                "dismissed": {
+                    "description": "Dismissed is how many more would be suggested if the dismissed ones\nwere restored.",
+                    "type": "integer"
+                },
+                "suggestions": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/entities.RegistrarFamilySuggestion"
+                    }
+                }
+            }
+        },
+        "entities.RegistrarFamilySuggestionsApplied": {
+            "type": "object",
+            "properties": {
+                "applied": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/entities.RegistrarFamilySuggestion"
+                    }
+                },
+                "skipped": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/entities.RegistrarFamilySuggestionSkipped"
+                    }
+                }
+            }
+        },
+        "entities.RegistrarIdentity": {
+            "type": "object",
+            "properties": {
+                "clid": {
+                    "type": "string"
+                },
+                "iana_id": {
+                    "description": "GurID is its IANA registrar ID; 0 for none.",
+                    "type": "integer"
                 },
                 "name": {
                     "type": "string"
@@ -14450,35 +14712,21 @@ const docTemplate = `{
                 1000000000,
                 60000000000,
                 3600000000000,
-                -9223372036854775808,
-                9223372036854775807,
                 1,
                 1000,
                 1000000,
                 1000000000,
                 60000000000,
-                3600000000000,
-                -9223372036854775808,
-                9223372036854775807,
+                1,
+                1000,
+                1000000,
+                1000000000,
                 1,
                 1000,
                 1000000,
                 1000000000,
                 60000000000,
-                3600000000000,
-                -9223372036854775808,
-                9223372036854775807,
-                1,
-                1000,
-                1000000,
-                1000000000,
-                60000000000,
-                3600000000000,
-                1,
-                1000,
-                1000000,
-                1000000000,
-                60000000000
+                3600000000000
             ],
             "x-enum-varnames": [
                 "minDuration",
@@ -14489,35 +14737,21 @@ const docTemplate = `{
                 "Second",
                 "Minute",
                 "Hour",
-                "minDuration",
-                "maxDuration",
                 "Nanosecond",
                 "Microsecond",
                 "Millisecond",
                 "Second",
                 "Minute",
-                "Hour",
-                "minDuration",
-                "maxDuration",
+                "Nanosecond",
+                "Microsecond",
+                "Millisecond",
+                "Second",
                 "Nanosecond",
                 "Microsecond",
                 "Millisecond",
                 "Second",
                 "Minute",
-                "Hour",
-                "minDuration",
-                "maxDuration",
-                "Nanosecond",
-                "Microsecond",
-                "Millisecond",
-                "Second",
-                "Minute",
-                "Hour",
-                "Nanosecond",
-                "Microsecond",
-                "Millisecond",
-                "Second",
-                "Minute"
+                "Hour"
             ]
         },
         "workflows.WorkflowMeta": {
