@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/onasunnymorning/domain-os/pkg/domain/entities"
+	"github.com/onasunnymorning/domain-os/pkg/domain/queries"
 )
 
 // TestEPPPolicyRepository runs the policy repository against the migrated
@@ -154,6 +155,34 @@ func TestEPPPolicyRepository(t *testing.T) {
 		assert.Equal(t, "Acme", got.DisplayName)
 		assert.Empty(t, got.EPPPolicy, "a new family only groups")
 		assert.Empty(t, f.EPPPolicy, "and the family saved says so")
+
+		of, err := repo.GetFamilyOf(ctx, "rar-pol-b")
+		require.NoError(t, err)
+		require.NotNil(t, of)
+		assert.Equal(t, "acme-test", of.Name)
+		of, err = repo.GetFamilyOf(ctx, "rar-pol-c")
+		require.NoError(t, err)
+		assert.Nil(t, of, "in no family")
+
+		// The registrar list carries each registrar's family, and filters by it.
+		list := func(f queries.ListRegistrarsFilter) map[string]string {
+			f.ClidLike = "rar-pol-"
+			items, _, err := rars.List(ctx, queries.ListItemsQuery{PageSize: 10, Filter: f})
+			require.NoError(t, err)
+			out := map[string]string{}
+			for _, it := range items {
+				out[it.ClID.String()] = "(none)"
+				if it.Family != nil {
+					out[it.ClID.String()] = it.Family.Name + "/" + it.Family.DisplayName
+				}
+			}
+			return out
+		}
+		assert.Equal(t, map[string]string{"rar-pol-a": "acme-test/Acme", "rar-pol-b": "acme-test/Acme", "rar-pol-c": "(none)"}, list(queries.ListRegistrarsFilter{}))
+		assert.Equal(t, map[string]string{"rar-pol-a": "acme-test/Acme", "rar-pol-b": "acme-test/Acme"}, list(queries.ListRegistrarsFilter{FamilyEquals: "acme-test"}))
+		assert.Equal(t, map[string]string{"rar-pol-c": "(none)"}, list(queries.ListRegistrarsFilter{NoFamily: true}))
+		assert.Empty(t, list(queries.ListRegistrarsFilter{FamilyEquals: "nobody-test"}))
+		assert.Empty(t, list(queries.ListRegistrarsFilter{FamilyEquals: "acme-test", NoFamily: true}))
 
 		// The policy is assigned apart from the family.
 		var prev []string

@@ -188,6 +188,12 @@ export async function getRegistrarFamily(name: string): Promise<RegistrarFamily>
   return data;
 }
 
+/** The family the registrar is in; null when it is in none (204). */
+export async function getRegistrarFamilyOf(clid: string): Promise<RegistrarFamily | null> {
+  const { data, status } = await apiClient.get(`/registrars/${enc(clid)}/family`);
+  return status === 204 || !data ? null : data;
+}
+
 export async function saveRegistrarFamily(name: string, body: SaveRegistrarFamilyRequest, opts?: SaveOptions): Promise<RegistrarFamily> {
   const { data } = await apiClient.put(`/registrar-families/${enc(name)}`, body, conditional(opts));
   return data;

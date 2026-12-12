@@ -34,6 +34,7 @@ Two things follow from making the family the general grouping. Grouping must not
 
 - The API moved without an alias (the platform is before v1): `/epp/families` is gone; `policy` on a family is `epp_policy`, absent for none, and the family's `PUT` refuses it (400), as it does any field a family does not have.
 - During a rolling deploy, and after a rollback, the previous release reads the legacy column: it sees the policies as they were when the migration ran, and what it changes on a family this release already migrated is not carried forward.
+- A registrar's family is read where the registrar is: every item of `GET /registrars` carries `Family` (name and display name) when it is in one, the list filters on `family_equals` and `no_family`, and `GET /registrars/{clid}/family` answers with the family or 204. In the admin UI families are a tab of Registrars, not of EPP.
 - The events are `registrar.family.saved` and `registrar.family.deleted` (were `epp.family.*`), and `epp.family.policy.assigned` for a family's policy.
 - A new family is not limited until someone with `epp:policy:admin` assigns it a policy. An operator who relied on "making a family caps it" now takes that second step.
 - An EPP node reads families as before, in the policy set it reloads; a family with no policy puts nothing in a session's family index.

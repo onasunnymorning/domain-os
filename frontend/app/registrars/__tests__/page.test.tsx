@@ -8,11 +8,17 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import RegistrarsPage from '../page';
 import * as registrarHooks from '@/lib/hooks/useRegistrars';
 import * as tldHooks from '@/lib/hooks/useTLDs';
+import * as eppHooks from '@/lib/hooks/useEPP';
+import { useSearchParams } from 'next/navigation';
 import { RegistrarStatus, IANARegistrarStatus } from '@/lib/types/registrar';
 
 // Mock the hooks and components
 vi.mock('@/lib/hooks/useRegistrars');
 vi.mock('@/lib/hooks/useTLDs');
+vi.mock('@/lib/hooks/useEPP', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/hooks/useEPP')>();
+  return { ...actual, useRegistrarFamilies: vi.fn() };
+});
 vi.mock('sonner', () => ({
   toast: {
     success: vi.fn(),
@@ -45,6 +51,13 @@ describe('RegistrarsPage', () => {
     vi.mocked(tldHooks.useTLDs).mockReturnValue({
       data: { Data: [{ Name: 'com' }, { Name: 'net' }] },
       isLoading: false,
+    } as any);
+
+    vi.mocked(useSearchParams).mockReturnValue(new URLSearchParams() as any);
+    vi.mocked(eppHooks.useRegistrarFamilies).mockReturnValue({
+      data: [{ name: 'acme', display_name: 'Acme Group', members: ['rar-a'], updated_at: '2024-01-01T00:00:00Z' }],
+      isLoading: false,
+      error: null,
     } as any);
 
     // Setup default mocks for System Registrars
@@ -115,6 +128,16 @@ describe('RegistrarsPage', () => {
       
       expect(screen.getByRole('tab', { name: /System Registrars/i })).toBeInTheDocument();
       expect(screen.getByRole('tab', { name: /IANA Registrars/i })).toBeInTheDocument();
+    });
+
+    it('shows the Families tab, with its count, and opens it from the URL', () => {
+      vi.mocked(useSearchParams).mockReturnValue(new URLSearchParams('tab=families') as any);
+      render(<RegistrarsPage />, { wrapper: createWrapper() });
+
+      const tab = screen.getByRole('tab', { name: /Families \(1\)/ });
+      expect(tab).toHaveAttribute('aria-selected', 'true');
+      expect(screen.getByRole('link', { name: 'acme' })).toHaveAttribute('href', '/registrar-families/acme');
+      expect(screen.getByRole('link', { name: 'New family' })).toHaveAttribute('href', '/new-registrar-family');
     });
 
     it('should have System Registrars tab selected by default', () => {
@@ -213,7 +236,7 @@ describe('RegistrarsPage', () => {
       render(<RegistrarsPage />, { wrapper: createWrapper() });
       
       expect(screen.getByRole('tablist')).toBeInTheDocument();
-      expect(screen.getAllByRole('tab')).toHaveLength(2);
+      expect(screen.getAllByRole('tab')).toHaveLength(3);
     });
 
     it('should have accessible heading hierarchy', () => {

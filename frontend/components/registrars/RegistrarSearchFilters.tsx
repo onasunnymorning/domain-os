@@ -10,6 +10,15 @@ interface TLDConfig {
   Name: string;
 }
 
+/** Values of the family filter that are not a family's name (a name is a lowercase slug). */
+export const FAMILY_FILTER_ALL = "__all__";
+export const FAMILY_FILTER_NONE = "__none__";
+
+interface FamilyOption {
+  name: string;
+  display_name?: string;
+}
+
 interface RegistrarSearchFiltersProps {
   searchQuery: string;
   setSearchQuery: (val: string) => void;
@@ -20,6 +29,10 @@ interface RegistrarSearchFiltersProps {
   tldFilter?: string;
   setTldFilter?: (val: string) => void;
   tlds?: TLDConfig[];
+  /** FAMILY_FILTER_ALL, FAMILY_FILTER_NONE or a family's name. */
+  familyFilter?: string;
+  setFamilyFilter?: (val: string) => void;
+  families?: FamilyOption[];
   sortBy?: string;
   setSortBy?: (val: string) => void;
   className?: string;
@@ -36,6 +49,9 @@ export function RegistrarSearchFilters({
   tldFilter,
   setTldFilter,
   tlds,
+  familyFilter,
+  setFamilyFilter,
+  families,
   sortBy,
   setSortBy,
   className = "",
@@ -45,13 +61,15 @@ export function RegistrarSearchFilters({
     searchQuery !== "" ||
     ianaIdQuery !== "" ||
     (statusFilter !== undefined && statusFilter !== "all") ||
-    (tldFilter !== undefined && tldFilter !== "all");
+    (tldFilter !== undefined && tldFilter !== "all") ||
+    (familyFilter !== undefined && familyFilter !== FAMILY_FILTER_ALL);
 
   const handleReset = () => {
     setSearchQuery("");
     setIanaIdQuery("");
     if (setStatusFilter) setStatusFilter("all");
     if (setTldFilter) setTldFilter("all");
+    if (setFamilyFilter) setFamilyFilter(FAMILY_FILTER_ALL);
     if (setSortBy) setSortBy("domains_desc");
   };
 
@@ -126,6 +144,25 @@ export function RegistrarSearchFilters({
               {tlds?.map((tld) => (
                 <SelectItem key={tld.Name} value={tld.Name}>
                   .{tld.Name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+      )}
+
+      {familyFilter !== undefined && setFamilyFilter && (
+        <div className="w-44">
+          <Select value={familyFilter} onValueChange={setFamilyFilter}>
+            <SelectTrigger className="h-9" aria-label="Family">
+              <SelectValue placeholder="All Families" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={FAMILY_FILTER_ALL}>All Families</SelectItem>
+              <SelectItem value={FAMILY_FILTER_NONE}>No family</SelectItem>
+              {families?.map((f) => (
+                <SelectItem key={f.name} value={f.name}>
+                  {f.display_name || f.name}
                 </SelectItem>
               ))}
             </SelectContent>

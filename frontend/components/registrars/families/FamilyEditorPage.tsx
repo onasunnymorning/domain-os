@@ -118,14 +118,14 @@ export function FamilyEditorPage({ name = "", creating = false }: { name?: strin
       }
     }
     toast.success(creating ? `Family ${v.name} created.` : `Family ${v.name} saved.`);
-    router.push("/epp?tab=families");
+    router.push("/registrars?tab=families");
   };
 
   const onDelete = async () => {
     try {
       await del.mutateAsync(name);
       toast.success(`Family ${name} deleted. Its members keep their own policies.`);
-      router.push("/epp?tab=families");
+      router.push("/registrars?tab=families");
     } catch (err) {
       toast.error(eppErrorMessage(err, "Could not delete the family"));
       setConfirmDelete(false);
@@ -136,7 +136,7 @@ export function FamilyEditorPage({ name = "", creating = false }: { name?: strin
     <DashboardLayout>
       <div className="space-y-6">
         <Button variant="ghost" size="sm" asChild>
-          <Link href="/epp?tab=families">
+          <Link href="/registrars?tab=families">
             <ArrowLeft className="mr-1 h-4 w-4" /> All families
           </Link>
         </Button>
@@ -155,7 +155,7 @@ export function FamilyEditorPage({ name = "", creating = false }: { name?: strin
           {conflict && (
             <div role="alert" className="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
               Family {savedName} was created, and then changed by someone else, so this save was not applied.{" "}
-              <Link href={`/epp/families/${encodeURIComponent(savedName)}`} className="font-medium underline">
+              <Link href={`/registrar-families/${encodeURIComponent(savedName)}`} className="font-medium underline">
                 Open the family
               </Link>{" "}
               to see it as it is now and make your change there.

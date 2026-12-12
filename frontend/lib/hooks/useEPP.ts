@@ -28,6 +28,7 @@ import {
   getRegistrarEPPPolicy,
   getRegistrarFamilies,
   getRegistrarFamily,
+  getRegistrarFamilyOf,
   liftEPPLockouts,
   liftEPPSuspension,
   retireEPPCredential,
@@ -59,6 +60,7 @@ export const eppKeys = {
   policy: (name: string) => ["epp", "policies", name] as const,
   families: () => ["epp", "families"] as const,
   family: (name: string) => ["epp", "families", name] as const,
+  familyOf: (clid: string) => ["epp", "families", "of", clid] as const,
   expiringPins: (within: string) => ["epp", "expiring-pins", within] as const,
   createOutcomes: (clid: string) => ["epp", "create-outcomes", clid] as const,
 };
@@ -273,6 +275,15 @@ export function useRegistrarFamily(name: string, enabled = true, opts?: { fresh?
   });
 }
 
+/** The family a registrar is in; null when it is in none. */
+export function useRegistrarFamilyOf(clid: string, enabled = true) {
+  return useQuery({
+    queryKey: eppKeys.familyOf(clid),
+    queryFn: () => getRegistrarFamilyOf(clid),
+    enabled: enabled && !!clid,
+  });
+}
+
 export function useSaveRegistrarFamily() {
   const qc = useQueryClient();
   return useMutation({
@@ -280,6 +291,8 @@ export function useSaveRegistrarFamily() {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: eppKeys.families() });
       qc.invalidateQueries({ queryKey: ["epp", "policy"] });
+      // The registrar list and a registrar's page show its family.
+      qc.invalidateQueries({ queryKey: ["registrars"] });
     },
   });
 }
@@ -303,6 +316,8 @@ export function useDeleteRegistrarFamily() {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: eppKeys.families() });
       qc.invalidateQueries({ queryKey: ["epp", "policy"] });
+      // The registrar list and a registrar's page show its family.
+      qc.invalidateQueries({ queryKey: ["registrars"] });
     },
   });
 }

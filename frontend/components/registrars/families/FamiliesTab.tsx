@@ -17,7 +17,7 @@ export function FamiliesTab() {
         description="A family groups the registrars one company holds. A registrar is in at most one family. A family given an EPP policy is also limited together: that policy sets the shared limits, and each member keeps its own policy for its own."
         action={
           <Button size="sm" asChild>
-            <Link href="/epp/new-family">New family</Link>
+            <Link href="/new-registrar-family">New family</Link>
           </Button>
         }
       />
@@ -43,7 +43,7 @@ export function FamiliesTab() {
                 {(q.data ?? []).map((f) => (
                   <TableRow key={f.name}>
                     <TableCell>
-                      <Link href={`/epp/families/${encodeURIComponent(f.name)}`} className="font-mono font-medium text-primary hover:underline">
+                      <Link href={`/registrar-families/${encodeURIComponent(f.name)}`} className="font-mono font-medium text-primary hover:underline">
                         {f.name}
                       </Link>
                       {f.display_name && <span className="ml-2 text-muted-foreground">{f.display_name}</span>}

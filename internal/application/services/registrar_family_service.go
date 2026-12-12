@@ -35,6 +35,14 @@ func (s *RegistrarFamilyService) GetFamily(ctx context.Context, name string) (*e
 	return s.repo.GetFamily(ctx, name)
 }
 
+// FamilyOf returns the family the registrar is in, nil if it is in none.
+func (s *RegistrarFamilyService) FamilyOf(ctx context.Context, clid string) (*entities.RegistrarFamily, error) {
+	if _, err := s.registrars.GetByClID(ctx, clid, false); err != nil {
+		return nil, err
+	}
+	return s.repo.GetFamilyOf(ctx, entities.ClIDType(clid))
+}
+
 // SaveFamily creates or replaces the named family. Its members must be
 // registrars, in no other family. Its EPP policy is kept: a new family has
 // none. The members of a family that has one are limited together, so

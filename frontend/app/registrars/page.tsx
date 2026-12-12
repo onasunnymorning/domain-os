@@ -1,14 +1,18 @@
 /**
  * Registrars Management Page
- * Provides tabs for managing IANA and System Registrars
+ * Provides tabs for managing System Registrars, IANA Registrars and registrar families
  */
 
 "use client";
 
+import { Suspense } from "react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { DashboardLayout } from "@/components/layout/DashboardLayout";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { IANARegistrarsTab } from "@/components/registrars/iana-registrars-tab";
 import { SystemRegistrarsTab } from "@/components/registrars/system-registrars-tab";
+import { FamiliesTab } from "@/components/registrars/families/FamiliesTab";
+import { useRegistrarFamilies } from "@/lib/hooks/useEPP";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { useRegistrarCount, useIANARegistrarCount } from "@/lib/hooks/useRegistrars";
 import { Plus, UserCheck } from "lucide-react";
@@ -17,12 +21,27 @@ import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { formatCompactNumber } from "@/lib/utils/numberUtils";
 
-export default function RegistrarsPage() {
+const TABS = ["system", "iana", "families"] as const;
+type Tab = (typeof TABS)[number];
+
+function RegistrarsPageInner() {
   const { data: systemCount } = useRegistrarCount();
   const { data: ianaCount } = useIANARegistrarCount();
+  const { data: families } = useRegistrarFamilies();
+  const searchParams = useSearchParams();
+  const router = useRouter();
+  const pathname = usePathname();
+  // The URL is the state, so a family's page can link back to its tab.
+  const param = searchParams?.get("tab");
+  const tab: Tab = TABS.includes(param as Tab) ? (param as Tab) : "system";
+
+  const onTabChange = (value: string) => {
+    const next = new URLSearchParams(searchParams?.toString() ?? "");
+    next.set("tab", value);
+    router.replace(`${pathname}?${next.toString()}`, { scroll: false });
+  };
 
   return (
-    <DashboardLayout>
       <div className="space-y-6">
         {/* Header */}
         <div className="flex items-center justify-between">
@@ -44,8 +63,8 @@ export default function RegistrarsPage() {
         </div>
 
         {/* Tabs */}
-        <Tabs defaultValue="system" className="w-full">
-          <TabsList className="grid w-full max-w-md grid-cols-2">
+        <Tabs value={tab} onValueChange={onTabChange} className="w-full">
+          <TabsList className="grid w-full max-w-2xl grid-cols-3">
             <TooltipProvider delayDuration={100}>
               <Tooltip>
                 <TooltipTrigger asChild>
@@ -70,6 +89,17 @@ export default function RegistrarsPage() {
                   {ianaCount?.Count !== undefined && <p className="mt-2 text-xs font-medium border-t pt-2 border-border/50 text-muted-foreground mr-1">{ianaCount.Count.toLocaleString()}</p>}
                 </TooltipContent>
               </Tooltip>
+
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <TabsTrigger value="families">
+                    Families {families ? `(${formatCompactNumber(families.length)})` : ''}
+                  </TabsTrigger>
+                </TooltipTrigger>
+                <TooltipContent className="max-w-[300px]" side="bottom" sideOffset={8}>
+                  <p>A family groups the registrars one company holds, so they can be seen and reported on together.</p>
+                </TooltipContent>
+              </Tooltip>
             </TooltipProvider>
           </TabsList>
 
@@ -80,8 +110,21 @@ export default function RegistrarsPage() {
           <TabsContent value="iana" className="mt-6">
             <IANARegistrarsTab />
           </TabsContent>
+
+          <TabsContent value="families" className="mt-6">
+            <FamiliesTab />
+          </TabsContent>
         </Tabs>
       </div>
+  );
+}
+
+export default function RegistrarsPage() {
+  return (
+    <DashboardLayout>
+      <Suspense fallback={null}>
+        <RegistrarsPageInner />
+      </Suspense>
     </DashboardLayout>
   );
 }

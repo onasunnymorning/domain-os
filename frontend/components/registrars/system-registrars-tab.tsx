@@ -11,7 +11,9 @@ import { useEffect, useMemo, useState } from "react";
 import { useRegistrars, useRegistrarCount, useStartRegistrarSyncWorkflow } from "@/lib/hooks/useRegistrars";
 import { useTLDs } from "@/lib/hooks/useTLDs";
 import { RegistrarListParams } from "@/lib/types/registrar";
-import { RegistrarSearchFilters } from "./RegistrarSearchFilters";
+import { RegistrarSearchFilters, FAMILY_FILTER_ALL, FAMILY_FILTER_NONE } from "./RegistrarSearchFilters";
+import { useRegistrarFamilies } from "@/lib/hooks/useEPP";
+import Link from "next/link";
 import {
   Card,
   CardContent,
@@ -50,6 +52,7 @@ export function SystemRegistrarsTab() {
   const [ianaIdQuery, setIanaIdQuery] = useState<string>("");
   // New: TLD filter and Sorting
   const [tldFilter, setTldFilter] = useState<string>("all");
+  const [familyFilter, setFamilyFilter] = useState<string>(FAMILY_FILTER_ALL);
   const [sortBy, setSortBy] = useState<string>("domains_desc");
   const [cursor, setCursor] = useState<string | undefined>(undefined);
   const [cursorStack, setCursorStack] = useState<string[]>([]);
@@ -77,6 +80,11 @@ export function SystemRegistrarsTab() {
       if (tldFilter && tldFilter !== "all") {
         exportParams.tld = tldFilter;
       }
+      if (familyFilter === FAMILY_FILTER_NONE) {
+        exportParams.no_family = "true";
+      } else if (familyFilter !== FAMILY_FILTER_ALL) {
+        exportParams.family_equals = familyFilter;
+      }
       if (sortBy === "domains_desc") {
         exportParams.sort_by = "domain_count";
         exportParams.sort_order = "desc";
@@ -89,11 +97,12 @@ export function SystemRegistrarsTab() {
       const registrars = res.Data || [];
 
       // 2. Generate CSV content
-      const headers = ['Client ID', 'Name', 'IANA ID', 'Status', 'Auto-renew', 'Domains', 'TLDs'];
+      const headers = ['Client ID', 'Name', 'IANA ID', 'Family', 'Status', 'Auto-renew', 'Domains', 'TLDs'];
       const rows = registrars.map(r => [
         r.ClID,
         r.Name,
         r.GurID || '',
+        r.Family?.name ?? '',
         r.Status,
         r.Autorenew ? 'Enabled' : 'Disabled',
         r.DomainCount ?? 0,
@@ -124,6 +133,7 @@ export function SystemRegistrarsTab() {
 
   // Fetch TLDs for the dropdown filter
   const { data: tldData } = useTLDs({ pagesize: 1000 });
+  const { data: families } = useRegistrarFamilies();
 
   // Build query parameters
   const queryParams: RegistrarListParams = useMemo(() => {
@@ -149,6 +159,12 @@ export function SystemRegistrarsTab() {
     if (tldFilter && tldFilter !== "all") {
       params.tld = tldFilter;
     }
+    // Apply family filter
+    if (familyFilter === FAMILY_FILTER_NONE) {
+      params.no_family = "true";
+    } else if (familyFilter !== FAMILY_FILTER_ALL) {
+      params.family_equals = familyFilter;
+    }
     // Apply sorting params
     if (sortBy === "domains_desc") {
       params.sort_by = "domain_count";
@@ -158,7 +174,7 @@ export function SystemRegistrarsTab() {
       params.sort_order = "asc";
     }
     return params;
-  }, [pageSize, cursor, debouncedQuery, statusFilter, ianaIdQuery, tldFilter, sortBy]);
+  }, [pageSize, cursor, debouncedQuery, statusFilter, ianaIdQuery, tldFilter, familyFilter, sortBy]);
 
   // Fetch data
   const { data, isLoading, error } = useRegistrars(queryParams);
@@ -171,7 +187,7 @@ export function SystemRegistrarsTab() {
   useEffect(() => {
     setCursor(undefined);
     setCursorStack([]);
-  }, [debouncedQuery, statusFilter, ianaIdQuery, tldFilter, sortBy]);
+  }, [debouncedQuery, statusFilter, ianaIdQuery, tldFilter, familyFilter, sortBy]);
 
   const getStatusBadgeVariant = (status: string) => {
     switch (status.toLowerCase()) {
@@ -237,6 +253,9 @@ export function SystemRegistrarsTab() {
                 tldFilter={tldFilter}
                 setTldFilter={setTldFilter}
                 tlds={tldData?.Data}
+                familyFilter={familyFilter}
+                setFamilyFilter={setFamilyFilter}
+                families={families}
                 sortBy={sortBy}
                 setSortBy={setSortBy}
               />
@@ -290,6 +309,7 @@ export function SystemRegistrarsTab() {
                       <TableHead>Client ID</TableHead>
                       <TableHead>Name</TableHead>
                       <TableHead className="w-24">IANA ID</TableHead>
+                      <TableHead className="w-40">Family</TableHead>
                       <TableHead className="w-32">Status</TableHead>
                       <TableHead className="w-32">Auto-renew</TableHead>
                       <TableHead className="w-64">TLDs</TableHead>
@@ -302,6 +322,7 @@ export function SystemRegistrarsTab() {
                         <TableCell><Skeleton className="h-4 w-28" /></TableCell>
                         <TableCell><Skeleton className="h-4 w-40" /></TableCell>
                         <TableCell><Skeleton className="h-4 w-10" /></TableCell>
+                        <TableCell><Skeleton className="h-4 w-24" /></TableCell>
                         <TableCell><Skeleton className="h-5 w-24" /></TableCell>
                         <TableCell><Skeleton className="h-5 w-20" /></TableCell>
                         <TableCell><Skeleton className="h-5 w-32" /></TableCell>
@@ -349,6 +370,7 @@ export function SystemRegistrarsTab() {
                         <TableHead>Client ID</TableHead>
                         <TableHead>Name</TableHead>
                         <TableHead className="w-24">IANA ID</TableHead>
+                        <TableHead className="w-40">Family</TableHead>
                         <TableHead className="w-32">Status</TableHead>
                         <TableHead className="w-32">Auto-renew</TableHead>
                         <TableHead className="w-64">TLDs</TableHead>
@@ -372,6 +394,20 @@ export function SystemRegistrarsTab() {
                           </TableCell>
                           <TableCell className="font-mono">
                             {registrar.GurID || "-"}
+                          </TableCell>
+                          <TableCell>
+                            {registrar.Family ? (
+                              <Link
+                                href={`/registrar-families/${encodeURIComponent(registrar.Family.name)}`}
+                                className="text-primary hover:underline"
+                                title={registrar.Family.name}
+                                onClick={(e) => e.stopPropagation()}
+                              >
+                                {registrar.Family.display_name || registrar.Family.name}
+                              </Link>
+                            ) : (
+                              <span className="text-muted-foreground text-xs">-</span>
+                            )}
                           </TableCell>
                           <TableCell>
                             <Badge variant={getStatusBadgeVariant(registrar.Status)}>

@@ -48,6 +48,16 @@ func TestContactToQueryParams(t *testing.T) {
 			},
 			expected: "&name_like=name&gur_id_equals=456&status_equals=inactive",
 		},
+		{
+			name:     "family",
+			filter:   ListRegistrarsFilter{FamilyEquals: "acme", SortBy: "domain_count"},
+			expected: "&family_equals=acme&sort_by=domain_count",
+		},
+		{
+			name:     "no family",
+			filter:   ListRegistrarsFilter{NoFamily: true},
+			expected: "&no_family=true",
+		},
 	}
 
 	for _, tt := range tests {
