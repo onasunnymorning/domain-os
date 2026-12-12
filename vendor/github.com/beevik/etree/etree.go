@@ -12,6 +12,8 @@ import (
 	"encoding/xml"
 	"errors"
 	"io"
+	"iter"
+	"maps"
 	"os"
 	"slices"
 	"strings"
@@ -25,6 +27,10 @@ const (
 
 // ErrXML is returned when XML parsing fails due to incorrect formatting.
 var ErrXML = errors.New("etree: invalid XML format")
+
+// ErrMaxDepth is returned when the depth of the XML tree being read exceeds
+// the maximum depth allowed by ReadSettings.MaxDepth.
+var ErrMaxDepth = errors.New("etree: XML tree exceeds maximum depth")
 
 // cdataPrefix is used to detect CDATA text when ReadSettings.PreserveCData is
 // true.
@@ -75,7 +81,17 @@ type ReadSettings struct {
 	// whether an end element is present. Commonly set to xml.HTMLAutoClose.
 	// Default: nil.
 	AutoClose []string
+
+	// MaxDepth is the maximum depth of the XML tree to parse. If the depth of
+	// the XML tree exceeds this value, all ReadFrom* functions return the
+	// error ErrMaxDepth. If MaxDepth is zero or negative, a depth limit of
+	// 1024 is used. Default: 0 (i.e., a limit of 1024).
+	MaxDepth int
 }
+
+// defaultMaxDepth is the maximum depth of an XML tree parsed by ReadFrom*
+// functions when ReadSettings.MaxDepth is not set to a positive value.
+const defaultMaxDepth = 1024
 
 // defaultCharsetReader is used by the xml decoder when the ReadSettings
 // CharsetReader value is nil. It behaves as a "pass-through", ignoring
@@ -86,18 +102,9 @@ func defaultCharsetReader(charset string, input io.Reader) (io.Reader, error) {
 
 // dup creates a duplicate of the ReadSettings object.
 func (s *ReadSettings) dup() ReadSettings {
-	var entityCopy map[string]string
-	if s.Entity != nil {
-		entityCopy = make(map[string]string)
-		for k, v := range s.Entity {
-			entityCopy[k] = v
-		}
-	}
-	return ReadSettings{
-		CharsetReader: s.CharsetReader,
-		Permissive:    s.Permissive,
-		Entity:        entityCopy,
-	}
+	c := *s
+	c.Entity = maps.Clone(s.Entity)
+	return c
 }
 
 // WriteSettings determine the behavior of the Document's WriteTo* functions.
@@ -628,19 +635,27 @@ func (e *Element) Text() string {
 		return ""
 	}
 
-	text := ""
+	var text string
+	var b strings.Builder
 	for _, ch := range e.Child {
 		if cd, ok := ch.(*CharData); ok {
 			if text == "" {
 				text = cd.Data
 			} else {
-				text += cd.Data
+				if b.Len() == 0 {
+					b.WriteString(text)
+				}
+				b.WriteString(cd.Data)
 			}
 		} else if _, ok := ch.(*Comment); ok {
 			// ignore
 		} else {
 			break
 		}
+	}
+
+	if b.Len() > 0 {
+		return b.String()
 	}
 	return text
 }
@@ -667,17 +682,25 @@ func (e *Element) Tail() string {
 	p := e.Parent()
 	i := e.Index()
 
-	text := ""
+	var text string
+	var b strings.Builder
 	for _, ch := range p.Child[i+1:] {
 		if cd, ok := ch.(*CharData); ok {
 			if text == "" {
 				text = cd.Data
 			} else {
-				text += cd.Data
+				if b.Len() == 0 {
+					b.WriteString(text)
+				}
+				b.WriteString(cd.Data)
 			}
 		} else {
 			break
 		}
+	}
+
+	if b.Len() > 0 {
+		return b.String()
 	}
 	return text
 }
@@ -831,7 +854,7 @@ func (e *Element) InsertChildAt(index int, t Token) {
 	}
 
 	if t.Parent() != nil {
-		if t.Parent() == e && t.Index() > index {
+		if t.Parent() == e && t.Index() < index {
 			index--
 		}
 		t.Parent().RemoveChild(t)
@@ -912,6 +935,11 @@ func (e *Element) readFrom(ri io.Reader, settings ReadSettings) (n int64, err er
 	attrCheck := make(map[xml.Name]int)
 	dec := newDecoder(r, settings)
 
+	maxDepth := settings.MaxDepth
+	if maxDepth <= 0 {
+		maxDepth = defaultMaxDepth
+	}
+
 	var stack stack[*Element]
 	stack.push(e)
 	for {
@@ -941,6 +969,9 @@ func (e *Element) readFrom(ri io.Reader, settings ReadSettings) (n int64, err er
 
 		switch t := t.(type) {
 		case xml.StartElement:
+			if len(stack.data) > maxDepth {
+				return r.Bytes(), ErrMaxDepth
+			}
 			e := newElement(t.Name.Space, t.Name.Local, top)
 			if settings.PreserveDuplicateAttrs || len(t.Attr) < 2 {
 				for _, a := range t.Attr {
@@ -1018,24 +1049,29 @@ func (e *Element) SelectAttrValue(key, dflt string) string {
 
 // ChildElements returns all elements that are children of this element.
 func (e *Element) ChildElements() []*Element {
-	var elements []*Element
-	for _, t := range e.Child {
-		if c, ok := t.(*Element); ok {
-			elements = append(elements, c)
+	return slices.Collect(e.ChildElementsSeq())
+}
+
+// ChildElementsSeq returns an iterator over all child elements of this
+// element.
+func (e *Element) ChildElementsSeq() iter.Seq[*Element] {
+	return func(yield func(*Element) bool) {
+		for _, t := range e.Child {
+			if c, ok := t.(*Element); ok {
+				if !yield(c) {
+					return
+				}
+			}
 		}
 	}
-	return elements
 }
 
 // SelectElement returns the first child element with the given 'tag' (i.e.,
 // name). The function returns nil if no child element matching the tag is
 // found. The tag may include a namespace prefix followed by a colon.
 func (e *Element) SelectElement(tag string) *Element {
-	space, stag := spaceDecompose(tag)
-	for _, t := range e.Child {
-		if c, ok := t.(*Element); ok && spaceMatch(space, c.Space) && stag == c.Tag {
-			return c
-		}
+	for element := range e.SelectElementsSeq(tag) {
+		return element
 	}
 	return nil
 }
@@ -1043,14 +1079,23 @@ func (e *Element) SelectElement(tag string) *Element {
 // SelectElements returns a slice of all child elements with the given 'tag'
 // (i.e., name). The tag may include a namespace prefix followed by a colon.
 func (e *Element) SelectElements(tag string) []*Element {
-	space, stag := spaceDecompose(tag)
-	var elements []*Element
-	for _, t := range e.Child {
-		if c, ok := t.(*Element); ok && spaceMatch(space, c.Space) && stag == c.Tag {
-			elements = append(elements, c)
+	return slices.Collect(e.SelectElementsSeq(tag))
+}
+
+// SelectElementsSeq returns an iterator over all child elements with the
+// given 'tag' (i.e., name). The tag may include a namespace prefix followed
+// by a colon.
+func (e *Element) SelectElementsSeq(tag string) iter.Seq[*Element] {
+	return func(yield func(*Element) bool) {
+		space, stag := spaceDecompose(tag)
+		for _, t := range e.Child {
+			if c, ok := t.(*Element); ok && spaceMatch(space, c.Space) && stag == c.Tag {
+				if !yield(c) {
+					return
+				}
+			}
 		}
 	}
-	return elements
 }
 
 // FindElement returns the first element matched by the XPath-like 'path'
@@ -1063,10 +1108,8 @@ func (e *Element) FindElement(path string) *Element {
 // FindElementPath returns the first element matched by the 'path' object. The
 // function returns nil if no element is found using the path.
 func (e *Element) FindElementPath(path Path) *Element {
-	p := newPather()
-	elements := p.traverse(e, path)
-	if len(elements) > 0 {
-		return elements[0]
+	for element := range path.traverse(e) {
+		return element
 	}
 	return nil
 }
@@ -1075,13 +1118,26 @@ func (e *Element) FindElementPath(path Path) *Element {
 // string. The function returns nil if no child element is found using the
 // path. It panics if an invalid path string is supplied.
 func (e *Element) FindElements(path string) []*Element {
-	return e.FindElementsPath(MustCompilePath(path))
+	return slices.Collect(e.FindElementsSeq(path))
+}
+
+// FindElementsSeq returns an iterator over elements matched by the XPath-like
+// 'path' string. This function uses Go's iterator support for
+// memory-efficient traversal. It panics if an invalid path string is
+// supplied.
+func (e *Element) FindElementsSeq(path string) iter.Seq[*Element] {
+	return e.FindElementsPathSeq(MustCompilePath(path))
 }
 
 // FindElementsPath returns a slice of elements matched by the 'path' object.
 func (e *Element) FindElementsPath(path Path) []*Element {
-	p := newPather()
-	return p.traverse(e, path)
+	return slices.Collect(e.FindElementsPathSeq(path))
+}
+
+// FindElementsPathSeq returns an iterator over elements matched by the 'path'
+// object.
+func (e *Element) FindElementsPathSeq(path Path) iter.Seq[*Element] {
+	return path.traverse(e)
 }
 
 // NotNil returns the receiver element if it isn't nil; otherwise, it returns
@@ -1596,7 +1652,7 @@ func (c *CharData) Index() int {
 func (c *CharData) WriteTo(w Writer, s *WriteSettings) {
 	if c.IsCData() {
 		w.WriteString(`<![CDATA[`)
-		w.WriteString(c.Data)
+		sanitizeCData(w, c.Data)
 		w.WriteString(`]]>`)
 	} else {
 		var m escapeMode
@@ -1678,7 +1734,7 @@ func (c *Comment) Index() int {
 // WriteTo serialies the comment to the writer.
 func (c *Comment) WriteTo(w Writer, s *WriteSettings) {
 	w.WriteString("<!--")
-	w.WriteString(c.Data)
+	sanitizeComment(w, c.Data)
 	w.WriteString("-->")
 }
 
@@ -1743,7 +1799,7 @@ func (d *Directive) Index() int {
 // WriteTo serializes the XML directive to the writer.
 func (d *Directive) WriteTo(w Writer, s *WriteSettings) {
 	w.WriteString("<!")
-	w.WriteString(d.Data)
+	sanitizeDirective(w, d.Data)
 	w.WriteString(">")
 }
 
@@ -1811,10 +1867,10 @@ func (p *ProcInst) Index() int {
 // WriteTo serializes the processing instruction to the writer.
 func (p *ProcInst) WriteTo(w Writer, s *WriteSettings) {
 	w.WriteString("<?")
-	w.WriteString(p.Target)
+	sanitizeProcInst(w, p.Target)
 	if p.Inst != "" {
 		w.WriteByte(' ')
-		w.WriteString(p.Inst)
+		sanitizeProcInst(w, p.Inst)
 	}
 	w.WriteString("?>")
 }
