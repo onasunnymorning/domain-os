@@ -167,7 +167,7 @@ func TestApplyRegistrarFamilySuggestions(t *testing.T) {
 
 	// The input is not changed, and applied suggestions are no longer due.
 	assert.Equal(t, []ClIDType{"rar-a", "rar-keep"}, st.Families[0].Members)
-	st.Families = append(got, st.Families[2])
+	st.Families = []*RegistrarFamily{got[0], got[1], got[2], st.Families[2]}
 	assert.Empty(t, c.Suggest(st))
 
 	// One of several: only its family changes.

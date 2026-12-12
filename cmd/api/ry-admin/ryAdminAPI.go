@@ -438,7 +438,7 @@ func main() {
 	// would change is offered as suggestions (ADR 0025).
 	registrarFamilyCatalogue, err := registrarcatalogue.Load()
 	if err != nil {
-		log.Fatalf("registrar family catalogue: %v", err)
+		logger.Fatal("Refusing to start: registrar family catalogue", zap.Error(err))
 	}
 	rest.NewRegistrarFamiliesController(r, appservices.NewRegistrarFamilyService(eppPolicyRepo, registrarRepo, registrarFamilyCatalogue), authMiddleware)
 	// RDAP publication policies (ADR 0021): the RDAP servers reload them
