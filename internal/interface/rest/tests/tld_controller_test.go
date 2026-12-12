@@ -3,6 +3,10 @@ package tests
 import (
 	"fmt"
 	"net/http"
+	"net/http/httptest"
+	"net/url"
+
+	"github.com/gin-gonic/gin"
 
 	"github.com/onasunnymorning/domain-os/internal/application/commands"
 	"github.com/onasunnymorning/domain-os/internal/interface/rest/request"
@@ -96,6 +100,26 @@ var _ = Describe("TLDController", Ordered, func() {
 		Expect(res.Data).To(HaveLen(1))
 		Expect(res.Data[0]["Name"]).NotTo(BeEmpty())
 		Expect(res.Data[0]["DomainCount"]).To(BeNumerically("==", 0))
+
+		// The next page's link carries the option, apart from the cursor,
+		// and can be followed.
+		if res.Meta.NextLink != "" {
+			next, err := url.Parse(res.Meta.NextLink)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(next.Query().Get("counts")).To(Equal("false"))
+			Expect(api.GET(next.RequestURI()).Code).To(Equal(http.StatusOK))
+		}
+	})
+
+	It("should link to the next page of TLDs with the filter kept apart from the cursor", func() {
+		ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
+		ctx.Request = httptest.NewRequest(http.MethodGet, "/tlds", nil)
+		res := response.ListItemResult{}
+		res.SetMeta(ctx, "com", 1, 1, queries.ListTldsFilter{WithoutCounts: true})
+		next, err := url.Parse(res.Meta.NextLink)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(next.Query().Get("cursor")).To(Equal("Y29t"))
+		Expect(next.Query().Get("counts")).To(Equal("false"))
 	})
 
 	It("should count TLDs", func() {

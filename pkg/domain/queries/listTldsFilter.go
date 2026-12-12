@@ -1,5 +1,7 @@
 package queries
 
+import "net/url"
+
 // ListTldsFilter is the struct that contains the filter for the list tld query
 type ListTldsFilter struct {
 	// NameLike does a like search on the Name
@@ -14,20 +16,22 @@ type ListTldsFilter struct {
 	WithoutCounts bool
 }
 
-// ToQueryParams converts the Filter to a query string that can be appended to the URL
+// ToQueryParams converts the Filter to a query string that can be appended
+// to a URL that already has parameters: each one set is "&name=value",
+// escaped, under the name the list endpoint reads it by.
 func (f ListTldsFilter) ToQueryParams() string {
 	queryString := ""
 	if f.NameLike != "" {
-		queryString += "name_like=" + f.NameLike + "&"
+		queryString += "&name_like=" + url.QueryEscape(f.NameLike)
 	}
 	if f.TypeEquals != "" {
-		queryString += "type_equals=" + f.TypeEquals + "&"
+		queryString += "&type_equals=" + url.QueryEscape(f.TypeEquals)
 	}
 	if f.RyIDEquals != "" {
-		queryString += "ry_id_equals=" + f.RyIDEquals + "&"
+		queryString += "&ryid_equals=" + url.QueryEscape(f.RyIDEquals)
 	}
 	if f.WithoutCounts {
-		queryString += "counts=false&"
+		queryString += "&counts=false"
 	}
 	return queryString
 }

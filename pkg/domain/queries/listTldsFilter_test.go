@@ -26,7 +26,7 @@ func TestListTldsFilter_ToQueryParams(t *testing.T) {
 				TypeEquals: "",
 				RyIDEquals: "",
 			},
-			expected: "name_like=example&",
+			expected: "&name_like=example",
 		},
 		{
 			name: "only TypeEquals set",
@@ -35,7 +35,7 @@ func TestListTldsFilter_ToQueryParams(t *testing.T) {
 				TypeEquals: "tld",
 				RyIDEquals: "",
 			},
-			expected: "type_equals=tld&",
+			expected: "&type_equals=tld",
 		},
 		{
 			name: "only RyIDEquals set",
@@ -44,7 +44,7 @@ func TestListTldsFilter_ToQueryParams(t *testing.T) {
 				TypeEquals: "",
 				RyIDEquals: "123",
 			},
-			expected: "ry_id_equals=123&",
+			expected: "&ryid_equals=123",
 		},
 		{
 			name: "two fields set: NameLike and TypeEquals",
@@ -53,7 +53,7 @@ func TestListTldsFilter_ToQueryParams(t *testing.T) {
 				TypeEquals: "tld",
 				RyIDEquals: "",
 			},
-			expected: "name_like=example&type_equals=tld&",
+			expected: "&name_like=example&type_equals=tld",
 		},
 		{
 			name: "all fields set",
@@ -62,7 +62,7 @@ func TestListTldsFilter_ToQueryParams(t *testing.T) {
 				TypeEquals: "tld",
 				RyIDEquals: "123",
 			},
-			expected: "name_like=example&type_equals=tld&ry_id_equals=123&",
+			expected: "&name_like=example&type_equals=tld&ryid_equals=123",
 		},
 	}
 
@@ -73,5 +73,17 @@ func TestListTldsFilter_ToQueryParams(t *testing.T) {
 				t.Errorf("ToQueryParams() = %q; expected %q", result, tt.expected)
 			}
 		})
+	}
+}
+
+// The fragment is appended to a next-page link after its cursor, so every
+// parameter starts with "&", is escaped, and is named as GET /tlds reads it.
+func TestListTldsFilterToQueryParamsForALink(t *testing.T) {
+	if got := (ListTldsFilter{WithoutCounts: true}).ToQueryParams(); got != "&counts=false" {
+		t.Errorf("got %q", got)
+	}
+	want := "&name_like=a%26b&type_equals=generic&ryid_equals=my+ry&counts=false"
+	if got := (ListTldsFilter{NameLike: "a&b", TypeEquals: "generic", RyIDEquals: "my ry", WithoutCounts: true}).ToQueryParams(); got != want {
+		t.Errorf("got %q, want %q", got, want)
 	}
 }
