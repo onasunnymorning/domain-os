@@ -1,6 +1,6 @@
 module github.com/onasunnymorning/domain-os
 
-go 1.26.11
+go 1.26.12
 
 require (
 	github.com/ProtonMail/go-crypto v1.4.1
@@ -13,7 +13,7 @@ require (
 	github.com/aws/aws-sdk-go-v2 v1.47.0
 	github.com/aws/aws-sdk-go-v2/config v1.33.4
 	github.com/aws/aws-sdk-go-v2/service/secretsmanager v1.49.0
-	github.com/beevik/etree v1.5.0
+	github.com/beevik/etree v1.7.1
 	github.com/biter777/countries v1.7.2
 	github.com/brianvoe/gofakeit/v7 v7.2.1
 	github.com/bwmarrin/snowflake v0.3.0
@@ -49,8 +49,8 @@ require (
 	go.temporal.io/api v1.44.1
 	go.temporal.io/sdk v1.31.0
 	go.uber.org/zap v1.27.0
-	golang.org/x/crypto v0.59.0
-	golang.org/x/net v0.63.0
+	golang.org/x/crypto v0.60.0
+	golang.org/x/net v0.64.0
 	golang.org/x/sync v0.25.0
 	gopkg.in/yaml.v3 v3.0.1
 	gorm.io/driver/postgres v1.5.4
