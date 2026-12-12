@@ -25,7 +25,9 @@ type EPPPolicies struct {
 	// Registrars are the registrars FamilySuggestionState matches the
 	// catalogue against; a test sets them.
 	Registrars []entities.RegistrarIdentity
-	Events     []entities.DomainEvent
+	// DomainCounts is what FamilyDomainCounts answers; a test sets it.
+	DomainCounts []entities.RegistrarFamilyDomainCount
+	Events       []entities.DomainEvent
 }
 
 // NewEPPPolicies returns an empty repository.
@@ -295,4 +297,10 @@ func (r *EPPPolicies) DeleteFamily(_ context.Context, name string, events func(*
 	delete(r.families, name)
 	r.Events = append(r.Events, evs...)
 	return nil
+}
+
+func (r *EPPPolicies) FamilyDomainCounts(context.Context, entities.RegistrarFamilyReportFilter) ([]entities.RegistrarFamilyDomainCount, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return slices.Clone(r.DomainCounts), nil
 }

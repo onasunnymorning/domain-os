@@ -402,3 +402,26 @@ func migrateRegistrarFamilyEPPPolicy(db *gorm.DB) error {
 	}
 	return nil
 }
+
+// FamilyDomainCounts implements repositories.RegistrarFamilyRepository: one
+// grouped pass over the domains, each joined to its registrar's family.
+func (r *EPPPolicyRepository) FamilyDomainCounts(ctx context.Context, filter entities.RegistrarFamilyReportFilter) ([]entities.RegistrarFamilyDomainCount, error) {
+	q := r.db.WithContext(ctx).Table("domains AS d").
+		Select("COALESCE(m.family, '') AS family, COUNT(DISTINCT d.cl_id) AS registrars, COUNT(*) AS domains").
+		Joins("LEFT JOIN registrar_family_members m ON m.cl_id = d.cl_id").
+		Group("COALESCE(m.family, '')").Order("family")
+	if filter.TLD != "" {
+		q = q.Where("d.tld_name = ?", filter.TLD)
+	}
+	if !filter.CreatedAfter.IsZero() {
+		q = q.Where("d.created_at > ?", filter.CreatedAfter)
+	}
+	if !filter.CreatedBefore.IsZero() {
+		q = q.Where("d.created_at < ?", filter.CreatedBefore)
+	}
+	var rows []entities.RegistrarFamilyDomainCount
+	if err := q.Scan(&rows).Error; err != nil {
+		return nil, err
+	}
+	return rows, nil
+}

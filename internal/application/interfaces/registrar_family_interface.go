@@ -15,6 +15,9 @@ type RegistrarFamilyService interface {
 	// FamilyOf returns the family the registrar is in, nil if it is in
 	// none; entities.ErrRegistrarNotFound for an unknown registrar.
 	FamilyOf(ctx context.Context, clid string) (*entities.RegistrarFamily, error)
+	// Report returns the domains under management by family, for the
+	// domains filter keeps.
+	Report(ctx context.Context, filter entities.RegistrarFamilyReportFilter) (*entities.RegistrarFamilyReport, error)
 	// Suggestions returns what the shipped catalogue of known groups would
 	// change here, without what was dismissed.
 	Suggestions(ctx context.Context) (*entities.RegistrarFamilySuggestions, error)

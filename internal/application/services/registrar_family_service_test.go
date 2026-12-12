@@ -253,3 +253,22 @@ func TestRegistrarFamilySuggestions(t *testing.T) {
 		assert.Equal(t, []string{"add_member:acme:rar-b"}, suggested(t, svc))
 	})
 }
+
+func TestRegistrarFamilyReport(t *testing.T) {
+	repo := memstore.NewEPPPolicies()
+	svc := NewRegistrarFamilyService(repo, policyTestRegistrars, nil)
+	ctx := context.Background()
+	_, err := svc.SaveFamily(ctx, "acme", commands.SaveRegistrarFamilyCommand{DisplayName: "Acme Group", Members: []entities.ClIDType{"rar-a", "rar-b"}})
+	require.NoError(t, err)
+	repo.DomainCounts = []entities.RegistrarFamilyDomainCount{{Family: "acme", Registrars: 1, Domains: 3}, {Registrars: 2, Domains: 1}}
+
+	rep, err := svc.Report(ctx, entities.RegistrarFamilyReportFilter{TLD: "example"})
+	require.NoError(t, err)
+	assert.Equal(t, int64(4), rep.Domains)
+	assert.Equal(t, []entities.RegistrarFamilyReportRow{{Family: "acme", DisplayName: "Acme Group", Members: 2, ActiveRegistrars: 1, Domains: 3, Share: 0.75}}, rep.Families)
+	assert.Equal(t, entities.RegistrarFamilyReportRow{ActiveRegistrars: 2, Domains: 1, Share: 0.25}, rep.Unaffiliated)
+
+	now := time.Now()
+	_, err = svc.Report(ctx, entities.RegistrarFamilyReportFilter{CreatedAfter: now, CreatedBefore: now.Add(-time.Hour)})
+	assert.ErrorIs(t, err, entities.ErrInvalidRegistrarFamily, "a period that ends before it starts")
+}
