@@ -130,3 +130,15 @@ describe('FamilySuggestionsCard', () => {
     expect(screen.getAllByRole('button', { name: /^Accept: / })).toHaveLength(30);
   });
 });
+
+describe('retryUnlessForbidden', () => {
+  it('retries twice, but never a refusal', async () => {
+    const { retryUnlessForbidden } = await vi.importActual<typeof import('@/lib/hooks/useEPP')>('@/lib/hooks/useEPP');
+    const unauthorised = { response: { status: 401 } };
+    expect(retryUnlessForbidden(0, unauthorised)).toBe(true);
+    expect(retryUnlessForbidden(1, unauthorised)).toBe(true);
+    expect(retryUnlessForbidden(2, unauthorised)).toBe(false);
+    expect(retryUnlessForbidden(0, { response: { status: 403 } })).toBe(false);
+    expect(retryUnlessForbidden(0, new Error('network'))).toBe(true);
+  });
+});

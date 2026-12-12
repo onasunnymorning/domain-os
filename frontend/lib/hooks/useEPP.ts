@@ -317,6 +317,8 @@ export function useAssignRegistrarFamilyEPPPolicy() {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: eppKeys.families() });
       qc.invalidateQueries({ queryKey: ["epp", "policy"] });
+      // Whether a suggestion changes EPP limits depends on the family's policy.
+      qc.invalidateQueries({ queryKey: eppKeys.familySuggestions() });
     },
   });
 }
@@ -343,10 +345,17 @@ export function useRegistrarFamilyReport(params?: RegistrarFamilyReportParams, e
 /**
  * What the catalogue of known registrar groups would change. Needs
  * registrar:families:admin; without it the API answers 403, which is not
- * retried: the caller shows nothing.
+ * retried: the caller shows nothing. Anything else is retried twice, so a
+ * first request that went out before the access token was there (401) does
+ * not hide the suggestions from someone who may see them.
  */
 export function useRegistrarFamilySuggestions(enabled = true) {
-  return useQuery({ queryKey: eppKeys.familySuggestions(), queryFn: getRegistrarFamilySuggestions, enabled, retry: false });
+  return useQuery({ queryKey: eppKeys.familySuggestions(), queryFn: getRegistrarFamilySuggestions, enabled, retry: retryUnlessForbidden });
+}
+
+/** Up to two retries, none for a 403: asking again does not grant a permission. */
+export function retryUnlessForbidden(failures: number, error: unknown): boolean {
+  return (error as { response?: { status?: number } } | null)?.response?.status !== 403 && failures < 2;
 }
 
 export function useApplyRegistrarFamilySuggestions() {
