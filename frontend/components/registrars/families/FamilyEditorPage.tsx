@@ -151,7 +151,7 @@ export function FamilyEditorPage({ name = "", creating = false }: { name?: strin
           {conflict && (
             <div role="alert" className="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
               Family {savedName} was created, and then changed by someone else, so this save was not applied.{" "}
-              <Link href={`/epp/families/${encodeURIComponent(savedName)}`} className="font-medium underline">
+              <Link href={`/registrar-families/${encodeURIComponent(savedName)}`} className="font-medium underline">
                 Open the family
               </Link>{" "}
               to see it as it is now and make your change there.

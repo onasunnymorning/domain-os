@@ -104,7 +104,7 @@ describe('FamilyEditorPage', () => {
     fireEvent.click(screen.getByText('submit'));
     const notice = await screen.findByRole('alert');
     expect(notice).toHaveTextContent(/Family acme was created, and then changed by someone else/);
-    expect(screen.getByRole('link', { name: 'Open the family' })).toHaveAttribute('href', '/epp/families/acme');
+    expect(screen.getByRole('link', { name: 'Open the family' })).toHaveAttribute('href', '/registrar-families/acme');
     expect(assign).toHaveBeenCalledTimes(1);
   });
 
