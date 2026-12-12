@@ -137,9 +137,16 @@ type RegistrarFamilySuggestionState struct {
 	Dismissed []string
 }
 
-func suggestionID(kind RegistrarFamilySuggestionKind, family string, clid ClIDType) string {
-	if kind == SuggestCreateFamily {
+// suggestionID identifies a change: what it does, to which family, to which
+// registrar and, for a move, out of which family. A registrar that has
+// since been moved elsewhere by hand is thus another suggestion, and an
+// approval or a dismissal of the earlier one does not apply to it.
+func suggestionID(kind RegistrarFamilySuggestionKind, family, from string, clid ClIDType) string {
+	switch kind {
+	case SuggestCreateFamily:
 		return string(kind) + ":" + family
+	case SuggestMoveMember:
+		return string(kind) + ":" + family + ":" + from + ":" + clid.String()
 	}
 	return string(kind) + ":" + family + ":" + clid.String()
 }
@@ -167,7 +174,7 @@ func (c *RegistrarFamilyCatalogue) Suggest(st *RegistrarFamilySuggestionState) [
 		if dismissed[s.ID] {
 			continue
 		}
-		if !stored[s.Family] && dismissed[suggestionID(SuggestCreateFamily, s.Family, "")] {
+		if !stored[s.Family] && dismissed[suggestionID(SuggestCreateFamily, s.Family, "", "")] {
 			continue
 		}
 		out = append(out, s)
@@ -184,6 +191,34 @@ func (c *RegistrarFamilyCatalogue) DismissedCount(st *RegistrarFamilySuggestionS
 }
 
 func (c *RegistrarFamilyCatalogue) suggest(st *RegistrarFamilySuggestionState) []RegistrarFamilySuggestion {
+	if len(c.Families) == 0 {
+		// No catalogue suggests nothing; it does not take back what an
+		// earlier one brought in.
+		return nil
+	}
+	// Every ID the catalogue lists, in whatever group: a member whose ID
+	// moved to another group is a move, suggested there, not a removal.
+	anywhere := map[int]bool{}
+	for _, id := range c.IANAIDs() {
+		anywhere[id] = true
+	}
+	// removals are a stored family's catalogue members the catalogue no
+	// longer lists at all: of a group it still has, or of one it dropped.
+	removals := func(stored *RegistrarFamily, base RegistrarFamilySuggestion, byClID map[ClIDType]RegistrarIdentity) []RegistrarFamilySuggestion {
+		var out []RegistrarFamilySuggestion
+		members := slices.Clone(stored.CatalogueMembers)
+		slices.Sort(members)
+		for _, m := range members {
+			r, known := byClID[m]
+			if !known || anywhere[r.GurID] || !slices.Contains(stored.Members, m) {
+				continue
+			}
+			s := base
+			s.Kind, s.Registrars, s.ChangesEPPLimits = SuggestRemoveMember, []RegistrarIdentity{r}, stored.EPPPolicy != ""
+			out = append(out, s)
+		}
+		return out
+	}
 	families := map[string]*RegistrarFamily{}
 	familyOf := map[ClIDType]*RegistrarFamily{}
 	for _, f := range st.Families {
@@ -232,17 +267,7 @@ func (c *RegistrarFamilyCatalogue) suggest(st *RegistrarFamilySuggestionState) [
 			}
 		}
 		if stored != nil {
-			members := slices.Clone(stored.CatalogueMembers)
-			slices.Sort(members)
-			for _, m := range members {
-				r, known := byClID[m]
-				if !known || listed[r.GurID] || !slices.Contains(stored.Members, m) {
-					continue
-				}
-				s := base
-				s.Kind, s.Registrars, s.ChangesEPPLimits = SuggestRemoveMember, []RegistrarIdentity{r}, limited
-				removes = append(removes, s)
-			}
+			removes = removals(stored, base, byClID)
 		}
 		if len(free) > 0 {
 			s := base
@@ -253,8 +278,20 @@ func (c *RegistrarFamilyCatalogue) suggest(st *RegistrarFamilySuggestionState) [
 		out = append(out, moves...)
 		out = append(out, removes...)
 	}
+	// A family of a group the catalogue dropped keeps its members made by
+	// hand, and itself; those the catalogue brought in are removals.
+	inCatalogue := map[string]bool{}
+	for _, g := range groups {
+		inCatalogue[g.Name] = true
+	}
+	for _, f := range st.Families {
+		if !inCatalogue[f.Name] {
+			out = append(out, removals(f, RegistrarFamilySuggestion{Family: f.Name, DisplayName: f.DisplayName}, byClID)...)
+		}
+	}
+	slices.SortStableFunc(out, func(a, b RegistrarFamilySuggestion) int { return cmp.Compare(a.Family, b.Family) })
 	for i := range out {
-		out[i].ID = suggestionID(out[i].Kind, out[i].Family, out[i].Registrars[0].ClID)
+		out[i].ID = suggestionID(out[i].Kind, out[i].Family, out[i].FromFamily, out[i].Registrars[0].ClID)
 	}
 	return out
 }

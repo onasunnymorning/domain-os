@@ -89,7 +89,7 @@ func TestRegistrarFamilyCatalogueSuggest(t *testing.T) {
 			Registrars: []RegistrarIdentity{a, b},
 		}
 		got := c.Suggest(st)
-		assert.Equal(t, []string{"create_family:acme", "move_member:acme:rar-a"}, ids(got))
+		assert.Equal(t, []string{"create_family:acme", "move_member:acme:mine:rar-a"}, ids(got))
 		assert.Equal(t, []RegistrarIdentity{b}, got[0].Registrars)
 		assert.Equal(t, "mine", got[1].FromFamily)
 		assert.True(t, got[1].ChangesEPPLimits, "it leaves a limited family")
@@ -105,13 +105,54 @@ func TestRegistrarFamilyCatalogueSuggest(t *testing.T) {
 		assert.Equal(t, []string{"remove_member:acme:rar-x"}, ids(c.Suggest(st)), "rar-hand was added by hand")
 	})
 
+	t.Run("a registrar the catalogue lists in another group is a move only, not also a removal", func(t *testing.T) {
+		// rar-z (20) joined acme from an earlier catalogue; this one lists 20 under zenith.
+		z := RegistrarIdentity{ClID: "rar-z", GurID: 20}
+		st := &RegistrarFamilySuggestionState{
+			Families:   []*RegistrarFamily{{Name: "acme", Members: []ClIDType{"rar-a", "rar-z"}, CatalogueMembers: []ClIDType{"rar-a", "rar-z"}}},
+			Registrars: []RegistrarIdentity{a, z},
+		}
+		assert.Equal(t, []string{"move_member:zenith:acme:rar-z"}, ids(c.Suggest(st)))
+		st.Dismissed = []string{"move_member:zenith:acme:rar-z"}
+		assert.Empty(t, c.Suggest(st), "dismissed, the registrar stays where it is")
+	})
+
+	t.Run("a move names the family it is out of, so one made since is another suggestion", func(t *testing.T) {
+		st := &RegistrarFamilySuggestionState{
+			Families:   []*RegistrarFamily{{Name: "acme", Members: []ClIDType{}}, {Name: "other", Members: []ClIDType{"rar-a"}}},
+			Registrars: []RegistrarIdentity{a},
+			Dismissed:  []string{"move_member:acme:mine:rar-a"},
+		}
+		assert.Equal(t, []string{"move_member:acme:other:rar-a"}, ids(c.Suggest(st)))
+	})
+
+	t.Run("a group the catalogue dropped gives up the members it brought in, and keeps the rest", func(t *testing.T) {
+		st := &RegistrarFamilySuggestionState{
+			Families: []*RegistrarFamily{{
+				Name: "dropped", DisplayName: "Dropped Group", EPPPolicy: "gold",
+				Members: []ClIDType{"rar-hand", "rar-x"}, CatalogueMembers: []ClIDType{"rar-x"},
+			}},
+			Registrars: []RegistrarIdentity{x, {ClID: "rar-hand", GurID: 98}},
+		}
+		got := c.Suggest(st)
+		require.Equal(t, []string{"remove_member:dropped:rar-x"}, ids(got))
+		assert.Equal(t, "Dropped Group", got[0].DisplayName)
+		assert.True(t, got[0].ChangesEPPLimits)
+
+		after := ApplyRegistrarFamilySuggestions(st.Families, got)
+		require.Len(t, after, 1)
+		assert.Equal(t, []ClIDType{"rar-hand"}, after[0].Members, "the family and its hand-made member stay")
+
+		assert.Empty(t, (&RegistrarFamilyCatalogue{}).Suggest(st), "no catalogue suggests nothing")
+	})
+
 	t.Run("a dismissed suggestion does not return", func(t *testing.T) {
 		st := &RegistrarFamilySuggestionState{
 			Families:   []*RegistrarFamily{{Name: "acme", Members: []ClIDType{}}, {Name: "mine", Members: []ClIDType{"rar-b"}}},
 			Registrars: []RegistrarIdentity{a, b},
 			Dismissed:  []string{"add_member:acme:rar-a", "gone:long:ago"},
 		}
-		assert.Equal(t, []string{"move_member:acme:rar-b"}, ids(c.Suggest(st)))
+		assert.Equal(t, []string{"move_member:acme:mine:rar-b"}, ids(c.Suggest(st)))
 		assert.Equal(t, 1, c.DismissedCount(st), "only the one that would be due")
 	})
 
@@ -126,7 +167,7 @@ func TestRegistrarFamilyCatalogueSuggest(t *testing.T) {
 
 		// Once the family exists, made by hand, its registrars are suggested.
 		st.Families = append(st.Families, &RegistrarFamily{Name: "acme", Members: []ClIDType{}})
-		assert.Equal(t, []string{"add_member:acme:rar-b", "move_member:acme:rar-a"}, ids(c.Suggest(st)))
+		assert.Equal(t, []string{"add_member:acme:rar-b", "move_member:acme:mine:rar-a"}, ids(c.Suggest(st)))
 	})
 }
 
@@ -144,7 +185,7 @@ func TestApplyRegistrarFamilySuggestions(t *testing.T) {
 		},
 	}
 	suggestions := c.Suggest(st)
-	require.Equal(t, []string{"create_family:acme", "move_member:acme:rar-a", "add_member:zenith:rar-z", "remove_member:zenith:rar-old"}, ids(suggestions))
+	require.Equal(t, []string{"create_family:acme", "move_member:acme:mine:rar-a", "add_member:zenith:rar-z", "remove_member:zenith:rar-old"}, ids(suggestions))
 
 	got := ApplyRegistrarFamilySuggestions(st.Families, suggestions)
 	require.Len(t, got, 3, "the untouched family is not returned")

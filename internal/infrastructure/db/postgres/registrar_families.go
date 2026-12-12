@@ -268,12 +268,16 @@ func insertFamilyMembers(tx *gorm.DB, f *entities.RegistrarFamily) error {
 // FamilySuggestionState implements repositories.RegistrarFamilyRepository.
 func (r *EPPPolicyRepository) FamilySuggestionState(ctx context.Context, ianaIDs []int) (*entities.RegistrarFamilySuggestionState, error) {
 	var st *entities.RegistrarFamilySuggestionState
-	// One snapshot, so a family and its members are read as of one moment.
+	// One snapshot, so the families, their members and the registrars are
+	// read as of one moment: under read committed each statement would see
+	// its own, and a family made in between would have members but not be
+	// there.
+	opts := &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true}
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var err error
 		st, err = familySuggestionStateIn(tx, ianaIDs)
 		return err
-	})
+	}, opts)
 	return st, err
 }
 
