@@ -127,6 +127,27 @@ describe('FamilyEditorPage', () => {
     expect(save).not.toHaveBeenCalled();
   });
 
+  it('saves the family again when an edit is taken back after its policy change failed', async () => {
+    const query = { data: { name: 'acme', display_name: 'Acme Group', epp_policy: 'gold', members: ['rar-a'], updated_at: '2026-12-12T09:00:00Z' }, dataUpdatedAt: Date.now() + 1000, isFetching: false };
+    vi.mocked(hooks.useRegistrarFamily).mockReturnValue(query as any);
+    // The description is edited and saved; the policy change is refused.
+    assign.mockRejectedValueOnce({ response: { status: 403, data: { error: 'no' } } });
+    form.values = values({ policy: '', description: 'edited' });
+    render(<FamilyEditorPage name="acme" />);
+    fireEvent.click(screen.getByText('submit'));
+    await waitFor(() => expect(toast.error).toHaveBeenCalled());
+    expect(save).toHaveBeenCalledTimes(1);
+
+    // Taken back, the form equals what was loaded but not what is stored:
+    // the family is saved again, on the version the first save returned.
+    form.values = values({ policy: '', description: '' });
+    fireEvent.click(screen.getByText('submit'));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Family acme saved.'));
+    expect(save).toHaveBeenCalledTimes(2);
+    expect(save).toHaveBeenLastCalledWith(expect.objectContaining({ body: expect.objectContaining({ description: '' }), ifUnchangedSince: '2026-12-12T10:00:00Z' }));
+    expect(assign).toHaveBeenCalledTimes(2);
+  });
+
   it('leaves the policy alone when the form did not change it, whatever it has become meanwhile', async () => {
     // The form loaded the family with gold; someone removed the policy since, and the query refetched.
     const loadedAt = Date.now() + 1000;
