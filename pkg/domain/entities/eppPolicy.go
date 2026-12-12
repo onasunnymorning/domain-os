@@ -22,22 +22,22 @@ import (
 //   - A registrar is assigned one policy, or none for "default". There are
 //     no per-registrar overrides: a registrar that needs other limits gets a
 //     policy of its own.
-//   - A registrar family groups affiliated registrars (often the
-//     accreditations of one company) so that limits apply to them together
-//     as well as to each. A registrar is in at most one family. A family is
-//     assigned a policy too, whose family limits apply to the family; its
-//     members' own policies apply to each of them.
+//   - A registrar family (RegistrarFamily, ADR 0025) groups the
+//     accreditations of one company. A family may be assigned a policy too,
+//     whose family limits then apply to its members together, while each
+//     member's own policy applies to it. A family with no policy only
+//     groups: its members are not limited together.
 //   - A login's own session cap (EPPLogin.SessionCap), when set, replaces
 //     its registrar's policy's per-login cap.
 
 // Outbox events for policy changes. Each carries the object after the
 // change as its data, and before and after as its states.
 const (
-	EventEPPPolicySaved         = "epp.policy.saved"
-	EventEPPPolicyDeleted       = "epp.policy.deleted"
-	EventEPPPolicyAssigned      = "epp.policy.assigned"
-	EventRegistrarFamilySaved   = "epp.family.saved"
-	EventRegistrarFamilyDeleted = "epp.family.deleted"
+	EventEPPPolicySaved    = "epp.policy.saved"
+	EventEPPPolicyDeleted  = "epp.policy.deleted"
+	EventEPPPolicyAssigned = "epp.policy.assigned"
+	// EventEPPFamilyPolicyAssigned is a family's policy assigned or removed.
+	EventEPPFamilyPolicyAssigned = "epp.family.policy.assigned"
 )
 
 // EPPPolicyAssignment is a registrar's assigned policy, as its
@@ -45,6 +45,13 @@ const (
 type EPPPolicyAssignment struct {
 	ClID   ClIDType `json:"clid"`
 	Policy string   `json:"policy"`
+}
+
+// EPPFamilyPolicyAssignment is a family's assigned policy, as its
+// epp.family.policy.assigned event records it; an empty Policy is none.
+type EPPFamilyPolicyAssignment struct {
+	Family string `json:"family"`
+	Policy string `json:"policy"`
 }
 
 // Built-in policy names.
@@ -55,22 +62,15 @@ const (
 
 // Policy errors.
 var (
-	ErrInvalidEPPPolicy        = errors.New("invalid EPP policy")
-	ErrEPPPolicyNotFound       = errors.New("EPP policy not found")
-	ErrEPPPolicyBuiltIn        = errors.New("a built-in EPP policy cannot be deleted")
-	ErrEPPPolicyInUse          = errors.New("the EPP policy is assigned")
-	ErrInvalidRegistrarFamily  = errors.New("invalid registrar family")
-	ErrRegistrarFamilyNotFound = errors.New("registrar family not found")
-	ErrRegistrarInFamily       = errors.New("the registrar is in another family")
+	ErrInvalidEPPPolicy  = errors.New("invalid EPP policy")
+	ErrEPPPolicyNotFound = errors.New("EPP policy not found")
+	ErrEPPPolicyBuiltIn  = errors.New("a built-in EPP policy cannot be deleted")
+	ErrEPPPolicyInUse    = errors.New("the EPP policy is assigned")
 	// ErrEPPPolicyExists is a create-only save of a policy that exists.
 	ErrEPPPolicyExists = errors.New("EPP policy already exists")
-	// ErrRegistrarFamilyExists is a create-only save of a family that exists.
-	ErrRegistrarFamilyExists = errors.New("registrar family already exists")
 	// ErrEPPPolicyChanged is a conditional save whose expected version is
 	// not the one stored: someone saved in between.
 	ErrEPPPolicyChanged = errors.New("EPP policy changed since it was read")
-	// ErrRegistrarFamilyChanged is as ErrEPPPolicyChanged, for a family.
-	ErrRegistrarFamilyChanged = errors.New("registrar family changed since it was read")
 )
 
 // policyNamePattern is a policy's or family's name: lower-case letters,
@@ -275,53 +275,20 @@ func BuiltInEPPPolicies() []*EPPPolicy {
 	}
 }
 
-// RegistrarFamily is a group of affiliated registrars, limited together by
-// its policy's family limits.
-type RegistrarFamily struct {
-	Name        string `json:"name"`
-	Description string `json:"description,omitempty"`
-	// Policy is the family's policy; empty is "default".
-	Policy    string     `json:"policy,omitempty"`
-	Members   []ClIDType `json:"members"`
-	UpdatedAt time.Time  `json:"updated_at"`
-	UpdatedBy string     `json:"updated_by,omitempty"`
-}
-
-// NewRegistrarFamily returns a validated family, its members sorted and
-// without repeats.
-func NewRegistrarFamily(name, description, policy string, members []ClIDType) (*RegistrarFamily, error) {
-	if !policyNamePattern.MatchString(name) {
-		return nil, fmt.Errorf("%w: the name must be 1 to 32 lower-case letters, digits and hyphens, starting with a letter", ErrInvalidRegistrarFamily)
-	}
-	if policy != "" && !policyNamePattern.MatchString(policy) {
-		return nil, fmt.Errorf("%w: no such policy name %q", ErrInvalidRegistrarFamily, policy)
-	}
-	out := make([]ClIDType, 0, len(members))
-	for _, m := range members {
-		if err := m.Validate(); err != nil {
-			return nil, fmt.Errorf("%w: member %q: %w", ErrInvalidRegistrarFamily, m, err)
-		}
-		out = append(out, m)
-	}
-	slices.Sort(out)
-	out = slices.Compact(out)
-	return &RegistrarFamily{Name: name, Description: strings.TrimSpace(description), Policy: policy, Members: out}, nil
-}
-
-// PolicyName is the family's policy, "default" when none is assigned.
-func (f *RegistrarFamily) PolicyName() string {
-	if f.Policy == "" {
-		return EPPPolicyDefault
-	}
-	return f.Policy
-}
-
 // EPPRegistrarPolicy is what applies to one registrar: its policy, and its
-// family with that family's policy, if it is in one.
+// family, if it is in one, with that family's policy, if it has one.
 type EPPRegistrarPolicy struct {
-	Policy       *EPPPolicy       `json:"policy"`
-	Family       *RegistrarFamily `json:"family,omitempty"`
-	FamilyPolicy *EPPPolicy       `json:"family_policy,omitempty"`
+	Policy *EPPPolicy       `json:"policy"`
+	Family *RegistrarFamily `json:"family,omitempty"`
+	// FamilyPolicy is nil for a family that only groups.
+	FamilyPolicy *EPPPolicy `json:"family_policy,omitempty"`
+}
+
+// FamilyLimited reports whether the registrar is limited together with a
+// family: it is in one, and the family has a policy. Every family limit is
+// read behind it.
+func (r EPPRegistrarPolicy) FamilyLimited() bool {
+	return r.Family != nil && r.FamilyPolicy != nil
 }
 
 // EPPPolicySet is every policy, assignment and family, as an EPP node holds
@@ -337,7 +304,7 @@ type EPPPolicySet struct {
 // NewEPPPolicySet indexes policies, the registrars' assignments and the
 // families. A built-in policy missing from policies takes its starting
 // limits, and an assignment to a policy that does not exist falls back to
-// "default", so the set always answers.
+// "default", as does a family's, so the set always answers.
 func NewEPPPolicySet(policies []*EPPPolicy, assignments map[ClIDType]string, families []*RegistrarFamily, loadedAt time.Time) *EPPPolicySet {
 	s := &EPPPolicySet{
 		policies: map[string]*EPPPolicy{}, assigned: map[ClIDType]string{},
@@ -377,7 +344,10 @@ func (s *EPPPolicySet) policy(name string) *EPPPolicy {
 func (s *EPPPolicySet) ForRegistrar(clid ClIDType) EPPRegistrarPolicy {
 	out := EPPRegistrarPolicy{Policy: s.policy(s.assigned[clid])}
 	if f, ok := s.familyOf[clid]; ok {
-		out.Family, out.FamilyPolicy = f, s.policy(f.PolicyName())
+		out.Family = f
+		if f.EPPPolicy != "" {
+			out.FamilyPolicy = s.policy(f.EPPPolicy)
+		}
 	}
 	return out
 }
@@ -393,7 +363,8 @@ func (s *EPPPolicySet) Policies() []*EPPPolicy {
 }
 
 // EPPSessionLimits are the session caps for one login: its registrar's and
-// its own, and its family's when it is in one (Family empty otherwise).
+// its own, and its family's when it is limited with one (Family empty
+// otherwise).
 type EPPSessionLimits struct {
 	PerRegistrar int
 	PerLogin     int
@@ -408,7 +379,7 @@ func (r EPPRegistrarPolicy) SessionLimits(loginCap int) EPPSessionLimits {
 	if loginCap > 0 {
 		l.PerLogin = loginCap
 	}
-	if r.Family != nil {
+	if r.FamilyLimited() {
 		l.Family, l.PerFamily = r.Family.Name, r.FamilyPolicy.Limits.SessionsPerFamily
 	}
 	return l

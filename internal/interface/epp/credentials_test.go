@@ -169,11 +169,12 @@ func (p *testPolicies) setFamilies(fs ...*entities.RegistrarFamily) {
 	p.families = fs
 }
 
-// family puts members in a family under policy (empty for "default").
+// family puts members in a family under policy (empty for none: the family
+// only groups).
 func (p *testPolicies) family(name, policy string, members ...string) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	f := &entities.RegistrarFamily{Name: name, Policy: policy}
+	f := &entities.RegistrarFamily{Name: name, EPPPolicy: policy}
 	for _, m := range members {
 		f.Members = append(f.Members, entities.ClIDType(m))
 	}

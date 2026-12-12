@@ -11,6 +11,7 @@ import type {
   AddEPPPasswordRequest,
   AddEPPPasswordResponse,
   AssignEPPPolicyRequest,
+  AssignFamilyEPPPolicyRequest,
   CreateEPPLoginRequest,
   EPPAllowedNetwork,
   EPPCertificatePin,
@@ -125,7 +126,7 @@ export async function liftEPPSuspension(clid: string, login: string): Promise<EP
 }
 
 // =============================================================================
-// Policies and families: /epp/policies, /epp/families
+// Policies and families: /epp/policies, /registrar-families
 // =============================================================================
 
 export async function getEPPPolicies(): Promise<EPPPolicy[]> {
@@ -178,22 +179,28 @@ export async function getRegistrarEPPCreateOutcomes(clid: string, params?: { fro
 }
 
 export async function getRegistrarFamilies(): Promise<RegistrarFamily[]> {
-  const { data } = await apiClient.get('/epp/families');
+  const { data } = await apiClient.get('/registrar-families');
   return data ?? [];
 }
 
 export async function getRegistrarFamily(name: string): Promise<RegistrarFamily> {
-  const { data } = await apiClient.get(`/epp/families/${enc(name)}`);
+  const { data } = await apiClient.get(`/registrar-families/${enc(name)}`);
   return data;
 }
 
 export async function saveRegistrarFamily(name: string, body: SaveRegistrarFamilyRequest, opts?: SaveOptions): Promise<RegistrarFamily> {
-  const { data } = await apiClient.put(`/epp/families/${enc(name)}`, body, conditional(opts));
+  const { data } = await apiClient.put(`/registrar-families/${enc(name)}`, body, conditional(opts));
+  return data;
+}
+
+/** Needs epp:policy:admin. "" removes the policy: the family then only groups. */
+export async function assignRegistrarFamilyEPPPolicy(name: string, body: AssignFamilyEPPPolicyRequest): Promise<RegistrarFamily> {
+  const { data } = await apiClient.put(`/registrar-families/${enc(name)}/epp/policy`, body);
   return data;
 }
 
 export async function deleteRegistrarFamily(name: string): Promise<void> {
-  await apiClient.delete(`/epp/families/${enc(name)}`);
+  await apiClient.delete(`/registrar-families/${enc(name)}`);
 }
 
 // =============================================================================

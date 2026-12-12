@@ -25,16 +25,3 @@ type SaveEPPPolicyCommand struct {
 type AssignEPPPolicyCommand struct {
 	Policy string `json:"policy"`
 }
-
-// SaveRegistrarFamilyCommand creates or replaces a registrar family (PUT
-// /epp/families/{name}), its members included.
-type SaveRegistrarFamilyCommand struct {
-	Description string              `json:"description"`
-	Policy      string              `json:"policy"`
-	Members     []entities.ClIDType `json:"members"`
-	// CreateOnly refuses to replace an existing family (set from the
-	// request's If-None-Match: *, never from the body).
-	CreateOnly bool `json:"-"`
-	// ExpectedUpdatedAt is as for SaveEPPPolicyCommand.
-	ExpectedUpdatedAt *time.Time `json:"-"`
-}

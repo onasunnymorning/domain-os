@@ -104,11 +104,14 @@ export interface EPPPolicy {
   updated_by?: string;
 }
 
+/** A registrar family (ADR 0025): /registrar-families */
 export interface RegistrarFamily {
   name: string;
+  /** The family as people know it; absent shows the name. */
+  display_name?: string;
   description?: string;
-  /** Empty means default. */
-  policy?: string;
+  /** The EPP policy whose family limits cap the members together. Absent means none: the family only groups. */
+  epp_policy?: string;
   members: string[];
   updated_at: string;
   updated_by?: string;
@@ -118,6 +121,7 @@ export interface RegistrarFamily {
 export interface EPPRegistrarPolicy {
   policy: EPPPolicy;
   family?: RegistrarFamily;
+  /** Absent for a family that only groups. */
   family_policy?: EPPPolicy;
 }
 
@@ -232,8 +236,14 @@ export interface SaveEPPPolicyRequest {
   limits: EPPPolicyLimits;
 }
 
+/** The family's EPP policy is not part of it: see AssignFamilyEPPPolicyRequest. */
 export interface SaveRegistrarFamilyRequest {
+  display_name?: string;
   description?: string;
-  policy?: string;
   members: string[];
+}
+
+/** PUT /registrar-families/{name}/epp/policy. "" removes it; "default" is a policy like any other. */
+export interface AssignFamilyEPPPolicyRequest {
+  policy: string;
 }

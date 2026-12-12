@@ -12,24 +12,25 @@ import (
 	"github.com/onasunnymorning/domain-os/pkg/domain/repositories"
 )
 
-// EPPPolicyService manages EPP policies, their assignment to registrars, and
-// registrar families (entities.EPPPolicy, ADR 0019), and gives EPP nodes the
-// set they enforce. Every change is one repository transaction with its
+// EPPPolicyService manages EPP policies and their assignment to registrars
+// and registrar families (entities.EPPPolicy, ADR 0019), and gives EPP nodes
+// the set they enforce. Every change is one repository transaction with its
 // outbox event, which records the actor and the object before and after,
 // read in the same transaction as the change (the repository serialises
 // changes), so they are exact under concurrent changes.
 type EPPPolicyService struct {
 	repo       repositories.EPPPolicyRepository
+	families   repositories.RegistrarFamilyRepository
 	registrars repositories.RegistrarRepository
 	outcomes   repositories.EPPCreateOutcomeRepository
 	now        func() time.Time
 }
 
-// NewEPPPolicyService returns the service. registrars checks that an
-// assigned registrar or a family member exists; outcomes holds the
-// registrars' daily create counts.
-func NewEPPPolicyService(repo repositories.EPPPolicyRepository, registrars repositories.RegistrarRepository, outcomes repositories.EPPCreateOutcomeRepository) *EPPPolicyService {
-	return &EPPPolicyService{repo: repo, registrars: registrars, outcomes: outcomes, now: time.Now}
+// NewEPPPolicyService returns the service. families is read for the set
+// and for a family's assignment; registrars checks that an assigned
+// registrar exists; outcomes holds the registrars' daily create counts.
+func NewEPPPolicyService(repo repositories.EPPPolicyRepository, families repositories.RegistrarFamilyRepository, registrars repositories.RegistrarRepository, outcomes repositories.EPPCreateOutcomeRepository) *EPPPolicyService {
+	return &EPPPolicyService{repo: repo, families: families, registrars: registrars, outcomes: outcomes, now: time.Now}
 }
 
 // MaxCreateOutcomeDays is the longest span of days CreateOutcomes returns.
@@ -66,7 +67,7 @@ func (s *EPPPolicyService) PolicySet(ctx context.Context) (*entities.EPPPolicySe
 	if err != nil {
 		return nil, fmt.Errorf("list EPP policy assignments: %w", err)
 	}
-	families, err := s.repo.ListFamilies(ctx)
+	families, err := s.families.ListFamilies(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("list registrar families: %w", err)
 	}
@@ -152,7 +153,7 @@ func (s *EPPPolicyService) DeletePolicy(ctx context.Context, name string) error 
 }
 
 // RegistrarPolicy is what applies to the registrar: its policy, and its
-// family with the family's policy.
+// family with the family's policy, if it has one.
 func (s *EPPPolicyService) RegistrarPolicy(ctx context.Context, clid string) (*entities.EPPRegistrarPolicy, error) {
 	if _, err := s.registrars.GetByClID(ctx, clid, false); err != nil {
 		return nil, err
@@ -192,61 +193,39 @@ func (s *EPPPolicyService) AssignPolicy(ctx context.Context, clid string, cmd co
 	return s.RegistrarPolicy(ctx, clid)
 }
 
-// ListFamilies returns every registrar family.
-func (s *EPPPolicyService) ListFamilies(ctx context.Context) ([]*entities.RegistrarFamily, error) {
-	return s.repo.ListFamilies(ctx)
-}
-
-// GetFamily returns a registrar family.
-func (s *EPPPolicyService) GetFamily(ctx context.Context, name string) (*entities.RegistrarFamily, error) {
-	return s.repo.GetFamily(ctx, name)
-}
-
-// SaveFamily creates or replaces the named family. Its members must be
-// registrars, in no other family; its policy, if given, must exist.
-func (s *EPPPolicyService) SaveFamily(ctx context.Context, name string, cmd commands.SaveRegistrarFamilyCommand) (*entities.RegistrarFamily, error) {
+// AssignFamilyPolicy assigns the family a policy, which must exist. None
+// removes it: the family then only groups, and its members are not limited
+// together. Unlike a registrar's, a family's "default" is an assignment:
+// the default policy's family limits apply.
+func (s *EPPPolicyService) AssignFamilyPolicy(ctx context.Context, family string, cmd commands.AssignFamilyEPPPolicyCommand) (*entities.RegistrarFamily, error) {
 	policy := cmd.Policy
-	if policy == entities.EPPPolicyDefault {
-		policy = ""
-	}
-	f, err := entities.NewRegistrarFamily(name, cmd.Description, policy, cmd.Members)
-	if err != nil {
-		return nil, err
-	}
 	if policy != "" {
 		if _, err := s.GetPolicy(ctx, policy); err != nil {
 			return nil, err
 		}
 	}
-	for _, m := range f.Members {
-		if _, err := s.registrars.GetByClID(ctx, m.String(), false); err != nil {
-			return nil, fmt.Errorf("family member %s: %w", m, err)
+	after := entities.EPPFamilyPolicyAssignment{Family: family, Policy: policy}
+	err := s.repo.AssignFamilyPolicy(ctx, family, policy, func(prev string) []entities.DomainEvent {
+		before := entities.EPPFamilyPolicyAssignment{Family: family, Policy: prev}
+		msg := fmt.Sprintf("EPP policy %s assigned to registrar family %s", policy, family)
+		if policy == "" {
+			msg = fmt.Sprintf("EPP policy removed from registrar family %s", family)
 		}
-	}
-	f.UpdatedAt, f.UpdatedBy = saveTime(s.now()), actorOf(ctx)
-	err = s.repo.SaveFamily(ctx, f, func(before *entities.RegistrarFamily) ([]entities.DomainEvent, error) {
-		if cmd.CreateOnly && before != nil {
-			return nil, fmt.Errorf("%w: %s", entities.ErrRegistrarFamilyExists, name)
-		}
-		if cmd.ExpectedUpdatedAt != nil && (before == nil || !before.UpdatedAt.Equal(*cmd.ExpectedUpdatedAt)) {
-			return nil, fmt.Errorf("%w: %s", entities.ErrRegistrarFamilyChanged, name)
-		}
-		return []entities.DomainEvent{s.event(ctx, entities.EventRegistrarFamilySaved, name, fmt.Sprintf("Registrar family %s saved", name), f, before, f)}, nil
+		return []entities.DomainEvent{s.event(ctx, entities.EventEPPFamilyPolicyAssigned, family, msg, after, before, after)}
 	})
 	if err != nil {
 		return nil, err
 	}
-	return f, nil
-}
-
-// DeleteFamily deletes a family; its members belong to none.
-func (s *EPPPolicyService) DeleteFamily(ctx context.Context, name string) error {
-	return s.repo.DeleteFamily(ctx, name, func(before *entities.RegistrarFamily) []entities.DomainEvent {
-		return []entities.DomainEvent{s.event(ctx, entities.EventRegistrarFamilyDeleted, name, fmt.Sprintf("Registrar family %s deleted", name), before, before, nil)}
-	})
+	return s.families.GetFamily(ctx, family)
 }
 
 func (s *EPPPolicyService) event(ctx context.Context, eventType, subject, msg string, data, before, after interface{}) entities.DomainEvent {
+	return changeEvent(ctx, eventType, subject, msg, data, before, after)
+}
+
+// changeEvent is the outbox event of an administrative change: the object
+// after it as data, the actor, and the object before and after.
+func changeEvent(ctx context.Context, eventType, subject, msg string, data, before, after interface{}) entities.DomainEvent {
 	e := entities.NewDomainEvent(eppEventSource, eventType, subject, msg, data)
 	if v, ok := appcontext.TraceID(ctx); ok {
 		e.TraceID = v

@@ -37,10 +37,17 @@ const (
 	// ScopeEPPSessionsAdmin allows listing live EPP sessions and ending them.
 	// It is an operations duty, separate from managing credentials.
 	ScopeEPPSessionsAdmin = "epp:sessions:admin"
-	// ScopeEPPPolicyAdmin allows changing the EPP policies, their assignment
-	// to registrars, and registrar families (ADR 0019). Reading them needs
-	// it too: families say which registrars are affiliated.
+	// ScopeEPPPolicyAdmin allows changing the EPP policies and their
+	// assignment to registrars and registrar families (ADR 0019). Reading
+	// them needs it too.
 	ScopeEPPPolicyAdmin = "epp:policy:admin"
+	// ScopeRegistrarFamiliesAdmin allows changing registrar families (ADR
+	// 0025): platform-wide records, so tenant membership cannot scope a
+	// change to them. Reading them needs only a valid token, since a family
+	// is shown wherever its registrars are. Limiting a family on EPP is not
+	// this permission's: that is assigning it a policy, under
+	// ScopeEPPPolicyAdmin.
+	ScopeRegistrarFamiliesAdmin = "registrar:families:admin"
 	// ScopeRegistryPolicyAdmin allows changing the lifecycle policies (ADR
 	// 0023): platform-wide records, so tenant membership cannot scope a
 	// change to them. Reading them needs only a valid token, since a phase

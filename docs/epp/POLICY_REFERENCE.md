@@ -7,7 +7,7 @@ Settings live in one of two places:
 | Kind | Lives in | How to change | Takes effect |
 |---|---|---|---|
 | **Server settings**: how a node listens, terminates TLS and times out | Environment variables, read once at start by `internal/config/epp.go` (INV-17). Each is registered in `internal/config/env_registry.go` and published in `deploy/contract.json` (`make generate-contract`) | Set the variable in the deployment's environment (Doppler for local and dev) | On restart. An unusable value stops the server at start rather than being silently replaced by a default |
-| **Policy limits**: what a registrar may do over its sessions | Database: named EPP policies, assigned to registrars and registrar families ([§ Policies](#policies)) | Admin API (`/epp/policies`, `/epp/families`, `/registrars/{clid}/epp/policy`) | Within `EPP_CREDENTIAL_REFRESH_INTERVAL`, without a restart |
+| **Policy limits**: what a registrar may do over its sessions | Database: named EPP policies, assigned to registrars and registrar families ([§ Policies](#policies)) | Admin API (`/epp/policies`, `/registrars/{clid}/epp/policy`, `/registrar-families/{name}/epp/policy`) | Within `EPP_CREDENTIAL_REFRESH_INTERVAL`, without a restart |
 
 A value marked *(planned)* does not exist yet. The phase that introduces it is named in [ARCHITECTURE.md § Roadmap](ARCHITECTURE.md#roadmap).
 
@@ -437,7 +437,7 @@ The limits each registrar is held to are its **EPP policy**: data, changed throu
 
 - **A policy is a named set of limits.** Two are built in: `default`, for every registrar not assigned another, and `probation`, for new registrars. The `migrate` job stores them with their starting limits (below) if they are not stored yet. Their limits can be changed; they cannot be deleted. Any other policy is custom.
 - **A registrar is assigned one policy**, or none for `default`. There are no per-registrar overrides: a registrar that needs other limits gets a policy of its own.
-- **A registrar family** groups affiliated registrars, often the accreditations of one company, so limits apply to them together as well as to each. A registrar is in at most one family. A family is assigned a policy too: its `sessions_per_family` caps the family's sessions and its `family_rates` the family's commands, while each member's own policy caps the member.
+- **A registrar family** ([ADR 0025](../adr/0025-registrar-families.md)) groups the accreditations of one company. A registrar is in at most one family. **A family with no policy only groups**: its members are not limited together. A family assigned a policy is: its `sessions_per_family` caps the family's sessions, its `family_rates` the family's commands and its `family_failed_creates` the family's failed creates, while each member's own policy caps the member. Everywhere below, "its family" means a family with a policy.
 - **A login's own `session_cap`** ([Credentials](#credentials-admin-api)), when set, replaces its registrar's policy's `sessions_per_login`.
 
 | Limit | `default` | `probation` | Applies to | Over it |
@@ -464,7 +464,7 @@ A command refused by one rule is not counted by the later ones. Session limits a
 
 **Reloading.** Each node loads every policy, assignment and family when it starts and every `EPP_CREDENTIAL_REFRESH_INTERVAL` after (`epp_policies_refreshed_timestamp_seconds`). A failed load keeps the set last loaded (`epp_policy_refresh_errors_total`); before the first, the built-in policies' starting limits apply. A change applies to the next command and the next login; sessions already open stay open under a lowered session cap. A family change also moves the sessions already open: at the reload, a registrar that left a family stops counting against it, and one that joined counts from then on (its open sessions stay open, even over the family's cap).
 
-**Admin API** (permission `epp:policy:admin`; the static admin token holds it when Auth0 is off). Each change writes an outbox event (`epp.policy.saved`, `epp.policy.deleted`, `epp.policy.assigned`, `epp.family.saved`, `epp.family.deleted`) with the actor and the object before and after, in the same transaction. Policy changes are serialised by one database lock, and each reads what it replaces inside its transaction, so the before and after are exact under concurrent changes. Foreign keys tie assignments and family members to registrars: deleting a registrar deletes its assignment and its family membership.
+**Admin API** (permission `epp:policy:admin`, and `registrar:families:admin` to change a family; the static admin token holds both when Auth0 is off). Each change writes an outbox event (`epp.policy.saved`, `epp.policy.deleted`, `epp.policy.assigned`, `epp.family.policy.assigned`, `registrar.family.saved`, `registrar.family.deleted`) with the actor and the object before and after, in the same transaction. Policy and family changes are serialised by one database lock, and each reads what it replaces inside its transaction, so the before and after are exact under concurrent changes. Foreign keys tie assignments and family members to registrars: deleting a registrar deletes its assignment and its family membership.
 
 | Action | Request |
 |---|---|
@@ -472,12 +472,13 @@ A command refused by one rule is not counted by the later ones. Session limits a
 | One policy | `GET /epp/policies/{name}` |
 | Create or replace a policy (every limit given). With the header `If-None-Match: *` the save is **create-only**: an existing policy is 412 (a failed precondition, RFC 9110), checked in the same transaction, so a create can never replace what someone else saved. With `If-Match: "<updated_at>"` (the value that was read) the save is refused with 412 if the policy has been saved since, so two operators cannot silently overwrite each other | `PUT /epp/policies/{name}` with `{"description": "…", "limits": {"sessions_per_registrar": 20, "sessions_per_login": 10, "sessions_per_family": 60, "check_names": 50, "rates": {"check": {"per_second": 500, "burst": 2000}, "info": {"per_second": 40, "burst": 200}, "transform": {"per_second": 20, "burst": 100}, "poll": {"per_second": 10, "burst": 40}}, "family_rates": {…the same four…}, "creates_per_day": 0, "failed_creates": {"failures": 100, "ratio_percent": 90}, "family_failed_creates": {"failures": 300, "ratio_percent": 90}}}`. A name is 1 to 32 lower-case letters, digits and hyphens, starting with a letter. 400 for a limit below 1 (below 0 for `creates_per_day`), or a check burst below `check_names`; the error names each |
 | Delete a custom policy | `DELETE /epp/policies/{name}` → 204. 409 for a built-in policy, or one a registrar or family is assigned |
-| What applies to a registrar | `GET /registrars/{clid}/epp/policy`: its policy, and its family with the family's policy |
+| What applies to a registrar | `GET /registrars/{clid}/epp/policy`: its policy, and its family with the family's policy, if it has one |
 | Assign a registrar its policy | `PUT /registrars/{clid}/epp/policy` with `{"policy": "gold"}`; `"default"` or `""` removes the assignment. 404 for an unknown registrar or policy |
-| List families | `GET /epp/families` |
-| One family | `GET /epp/families/{name}` |
-| Create or replace a family, its members included. `If-None-Match: *` makes it create-only (412 if it exists) and `If-Match: "<updated_at>"` refuses a save over a newer version (412), as for policies | `PUT /epp/families/{name}` with `{"description": "…", "policy": "gold", "members": ["clid1", "clid2"]}`. 409 for a member of another family; 404 for an unknown registrar or policy |
-| Delete a family | `DELETE /epp/families/{name}` → 204; its members belong to none |
+| Assign a family its policy | `PUT /registrar-families/{name}/epp/policy` with `{"policy": "gold"}`; `""` removes it, and the family only groups. `"default"` is a policy like any other here: the default policy's family limits apply. 404 for an unknown family or policy |
+| List families (any signed-in caller) | `GET /registrar-families` |
+| One family (any signed-in caller) | `GET /registrar-families/{name}` |
+| Create or replace a family, its members included (`registrar:families:admin`). Its policy is kept: a new family has none. `If-None-Match: *` makes it create-only (412 if it exists) and `If-Match: "<updated_at>"` refuses a save over a newer version (412), as for policies | `PUT /registrar-families/{name}` with `{"display_name": "…", "description": "…", "members": ["clid1", "clid2"]}`. 409 for a member of another family; 404 for an unknown registrar |
+| Delete a family (`registrar:families:admin`) | `DELETE /registrar-families/{name}` → 204; its members belong to none |
 
 ### Sessions
 
@@ -629,7 +630,7 @@ What the EPP server decides on its own is recorded as an outbox event, once per 
 | `epp.quota.reached` | A registrar's first domain create refused for `creates_per_day`, once per UTC day across every node | `system` |
 | `epp.certificate.expiring` | A pinned certificate 30, then 7, days from expiry | `system` |
 | `epp.session.kill_requested` | An operator ends a session | The operator |
-| `epp.login.*`, `epp.password.*`, `epp.certificate_pin.*`, `epp.allowed_network.*`, `epp.policy.*`, `epp.family.*` | Credential and policy changes, including `<newPW>` (`epp.password.replaced`) | The operator, or the login |
+| `epp.login.*`, `epp.password.*`, `epp.certificate_pin.*`, `epp.allowed_network.*`, `epp.policy.*`, `epp.family.policy.assigned`, `registrar.family.*` | Credential and policy changes, including `<newPW>` (`epp.password.replaced`) | The operator, or the login |
 
 Changes to domains, hosts and contacts made over EPP are recorded by the application services as for the admin API (`domain.registered`, `domain.renewed`, …), with actor `epp:<login>`, source `domain-os/epp`, and the command's svTRID as correlation ID. A domain change and its event are written in one transaction: if the event cannot be written, the change is rolled back and the command fails.
 
@@ -637,7 +638,7 @@ Changes to domains, hosts and contacts made over EPP are recorded by the applica
 
 Each node runs at most `EPP_MAX_CREATES_IN_FLIGHT` `<domain:create>`s at once ([§ Server settings](#server-settings-environment)), so a burst of creates, at a drop for instance, cannot take the database pool from checks, infos and the other commands. A create takes a slot after the policy has let it through (a create held for its rate or its failed-create strikes holds no slot while it waits) and gives it back when it has been answered.
 
-**When every slot is taken**, creates wait in a queue per **registrar family**, or per registrar for one in no family, and a freed slot goes to the next queue **in turn**, not to the next create in line. A registrar, or a family of accreditations, sending many creates at once waits behind itself; one sending a few is let in at its next turn. A family is one queue however many accreditations it has, so splitting creates across accreditations does not buy more turns.
+**When every slot is taken**, creates wait in a queue per **registrar family** (one with a policy), or per registrar otherwise, and a freed slot goes to the next queue **in turn**, not to the next create in line. A registrar, or a family of accreditations, sending many creates at once waits behind itself; one sending a few is let in at its next turn. A family is one queue however many accreditations it has, so splitting creates across accreditations does not buy more turns.
 
 | Wait | Answer |
 |---|---|

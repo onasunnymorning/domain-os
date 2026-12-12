@@ -116,7 +116,7 @@ Every change is recorded as an outbox event.
 
 `epp:policy:admin`. A registrar's limits are its policy's ([§ Policies](POLICY_REFERENCE.md#policies)); there are no per-registrar overrides.
 
-1. `GET $API/registrars/$CLID/epp/policy` shows what applies: its policy, and its family's.
+1. `GET $API/registrars/$CLID/epp/policy` shows what applies: its policy, and its family's. A family with no policy only groups and limits nothing; `PUT $API/registrar-families/{name}/epp/policy` `{"policy": "{name}"}` limits it, `{"policy": ""}` stops.
 2. Create or change a policy: `PUT $API/epp/policies/{name}` with every limit.
 3. Assign it: `PUT $API/registrars/$CLID/epp/policy` `{"policy": "{name}"}`; `"default"` removes the assignment.
 

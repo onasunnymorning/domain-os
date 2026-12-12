@@ -34,7 +34,9 @@ kind — they are different tenants with different keys:
   `RyID` is never denormalized below TLD, so reassigning a TLD to a different
   operator is a one-row update.
 - **Registrars are the consumer side.** They consume TLDs, sponsor domains, and
-  create the contacts and hosts used on them. Later, registrar *groups*.
+  create the contacts and hosts used on them. Later, registrar *groups*
+  (as a grouping these are the platform-wide registrar families of
+  [ADR 0025](0025-registrar-families.md); a group as a *tenant* is still later).
 
 **Consumer-side tenancy already exists in the schema, and it is called
 sponsorship.** `ClID` on `Domain` (`domain.go:59`), `Contact`

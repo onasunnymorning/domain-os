@@ -105,6 +105,11 @@ func AutoMigrate(db *gorm.DB) error {
 	if err := seedEPPPolicies(db); err != nil {
 		return err
 	}
+	// After the seed, so "default" is stored for the families it names, and
+	// before the foreign keys, so the new column's key is added to migrated rows.
+	if err := migrateRegistrarFamilyEPPPolicy(db); err != nil {
+		return err
+	}
 	if err := ensureEPPPolicyForeignKeys(db); err != nil {
 		return err
 	}

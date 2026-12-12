@@ -15,8 +15,8 @@ type EPPPolicySource interface {
 	PolicySet(ctx context.Context) (*entities.EPPPolicySet, error)
 }
 
-// EPPPolicyService is the admin API's view of EPP policies and registrar
-// families (ADR 0019).
+// EPPPolicyService is the admin API's view of EPP policies and their
+// assignment to registrars and registrar families (ADR 0019).
 type EPPPolicyService interface {
 	EPPPolicySource
 	ListPolicies(ctx context.Context) ([]*entities.EPPPolicy, error)
@@ -26,10 +26,8 @@ type EPPPolicyService interface {
 	// RegistrarPolicy is what applies to a registrar.
 	RegistrarPolicy(ctx context.Context, clid string) (*entities.EPPRegistrarPolicy, error)
 	AssignPolicy(ctx context.Context, clid string, cmd commands.AssignEPPPolicyCommand) (*entities.EPPRegistrarPolicy, error)
-	ListFamilies(ctx context.Context) ([]*entities.RegistrarFamily, error)
-	GetFamily(ctx context.Context, name string) (*entities.RegistrarFamily, error)
-	SaveFamily(ctx context.Context, name string, cmd commands.SaveRegistrarFamilyCommand) (*entities.RegistrarFamily, error)
-	DeleteFamily(ctx context.Context, name string) error
+	// AssignFamilyPolicy assigns a registrar family its policy, or none.
+	AssignFamilyPolicy(ctx context.Context, family string, cmd commands.AssignFamilyEPPPolicyCommand) (*entities.RegistrarFamily, error)
 	// CreateOutcomes is a registrar's daily counts of domain creates that
 	// created a domain and that failed for a registered name.
 	CreateOutcomes(ctx context.Context, clid string, from, to time.Time) ([]entities.EPPCreateOutcomes, error)

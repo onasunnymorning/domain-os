@@ -1,0 +1,92 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { toast } from 'sonner';
+import { FamilyEditorPage } from '../FamilyEditorPage';
+import type { FamilyFormValues } from '../FamilyForm';
+import * as hooks from '@/lib/hooks/useEPP';
+
+// What the (mocked) form submits.
+const form = vi.hoisted(() => ({ values: null as unknown }));
+
+vi.mock('@/lib/hooks/useEPP', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/hooks/useEPP')>();
+  return {
+    ...actual,
+    useRegistrarFamily: vi.fn(),
+    useSaveRegistrarFamily: vi.fn(),
+    useAssignRegistrarFamilyEPPPolicy: vi.fn(),
+    useDeleteRegistrarFamily: vi.fn(),
+  };
+});
+vi.mock('@/components/layout/DashboardLayout', () => ({ DashboardLayout: ({ children }: { children: React.ReactNode }) => <div>{children}</div> }));
+vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+vi.mock('../FamilyForm', () => ({
+  FamilyForm: ({ onSave }: { onSave: (v: FamilyFormValues) => Promise<void> }) => (
+    <button onClick={() => onSave(form.values as FamilyFormValues)}>submit</button>
+  ),
+}));
+
+const values = (over: Partial<FamilyFormValues> = {}): FamilyFormValues => ({
+  name: 'acme',
+  displayName: 'Acme Group',
+  description: '',
+  policy: '',
+  members: ['rar-a'],
+  ...over,
+});
+
+describe('FamilyEditorPage', () => {
+  const save = vi.fn();
+  const assign = vi.fn();
+  beforeEach(() => {
+    vi.clearAllMocks();
+    save.mockResolvedValue({ name: 'acme', members: ['rar-a'], updated_at: '2026-12-12T10:00:00Z' });
+    assign.mockResolvedValue({});
+    vi.mocked(hooks.useRegistrarFamily).mockReturnValue({ data: undefined, dataUpdatedAt: 0, isFetching: false } as any);
+    vi.mocked(hooks.useSaveRegistrarFamily).mockReturnValue({ mutateAsync: save, isPending: false } as any);
+    vi.mocked(hooks.useAssignRegistrarFamilyEPPPolicy).mockReturnValue({ mutateAsync: assign, isPending: false } as any);
+    vi.mocked(hooks.useDeleteRegistrarFamily).mockReturnValue({ mutateAsync: vi.fn(), isPending: false } as any);
+  });
+
+  it('creates a family that only groups: the family is saved and no policy is assigned', async () => {
+    form.values = values();
+    render(<FamilyEditorPage creating />);
+    fireEvent.click(screen.getByText('submit'));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Family acme created.'));
+    expect(save).toHaveBeenCalledWith({
+      name: 'acme',
+      body: { display_name: 'Acme Group', description: '', members: ['rar-a'] },
+      createOnly: true,
+      ifUnchangedSince: undefined,
+    });
+    expect(assign).not.toHaveBeenCalled();
+  });
+
+  it('assigns the policy after the family, when one was chosen', async () => {
+    form.values = values({ policy: 'gold' });
+    render(<FamilyEditorPage creating />);
+    fireEvent.click(screen.getByText('submit'));
+    await waitFor(() => expect(assign).toHaveBeenCalledWith({ name: 'acme', policy: 'gold' }));
+    expect(save.mock.invocationCallOrder[0]).toBeLessThan(assign.mock.invocationCallOrder[0]);
+    await waitFor(() => expect(toast.success).toHaveBeenCalled());
+  });
+
+  it('says the family was saved when only the policy change is refused', async () => {
+    assign.mockRejectedValue({ response: { status: 403, data: { error: 'this action requires the epp:policy:admin permission' } } });
+    form.values = values({ policy: 'gold' });
+    render(<FamilyEditorPage creating />);
+    fireEvent.click(screen.getByText('submit'));
+    await waitFor(() => expect(toast.error).toHaveBeenCalled());
+    expect(vi.mocked(toast.error).mock.calls[0][0]).toMatch(/Family acme was saved, but its EPP policy was not changed: .*epp:policy:admin/);
+    expect(toast.success).not.toHaveBeenCalled();
+  });
+
+  it('assigns nothing when the family is not saved', async () => {
+    save.mockRejectedValue({ response: { status: 409, data: { error: 'the registrar is in another family: rar-a is in other' } } });
+    form.values = values({ policy: 'gold' });
+    render(<FamilyEditorPage creating />);
+    fireEvent.click(screen.getByText('submit'));
+    await waitFor(() => expect(toast.error).toHaveBeenCalled());
+    expect(assign).not.toHaveBeenCalled();
+  });
+});

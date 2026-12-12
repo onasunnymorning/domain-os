@@ -15,10 +15,15 @@ import type { RegistrarListItem } from "@/lib/types/registrar";
 
 export interface FamilyFormValues {
   name: string;
+  displayName: string;
   description: string;
+  /** The family's EPP policy; "" is none: the family only groups. */
   policy: string;
   members: string[];
 }
+
+/** The select's value for no policy: a Radix select item cannot have an empty value. */
+const NO_POLICY = "__none__";
 
 export function FamilyForm({
   mode,
@@ -46,6 +51,11 @@ export function FamilyForm({
   const candidates = useRegistrars(term ? { clid_like: term, pagesize: 25 } : undefined);
   const exact = useRegistrar(term, !!term);
   const nameValid = POLICY_NAME_PATTERN.test(v.name);
+  // The family's current policy is offered even when the policies cannot be
+  // listed (that needs epp:policy:admin), so the form never drops it.
+  const policyNames = (policies.data ?? []).map((p) => p.name);
+  const policyOptions = v.policy && !policyNames.includes(v.policy) ? [v.policy, ...policyNames] : policyNames;
+  const describe = (name: string) => policies.data?.find((p) => p.name === name)?.description;
   const found = (() => {
     const list = candidates.data?.Data ?? [];
     if (exact.data && !list.some((r) => r.ClID === exact.data!.ClID)) {
@@ -70,10 +80,9 @@ export function FamilyForm({
     >
       <Card>
         <CardHeader>
-          <CardTitle>Name and policy</CardTitle>
+          <CardTitle>Family</CardTitle>
           <CardDescription className="max-w-prose">
-            The family&apos;s policy supplies the shared limits: its sessions per family, family rates and family
-            failed-create budget. Each member keeps its own policy for its own limits.
+            The registrars one company holds. A family groups them; by itself it limits nothing.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
@@ -93,6 +102,18 @@ export function FamilyForm({
             {v.name && !nameValid && <p className="text-xs text-destructive">That is not a valid name.</p>}
           </div>
           <div className="space-y-2">
+            <Label htmlFor="family-display-name">Display name</Label>
+            <Input
+              id="family-display-name"
+              value={v.displayName}
+              onChange={(e) => setV((s) => ({ ...s, displayName: e.target.value }))}
+              maxLength={64}
+              className="max-w-sm"
+              placeholder="Acme Group"
+            />
+            <p className="text-xs text-muted-foreground">The family as people know it. Optional; the name is shown without one.</p>
+          </div>
+          <div className="space-y-2">
             <Label htmlFor="family-description">Description</Label>
             <Input
               id="family-description"
@@ -101,23 +122,37 @@ export function FamilyForm({
               placeholder="Acme Corp's three accreditations"
             />
           </div>
-          <div className="space-y-2">
-            <Label>Policy</Label>
-            <Select value={v.policy || "default"} onValueChange={(p) => setV((s) => ({ ...s, policy: p === "default" ? "" : p }))}>
-              <SelectTrigger className="max-w-sm" aria-label="Family policy">
-                <SelectValue placeholder="default" />
-              </SelectTrigger>
-              <SelectContent>
-                {(policies.data ?? []).map((p) => (
-                  <SelectItem key={p.name} value={p.name}>
-                    <span className="font-mono">{p.name}</span>
-                    {p.description && <span className="text-muted-foreground"> · {p.description}</span>}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            <p className="text-xs text-muted-foreground">Only the policy&apos;s family limits apply here. &quot;default&quot; uses the default policy&apos;s.</p>
-          </div>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>EPP limits</CardTitle>
+          <CardDescription className="max-w-prose">
+            With a policy, the members are also limited together: the policy&apos;s sessions per family, family rates and
+            family failed-create budget apply to them as one. Each member keeps its own policy for its own limits.
+            Without one, the family only groups.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-2">
+          <Label>EPP policy</Label>
+          <Select value={v.policy || NO_POLICY} onValueChange={(p) => setV((s) => ({ ...s, policy: p === NO_POLICY ? "" : p }))}>
+            <SelectTrigger className="max-w-sm" aria-label="Family EPP policy">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={NO_POLICY}>None (grouping only)</SelectItem>
+              {policyOptions.map((name) => (
+                <SelectItem key={name} value={name}>
+                  <span className="font-mono">{name}</span>
+                  {describe(name) && <span className="text-muted-foreground"> · {describe(name)}</span>}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <p className="text-xs text-muted-foreground">
+            Only the policy&apos;s family limits apply here. Changing it needs the epp:policy:admin permission.
+          </p>
         </CardContent>
       </Card>
 
@@ -125,7 +160,7 @@ export function FamilyForm({
         <CardHeader>
           <CardTitle>Members</CardTitle>
           <CardDescription className="max-w-prose">
-            The registrars counted together. A registrar can be in one family only; adding one that is already in
+            The registrars in the family. A registrar can be in one family only; adding one that is already in
             another is refused, and the message says which.
           </CardDescription>
         </CardHeader>
@@ -203,8 +238,8 @@ export function FamilyForm({
         </Button>
       </div>
       <p className="text-xs text-muted-foreground">
-        Takes effect within about 30 seconds. A registrar that joins counts against the family from then on; its open
-        sessions stay open.
+        A family with an EPP policy is limited within about 30 seconds of a change. A registrar that joins counts
+        against the family from then on; its open sessions stay open.
       </p>
     </form>
   );

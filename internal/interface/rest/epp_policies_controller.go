@@ -14,8 +14,8 @@ import (
 	"github.com/onasunnymorning/domain-os/pkg/domain/entities"
 )
 
-// EPPPoliciesController manages the EPP policies, their assignment to
-// registrars, and registrar families (ADR 0019,
+// EPPPoliciesController manages the EPP policies and their assignment to
+// registrars and registrar families (ADR 0019,
 // docs/epp/POLICY_REFERENCE.md § Policies). Every endpoint needs the
 // epp:policy:admin permission. Changes reach running EPP servers within
 // their credential refresh interval.
@@ -24,7 +24,7 @@ type EPPPoliciesController struct {
 }
 
 // NewEPPPoliciesController registers the routes under /epp/policies,
-// /epp/families and /registrars/:clid/epp/policy.
+// /registrars/:clid/epp/policy and /registrar-families/:name/epp/policy.
 func NewEPPPoliciesController(e *gin.Engine, svc interfaces.EPPPolicyService, handler gin.HandlerFunc) *EPPPoliciesController {
 	ctrl := &EPPPoliciesController{svc: svc}
 	permitted := func(ctx *gin.Context) {
@@ -39,13 +39,7 @@ func NewEPPPoliciesController(e *gin.Engine, svc interfaces.EPPPolicyService, ha
 		p.PUT(":name", ctrl.SavePolicy)
 		p.DELETE(":name", ctrl.DeletePolicy)
 	}
-	f := e.Group("/epp/families", handler, permitted)
-	{
-		f.GET("", ctrl.ListFamilies)
-		f.GET(":name", ctrl.GetFamily)
-		f.PUT(":name", ctrl.SaveFamily)
-		f.DELETE(":name", ctrl.DeleteFamily)
-	}
+	e.PUT("/registrar-families/:name/epp/policy", handler, permitted, ctrl.AssignFamilyPolicy)
 	r := e.Group("/registrars/:clid/epp/policy", handler, permitted)
 	{
 		r.GET("", ctrl.GetRegistrarPolicy)
@@ -216,84 +210,29 @@ func (ctrl *EPPPoliciesController) CreateOutcomes(ctx *gin.Context) {
 	ctx.JSON(http.StatusOK, out)
 }
 
-// ListFamilies godoc
-// @Summary List registrar families
-// @Tags EPP
-// @Produce json
-// @Success 200 {array} entities.RegistrarFamily
-// @Router /epp/families [get]
-func (ctrl *EPPPoliciesController) ListFamilies(ctx *gin.Context) {
-	fs, err := ctrl.svc.ListFamilies(ctx.Request.Context())
-	if err != nil {
-		eppPolicyError(ctx, err)
-		return
-	}
-	ctx.JSON(http.StatusOK, fs)
-}
-
-// GetFamily godoc
-// @Summary Get a registrar family
-// @Tags EPP
-// @Produce json
-// @Param name path string true "Family name"
-// @Success 200 {object} entities.RegistrarFamily
-// @Failure 404
-// @Router /epp/families/{name} [get]
-func (ctrl *EPPPoliciesController) GetFamily(ctx *gin.Context) {
-	f, err := ctrl.svc.GetFamily(ctx.Request.Context(), ctx.Param("name"))
-	if err != nil {
-		eppPolicyError(ctx, err)
-		return
-	}
-	ctx.JSON(http.StatusOK, f)
-}
-
-// SaveFamily godoc
-// @Summary Create or replace a registrar family
-// @Description Its members are replaced. A registrar is in at most one family. With the header If-None-Match: * the save is create-only and an existing family is 412, checked in the same transaction
+// AssignFamilyPolicy godoc
+// @Summary Assign a registrar family its EPP policy
+// @Description The policy whose family limits cap the family's members together. An empty policy removes it: the family then only groups, and its members are not limited together. "default" is a policy like any other here.
 // @Tags EPP
 // @Accept json
 // @Produce json
-// @Param name path string true "Family name: lower-case letters, digits and hyphens"
-// @Param family body commands.SaveRegistrarFamilyCommand true "The family"
+// @Param name path string true "Family name"
+// @Param assignment body commands.AssignFamilyEPPPolicyCommand true "The policy"
 // @Success 200 {object} entities.RegistrarFamily
-// @Failure 400
 // @Failure 404
-// @Failure 409
-// @Router /epp/families/{name} [put]
-func (ctrl *EPPPoliciesController) SaveFamily(ctx *gin.Context) {
-	var cmd commands.SaveRegistrarFamilyCommand
-	var err error
-	if err = ctx.ShouldBindJSON(&cmd); err != nil {
+// @Router /registrar-families/{name}/epp/policy [put]
+func (ctrl *EPPPoliciesController) AssignFamilyPolicy(ctx *gin.Context) {
+	var cmd commands.AssignFamilyEPPPolicyCommand
+	if err := ctx.ShouldBindJSON(&cmd); err != nil {
 		ctx.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
-	cmd.CreateOnly = createOnly(ctx)
-	if cmd.ExpectedUpdatedAt, err = expectedVersion(ctx); err != nil {
-		ctx.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
-		return
-	}
-	f, err := ctrl.svc.SaveFamily(ctx.Request.Context(), ctx.Param("name"), cmd)
+	f, err := ctrl.svc.AssignFamilyPolicy(ctx.Request.Context(), ctx.Param("name"), cmd)
 	if err != nil {
 		eppPolicyError(ctx, err)
 		return
 	}
 	ctx.JSON(http.StatusOK, f)
-}
-
-// DeleteFamily godoc
-// @Summary Delete a registrar family
-// @Tags EPP
-// @Param name path string true "Family name"
-// @Success 204
-// @Failure 404
-// @Router /epp/families/{name} [delete]
-func (ctrl *EPPPoliciesController) DeleteFamily(ctx *gin.Context) {
-	if err := ctrl.svc.DeleteFamily(ctx.Request.Context(), ctx.Param("name")); err != nil {
-		eppPolicyError(ctx, err)
-		return
-	}
-	ctx.Status(http.StatusNoContent)
 }
 
 // createOnly is the RFC 9110 way to say "do not replace": PUT with
@@ -322,17 +261,14 @@ func eppPolicyError(ctx *gin.Context, err error) {
 	case errors.Is(err, entities.ErrEPPPolicyNotFound), errors.Is(err, entities.ErrRegistrarFamilyNotFound),
 		errors.Is(err, entities.ErrRegistrarNotFound):
 		ctx.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
-	case errors.Is(err, entities.ErrEPPPolicyBuiltIn), errors.Is(err, entities.ErrEPPPolicyInUse),
-		errors.Is(err, entities.ErrRegistrarInFamily):
+	case errors.Is(err, entities.ErrEPPPolicyBuiltIn), errors.Is(err, entities.ErrEPPPolicyInUse):
 		ctx.JSON(http.StatusConflict, gin.H{"error": err.Error()})
 	// A failed If-None-Match or If-Match precondition is 412 (RFC 9110 §13.1),
 	// so standard conditional-write clients recognise it; 409 is kept for
-	// conflicts of state (in use, in another family).
-	case errors.Is(err, entities.ErrEPPPolicyExists), errors.Is(err, entities.ErrRegistrarFamilyExists),
-		errors.Is(err, entities.ErrEPPPolicyChanged), errors.Is(err, entities.ErrRegistrarFamilyChanged):
+	// conflicts of state (in use).
+	case errors.Is(err, entities.ErrEPPPolicyExists), errors.Is(err, entities.ErrEPPPolicyChanged):
 		ctx.JSON(http.StatusPreconditionFailed, gin.H{"error": err.Error()})
-	case errors.Is(err, entities.ErrInvalidEPPPolicy), errors.Is(err, entities.ErrInvalidRegistrarFamily),
-		errors.Is(err, entities.ErrInvalidCreateOutcomeRange):
+	case errors.Is(err, entities.ErrInvalidEPPPolicy), errors.Is(err, entities.ErrInvalidCreateOutcomeRange):
 		ctx.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 	default:
 		ctx.JSON(http.StatusInternalServerError, gin.H{"error": "the EPP policy request failed"})

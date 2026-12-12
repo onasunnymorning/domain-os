@@ -10,7 +10,14 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { DeleteConfirmDialog } from "@/components/shared/DeleteConfirmDialog";
 import { FamilyForm, type FamilyFormValues } from "./FamilyForm";
-import { useDeleteRegistrarFamily, useRegistrarFamily, useSaveRegistrarFamily, eppErrorMessage, isVersionConflict } from "@/lib/hooks/useEPP";
+import {
+  useAssignRegistrarFamilyEPPPolicy,
+  useDeleteRegistrarFamily,
+  useRegistrarFamily,
+  useSaveRegistrarFamily,
+  eppErrorMessage,
+  isVersionConflict,
+} from "@/lib/hooks/useEPP";
 import { useFreshRead } from "@/components/epp/useFreshRead";
 import { VersionConflictNotice } from "@/components/epp/VersionConflictNotice";
 
@@ -32,6 +39,7 @@ export function FamilyEditorPage({ name = "", creating = false }: { name?: strin
   const router = useRouter();
   const family = useRegistrarFamily(name, !creating, { fresh: true });
   const save = useSaveRegistrarFamily();
+  const assign = useAssignRegistrarFamilyEPPPolicy();
   const del = useDeleteRegistrarFamily();
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [memberError, setMemberError] = useState<{ clid: string; message: string } | null>(null);
@@ -44,14 +52,15 @@ export function FamilyEditorPage({ name = "", creating = false }: { name?: strin
     setMemberError(null);
     setConflict(false);
     try {
-      await save.mutateAsync({
+      const saved = await save.mutateAsync({
         name: v.name,
-        body: { description: v.description, policy: v.policy, members: v.members },
+        body: { display_name: v.displayName, description: v.description, members: v.members },
         createOnly: creating,
         ifUnchangedSince: creating ? undefined : loaded?.updatedAt,
       });
-      toast.success(creating ? `Family ${v.name} created.` : `Family ${v.name} saved.`);
-      router.push("/epp?tab=families");
+      // The form now stands on the version just saved, so a second save
+      // (after a failed policy change, below) is not taken for a conflict.
+      setLoaded((l) => (l ? { ...l, updatedAt: saved.updated_at } : l));
     } catch (err) {
       // A 412 on an edit means someone saved first. On a create it means the
       // name is taken (or built in): the API's message says so, in the toast.
@@ -63,7 +72,22 @@ export function FamilyEditorPage({ name = "", creating = false }: { name?: strin
       const clid = memberNamedIn(msg, v.members);
       if (clid) setMemberError({ clid, message: msg });
       toast.error(msg);
+      return;
     }
+    // The policy is assigned apart from the family, under its own
+    // permission, and only when it was changed. The family is saved by now:
+    // if this fails, say so and keep the form, so saving again retries it.
+    if (v.policy !== (creating ? "" : family.data?.epp_policy ?? "")) {
+      try {
+        await assign.mutateAsync({ name: v.name, policy: v.policy });
+      } catch (err) {
+        toast.error(`Family ${v.name} was saved, but its EPP policy was not changed: ${eppErrorMessage(err, "the request failed")}`);
+        if (creating) router.replace(`/epp/families/${encodeURIComponent(v.name)}`);
+        return;
+      }
+    }
+    toast.success(creating ? `Family ${v.name} created.` : `Family ${v.name} saved.`);
+    router.push("/epp?tab=families");
   };
 
   const onDelete = async () => {
@@ -90,11 +114,13 @@ export function FamilyEditorPage({ name = "", creating = false }: { name?: strin
             <Users className="h-10 w-10 text-muted-foreground" />
             <h1 className="text-5xl font-bold tracking-tight">{creating ? "New family" : name}</h1>
           </div>
-          <p className="ml-[52px] text-sm text-muted-foreground">Affiliated registrars whose sessions and commands are also counted together.</p>
+          <p className="ml-[52px] text-sm text-muted-foreground">
+            The registrars one company holds. With an EPP policy, their sessions and commands are also counted together.
+          </p>
         </div>
 
         {creating ? (
-          <FamilyForm mode="create" initial={{ name: "", description: "", policy: "", members: [] }} saving={save.isPending} memberError={memberError} onSave={onSave} />
+          <FamilyForm mode="create" initial={{ name: "", displayName: "", description: "", policy: "", members: [] }} saving={save.isPending || assign.isPending} memberError={memberError} onSave={onSave} />
         ) : initialError ? (
           <div className="rounded-md border border-red-300 bg-red-50 p-4 text-sm text-red-800 dark:border-red-900 dark:bg-red-950/40 dark:text-red-300">
             {eppErrorMessage(initialError, "Could not load the family.")}
@@ -107,8 +133,14 @@ export function FamilyEditorPage({ name = "", creating = false }: { name?: strin
           <FamilyForm
             key={fetchedAt}
             mode="edit"
-            initial={{ name: family.data.name, description: family.data.description ?? "", policy: family.data.policy ?? "", members: family.data.members ?? [] }}
-            saving={save.isPending}
+            initial={{
+              name: family.data.name,
+              displayName: family.data.display_name ?? "",
+              description: family.data.description ?? "",
+              policy: family.data.epp_policy ?? "",
+              members: family.data.members ?? [],
+            }}
+            saving={save.isPending || assign.isPending}
             memberError={memberError}
             onSave={onSave}
             onDelete={() => setConfirmDelete(true)}
@@ -120,7 +152,7 @@ export function FamilyEditorPage({ name = "", creating = false }: { name?: strin
           open={confirmDelete}
           onOpenChange={setConfirmDelete}
           title={`Delete family ${name}?`}
-          description="Its members keep their own policies; they just stop being counted together."
+          description="Its members keep their own policies; they are no longer grouped, or counted together."
           onConfirm={onDelete}
           isDeleting={del.isPending}
         />

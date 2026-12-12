@@ -10,9 +10,11 @@ import (
 	"github.com/onasunnymorning/domain-os/pkg/domain/entities"
 )
 
-// EPPPolicies is an in-memory repositories.EPPPolicyRepository for tests,
-// with the Postgres repository's rules: a policy in use is not deleted, and
-// a registrar is in at most one family. Events are kept in Events.
+// EPPPolicies is an in-memory repositories.EPPPolicyRepository and
+// repositories.RegistrarFamilyRepository for tests, with the Postgres
+// repository's rules: a policy in use is not deleted, a registrar is in at
+// most one family, and a family's save keeps its EPP policy. Events are
+// kept in Events.
 type EPPPolicies struct {
 	mu          sync.Mutex
 	policies    map[string]*entities.EPPPolicy
@@ -79,7 +81,7 @@ func (r *EPPPolicies) DeletePolicy(_ context.Context, name string, events func(*
 		}
 	}
 	for _, f := range r.families {
-		if f.Policy == name {
+		if f.EPPPolicy == name {
 			return fmt.Errorf("%w: assigned to %s", entities.ErrEPPPolicyInUse, f.Name)
 		}
 	}
@@ -148,6 +150,10 @@ func (r *EPPPolicies) SaveFamily(_ context.Context, f *entities.RegistrarFamily,
 		}
 	}
 	before := r.families[f.Name]
+	f.EPPPolicy = ""
+	if before != nil {
+		f.EPPPolicy = before.EPPPolicy
+	}
 	evs, err := events(before)
 	if err != nil {
 		return err // nothing saved, as in the transaction
@@ -155,6 +161,22 @@ func (r *EPPPolicies) SaveFamily(_ context.Context, f *entities.RegistrarFamily,
 	c := *f
 	r.families[f.Name] = &c
 	r.Events = append(r.Events, evs...)
+	return nil
+}
+
+func (r *EPPPolicies) AssignFamilyPolicy(_ context.Context, family, policy string, events func(string) []entities.DomainEvent) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	f, ok := r.families[family]
+	if !ok {
+		return fmt.Errorf("%w: %s", entities.ErrRegistrarFamilyNotFound, family)
+	}
+	if _, ok := r.policies[policy]; policy != "" && !ok && !entities.IsBuiltInEPPPolicy(policy) {
+		return fmt.Errorf("%w: %s", entities.ErrEPPPolicyNotFound, policy)
+	}
+	before := f.EPPPolicy
+	f.EPPPolicy = policy
+	r.Events = append(r.Events, events(before)...)
 	return nil
 }
 

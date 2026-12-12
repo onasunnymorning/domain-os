@@ -14,7 +14,7 @@ export function FamiliesTab() {
     <Card>
       <EPPSectionHeader
         title="Families"
-        description="A family groups affiliated registrars, often one company's accreditations, so their sessions and commands are also counted together. A registrar is in at most one family. The family's policy sets the shared limits; each member keeps its own policy for its own."
+        description="A family groups the registrars one company holds. A registrar is in at most one family. A family given an EPP policy is also limited together: that policy sets the shared limits, and each member keeps its own policy for its own."
         action={
           <Button size="sm" asChild>
             <Link href="/epp/new-family">New family</Link>
@@ -27,7 +27,7 @@ export function FamiliesTab() {
         ) : q.error ? (
           <div className="text-sm text-red-700 dark:text-red-400">{eppErrorMessage(q.error, "Could not read the families.")}</div>
         ) : (q.data ?? []).length === 0 ? (
-          <div className="text-sm text-muted-foreground">No families yet. Registrars are counted on their own until one is made.</div>
+          <div className="text-sm text-muted-foreground">No families yet.</div>
         ) : (
           <div className="rounded-md border overflow-x-auto">
             <Table>
@@ -35,7 +35,7 @@ export function FamiliesTab() {
                 <TableRow>
                   <TableHead>Name</TableHead>
                   <TableHead>Description</TableHead>
-                  <TableHead>Policy</TableHead>
+                  <TableHead>EPP policy</TableHead>
                   <TableHead>Members</TableHead>
                 </TableRow>
               </TableHeader>
@@ -46,11 +46,14 @@ export function FamiliesTab() {
                       <Link href={`/epp/families/${encodeURIComponent(f.name)}`} className="font-mono font-medium text-primary hover:underline">
                         {f.name}
                       </Link>
+                      {f.display_name && <span className="ml-2 text-muted-foreground">{f.display_name}</span>}
                     </TableCell>
                     <TableCell className="max-w-[320px] truncate text-muted-foreground" title={f.description}>
                       {f.description || "–"}
                     </TableCell>
-                    <TableCell className="font-mono">{f.policy || "default"}</TableCell>
+                    <TableCell>
+                      {f.epp_policy ? <span className="font-mono">{f.epp_policy}</span> : <span className="text-muted-foreground">none</span>}
+                    </TableCell>
                     <TableCell>
                       <span title={f.members.join(", ")}>
                         {f.members.length} {f.members.length === 1 ? "registrar" : "registrars"}

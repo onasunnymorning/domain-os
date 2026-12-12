@@ -1,0 +1,38 @@
+# ADR 0025 — Registrar families: a registrar concept, limited on EPP only by choice
+
+- **Status:** Accepted
+- **Date:** 2026-12-12
+- **Deciders:** Platform / Registry
+- **Amends:** [ADR 0019](0019-epp-policies.md) decision 4 (what a family is, and when it is limited)
+- **Relates to:** [ADR 0006](0006-tenancy-model.md) (the consumer side's "later, registrar groups"), [ADR 0018](0018-where-configuration-lives.md) (a family is data)
+
+## Context
+
+The registrar market is consolidated. A few groups hold a large share of the accreditations: one company may trade under dozens of brands, and a dropcatcher may hold hundreds of accreditations. Whoever runs a registry wants to see that: which registrars belong together, and what a group holds across them.
+
+Families existed since ADR 0019, but only as an EPP limiter's device. A family lived under `/epp/families`, behind `epp:policy:admin`, and *being* a family meant being limited: a family with no policy took the `default` policy's family limits. Nothing outside the EPP server knew about families, and none shipped with the product.
+
+Two things follow from making the family the general grouping. Grouping must not cost anything: recording that forty accreditations are one company's cannot, by itself, cap them at forty sessions between them. And who may record ownership is a different question from who may limit a registrar on EPP.
+
+## Decision
+
+1. **A family is a registrar concept.** `entities.RegistrarFamily` is the registrars one company holds: a name (the identifier), an optional display name, a description and its members. It is managed under `/registrar-families` by its own service and repository port, and shown wherever registrars are.
+2. **Platform-wide, flat, current.** Who owns a registrar is a fact about the registrar, not a registry operator's view of it, so families are not tenant-scoped. A registrar is in at most one family and families are not nested: a holding company's structure is flattened to the group that controls the accreditation. Membership is the current state; the change events are its history.
+3. **A family groups; a policy limits.** A family has an EPP policy or none. With none it only groups: its members are not counted together for sessions, command rates, the failed-create budget or the create queue. Assigned a policy, the policy's family limits apply to the members as one, as ADR 0019 describes. For a family, `default` is a policy like any other, not the absence of one.
+4. **Two permissions.** Changing a family (its names and members) needs `registrar:families:admin`. Assigning or removing its EPP policy is `PUT /registrar-families/{name}/epp/policy` under `epp:policy:admin`, as a registrar's is `PUT /registrars/{clid}/epp/policy`. A save of the family never changes its policy. Reading families needs only a valid token: a family is shown on every registrar list.
+5. **One lock.** Family changes and EPP policy changes are serialised together, by the lock ADR 0019 introduced, because they constrain each other (a policy a family is assigned cannot be deleted). One repository implements both ports.
+6. **Families that exist keep their limits.** The migration gives every family stored before this ADR the policy it had by name, `default` where it had none, so no family stops being limited by an upgrade. The stored column moves from `policy` to `epp_policy`; dropping the old one is what makes the migration run once.
+
+### Deferred
+
+- **A shipped catalogue of the known groups**, keyed by IANA ID and offered to the administrator as suggestions to accept, never applied silently (the next piece of this work).
+- **Reporting by family** (domains under management and share per family).
+- **Operator-owned groups.** A registry operator wanting its own grouping (for a promotion, a report) is a different, tenant-scoped concept. Nothing here stands in its way, and families are not to be overloaded for it.
+- **Acting for a group.** One login acting for every member of a family touches the tenancy model (ADR 0006) and is not part of this.
+
+## Consequences
+
+- The API moved without an alias (the platform is before v1): `/epp/families` is gone; `policy` on a family is `epp_policy`, absent for none, and is no longer accepted by the family's `PUT`.
+- The events are `registrar.family.saved` and `registrar.family.deleted` (were `epp.family.*`), and `epp.family.policy.assigned` for a family's policy.
+- A new family is not limited until someone with `epp:policy:admin` assigns it a policy. An operator who relied on "making a family caps it" now takes that second step.
+- An EPP node reads families as before, in the policy set it reloads; a family with no policy puts nothing in a session's family index.

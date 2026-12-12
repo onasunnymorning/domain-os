@@ -144,13 +144,29 @@ func TestEPPPolicyRepository(t *testing.T) {
 		save := func(f *entities.RegistrarFamily) error {
 			return repo.SaveFamily(ctx, f, func(before *entities.RegistrarFamily) ([]entities.DomainEvent, error) { saw = before; return nil, nil })
 		}
-		f := &entities.RegistrarFamily{Name: "acme-test", Policy: "gold-test", Members: []entities.ClIDType{"rar-pol-a", "rar-pol-b"}, UpdatedAt: time.Now().UTC()}
+		// A save does not set the policy: one on the family saved is dropped.
+		f := &entities.RegistrarFamily{Name: "acme-test", DisplayName: "Acme", EPPPolicy: "gold-test", Members: []entities.ClIDType{"rar-pol-a", "rar-pol-b"}, UpdatedAt: time.Now().UTC()}
 		require.NoError(t, save(f))
 		assert.Nil(t, saw)
 		got, err := repo.GetFamily(ctx, "acme-test")
 		require.NoError(t, err)
 		assert.Equal(t, []entities.ClIDType{"rar-pol-a", "rar-pol-b"}, got.Members)
-		assert.Equal(t, "gold-test", got.Policy)
+		assert.Equal(t, "Acme", got.DisplayName)
+		assert.Empty(t, got.EPPPolicy, "a new family only groups")
+		assert.Empty(t, f.EPPPolicy, "and the family saved says so")
+
+		// The policy is assigned apart from the family.
+		var prev []string
+		assignFamily := func(family, policy string) error {
+			return repo.AssignFamilyPolicy(ctx, family, policy, func(before string) []entities.DomainEvent { prev = append(prev, before); return nil })
+		}
+		require.NoError(t, assignFamily("acme-test", "gold-test"))
+		assert.ErrorIs(t, assignFamily("nobody-test", "gold-test"), entities.ErrRegistrarFamilyNotFound)
+		assert.ErrorIs(t, assignFamily("acme-test", "platinum-test"), entities.ErrEPPPolicyNotFound)
+		got, err = repo.GetFamily(ctx, "acme-test")
+		require.NoError(t, err)
+		assert.Equal(t, "gold-test", got.EPPPolicy)
+		assert.Equal(t, []string{""}, prev, "none before; a refused assignment records nothing")
 
 		f.Members = []entities.ClIDType{"rar-pol-b"}
 		require.NoError(t, save(f))
@@ -159,6 +175,8 @@ func TestEPPPolicyRepository(t *testing.T) {
 		got, err = repo.GetFamily(ctx, "acme-test")
 		require.NoError(t, err)
 		assert.Equal(t, []entities.ClIDType{"rar-pol-b"}, got.Members)
+		assert.Equal(t, "gold-test", got.EPPPolicy, "a save keeps the policy")
+		assert.Equal(t, "gold-test", f.EPPPolicy)
 
 		err = save(&entities.RegistrarFamily{Name: "other-test", Members: []entities.ClIDType{"rar-pol-b"}, UpdatedAt: time.Now()})
 		assert.ErrorIs(t, err, entities.ErrRegistrarInFamily)
@@ -170,6 +188,12 @@ func TestEPPPolicyRepository(t *testing.T) {
 		require.NoError(t, tx.RollbackTo("member").Error)
 
 		assert.ErrorIs(t, repo.DeletePolicy(ctx, "gold-test", noEvents()), entities.ErrEPPPolicyInUse, "the family's policy")
+		require.NoError(t, assignFamily("acme-test", ""))
+		got, err = repo.GetFamily(ctx, "acme-test")
+		require.NoError(t, err)
+		assert.Empty(t, got.EPPPolicy, "removed: the family only groups")
+		assert.Equal(t, []string{"", "gold-test"}, prev)
+		require.NoError(t, assignFamily("acme-test", "gold-test"))
 		require.NoError(t, repo.DeleteFamily(ctx, "acme-test", func(before *entities.RegistrarFamily) []entities.DomainEvent { saw = before; return nil }))
 		assert.Equal(t, "acme-test", saw.Name)
 		_, err = repo.GetFamily(ctx, "acme-test")

@@ -429,7 +429,11 @@ func main() {
 	rest.NewEPPSuspensionsController(r, appservices.NewEPPSuspensionService(ratelimit.NewRedis(eppRedis), postgres.NewEPPCredentialRepository(gormDB), eventPublisher), authMiddleware)
 	// EPP policies and registrar families (ADR 0019): the EPP servers reload
 	// them within their credential refresh interval.
-	rest.NewEPPPoliciesController(r, appservices.NewEPPPolicyService(postgres.NewEPPPolicyRepository(gormDB), registrarRepo, postgres.NewEPPCreateOutcomeRepository(gormDB)), authMiddleware)
+	// One repository for EPP policies and registrar families: their changes
+	// take the same lock (ADR 0025).
+	eppPolicyRepo := postgres.NewEPPPolicyRepository(gormDB)
+	rest.NewEPPPoliciesController(r, appservices.NewEPPPolicyService(eppPolicyRepo, eppPolicyRepo, registrarRepo, postgres.NewEPPCreateOutcomeRepository(gormDB)), authMiddleware)
+	rest.NewRegistrarFamiliesController(r, appservices.NewRegistrarFamilyService(eppPolicyRepo, registrarRepo), authMiddleware)
 	// RDAP publication policies (ADR 0021): the RDAP servers reload them
 	// within RDAP_POLICY_REFRESH_INTERVAL.
 	rest.NewRDAPPublicationController(r, appservices.NewRDAPPublicationPolicyService(postgres.NewRDAPPublicationPolicyRepository(gormDB), tldRepo), authMiddleware)

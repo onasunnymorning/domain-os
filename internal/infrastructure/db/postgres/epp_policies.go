@@ -96,31 +96,9 @@ type EPPPolicyAssignmentRecord struct {
 // TableName pins the table name.
 func (EPPPolicyAssignmentRecord) TableName() string { return "epp_policy_assignments" }
 
-// RegistrarFamilyRecord is the GORM model for registrar_families.
-type RegistrarFamilyRecord struct {
-	Name        string `gorm:"primaryKey;size:32"`
-	Description string
-	// Policy is NULL for "default"; a policy assigned cannot be deleted.
-	Policy    *string   `gorm:"size:32;index"`
-	UpdatedAt time.Time `gorm:"not null;autoUpdateTime:false"`
-	UpdatedBy string
-}
-
-// TableName pins the table name.
-func (RegistrarFamilyRecord) TableName() string { return "registrar_families" }
-
-// RegistrarFamilyMemberRecord makes a registrar a member of a family. The
-// registrar is the key, so it is in at most one. Deleting the registrar or
-// the family deletes it.
-type RegistrarFamilyMemberRecord struct {
-	ClID   string `gorm:"primaryKey"`
-	Family string `gorm:"not null;size:32;index"`
-}
-
-// TableName pins the table name.
-func (RegistrarFamilyMemberRecord) TableName() string { return "registrar_family_members" }
-
-// EPPPolicyRepository is the Postgres repositories.EPPPolicyRepository.
+// EPPPolicyRepository is the Postgres repositories.EPPPolicyRepository and
+// repositories.RegistrarFamilyRepository (registrar_families.go): one
+// repository, so that policy and family changes take the same lock.
 type EPPPolicyRepository struct{ db *gorm.DB }
 
 // NewEPPPolicyRepository returns the repository.
@@ -257,7 +235,7 @@ func (r *EPPPolicyRepository) DeletePolicy(ctx context.Context, name string, eve
 			return err
 		}
 		var families []string
-		if err := tx.Model(&RegistrarFamilyRecord{}).Where("policy = ?", name).Order("name").Limit(5).Pluck("name", &families).Error; err != nil {
+		if err := tx.Model(&RegistrarFamilyRecord{}).Where("epp_policy = ?", name).Order("name").Limit(5).Pluck("name", &families).Error; err != nil {
 			return err
 		}
 		if len(users)+len(families) > 0 {
@@ -327,140 +305,29 @@ func isForeignKeyViolation(err error) bool {
 	return errors.As(err, &pgErr) && pgErr.Code == "23503"
 }
 
-// ListFamilies implements repositories.EPPPolicyRepository.
-func (r *EPPPolicyRepository) ListFamilies(ctx context.Context) ([]*entities.RegistrarFamily, error) {
-	return listFamilies(r.db.WithContext(ctx), "")
-}
-
-func listFamilies(db *gorm.DB, name string) ([]*entities.RegistrarFamily, error) {
-	q := db.Order("name")
-	if name != "" {
-		q = q.Where("name = ?", name)
-	}
-	var recs []RegistrarFamilyRecord
-	if err := q.Find(&recs).Error; err != nil {
-		return nil, err
-	}
-	mq := db.Order("cl_id")
-	if name != "" {
-		mq = mq.Where("family = ?", name)
-	}
-	var members []RegistrarFamilyMemberRecord
-	if err := mq.Find(&members).Error; err != nil {
-		return nil, err
-	}
-	byFamily := map[string][]entities.ClIDType{}
-	for _, m := range members {
-		byFamily[m.Family] = append(byFamily[m.Family], entities.ClIDType(m.ClID))
-	}
-	out := make([]*entities.RegistrarFamily, len(recs))
-	for i, f := range recs {
-		out[i] = &entities.RegistrarFamily{
-			Name: f.Name, Description: f.Description, Members: byFamily[f.Name],
-			UpdatedAt: f.UpdatedAt.UTC(), UpdatedBy: f.UpdatedBy,
-		}
-		if f.Policy != nil {
-			out[i].Policy = *f.Policy
-		}
-		if out[i].Members == nil {
-			out[i].Members = []entities.ClIDType{}
-		}
-	}
-	return out, nil
-}
-
-// familyIn reads a family in tx, or nil if there is none.
-func familyIn(tx *gorm.DB, name string) (*entities.RegistrarFamily, error) {
-	fs, err := listFamilies(tx, name)
-	if err != nil || len(fs) == 0 {
-		return nil, err
-	}
-	return fs[0], nil
-}
-
-// GetFamily implements repositories.EPPPolicyRepository.
-func (r *EPPPolicyRepository) GetFamily(ctx context.Context, name string) (*entities.RegistrarFamily, error) {
-	f, err := familyIn(r.db.WithContext(ctx), name)
-	if err != nil {
-		return nil, err
-	}
-	if f == nil {
-		return nil, fmt.Errorf("%w: %s", entities.ErrRegistrarFamilyNotFound, name)
-	}
-	return f, nil
-}
-
-// SaveFamily implements repositories.EPPPolicyRepository. Its members are
-// replaced.
-func (r *EPPPolicyRepository) SaveFamily(ctx context.Context, f *entities.RegistrarFamily, events func(*entities.RegistrarFamily) ([]entities.DomainEvent, error)) error {
+// AssignFamilyPolicy implements repositories.EPPPolicyRepository.
+func (r *EPPPolicyRepository) AssignFamilyPolicy(ctx context.Context, family, policy string, events func(string) []entities.DomainEvent) error {
 	return r.change(ctx, func(tx *gorm.DB) error {
-		before, err := familyIn(tx, f.Name)
-		if err != nil {
-			return err
-		}
-		evs, err := events(before)
-		if err != nil {
-			return err
-		}
-		members := make([]string, len(f.Members))
-		for i, m := range f.Members {
-			members[i] = m.String()
-		}
-		if len(members) > 0 {
-			var taken []RegistrarFamilyMemberRecord
-			if err := tx.Where("cl_id IN ? AND family <> ?", members, f.Name).Order("cl_id").Find(&taken).Error; err != nil {
-				return err
-			}
-			if len(taken) > 0 {
-				return fmt.Errorf("%w: %s is in %s", entities.ErrRegistrarInFamily, taken[0].ClID, taken[0].Family)
-			}
-		}
-		rec := &RegistrarFamilyRecord{Name: f.Name, Description: f.Description, UpdatedAt: f.UpdatedAt, UpdatedBy: f.UpdatedBy}
-		if f.Policy != "" {
-			if p, err := policyIn(tx, f.Policy); err != nil {
-				return err
-			} else if p == nil {
-				return fmt.Errorf("%w: %s", entities.ErrEPPPolicyNotFound, f.Policy)
-			}
-			policy := f.Policy
-			rec.Policy = &policy
-		}
-		if err := tx.Save(rec).Error; err != nil {
-			return err
-		}
-		if err := tx.Where("family = ?", f.Name).Delete(&RegistrarFamilyMemberRecord{}).Error; err != nil {
-			return err
-		}
-		for _, m := range members {
-			err := tx.Create(&RegistrarFamilyMemberRecord{ClID: m, Family: f.Name}).Error
-			if isForeignKeyViolation(err) {
-				return fmt.Errorf("family member %s: %w", m, entities.ErrRegistrarNotFound)
-			}
-			if err != nil {
-				return err
-			}
-		}
-		return writeEvents(tx, evs)
-	})
-}
-
-// DeleteFamily implements repositories.EPPPolicyRepository.
-func (r *EPPPolicyRepository) DeleteFamily(ctx context.Context, name string, events func(*entities.RegistrarFamily) []entities.DomainEvent) error {
-	return r.change(ctx, func(tx *gorm.DB) error {
-		before, err := familyIn(tx, name)
+		before, err := familyIn(tx, family)
 		if err != nil {
 			return err
 		}
 		if before == nil {
-			return fmt.Errorf("%w: %s", entities.ErrRegistrarFamilyNotFound, name)
+			return fmt.Errorf("%w: %s", entities.ErrRegistrarFamilyNotFound, family)
 		}
-		if err := tx.Where("family = ?", name).Delete(&RegistrarFamilyMemberRecord{}).Error; err != nil {
+		var value interface{} = gorm.Expr("NULL")
+		if policy != "" {
+			if p, err := policyIn(tx, policy); err != nil {
+				return err
+			} else if p == nil {
+				return fmt.Errorf("%w: %s", entities.ErrEPPPolicyNotFound, policy)
+			}
+			value = policy
+		}
+		if err := tx.Model(&RegistrarFamilyRecord{}).Where("name = ?", family).Update("epp_policy", value).Error; err != nil {
 			return err
 		}
-		if err := tx.Where("name = ?", name).Delete(&RegistrarFamilyRecord{}).Error; err != nil {
-			return err
-		}
-		return writeEvents(tx, events(before))
+		return writeEvents(tx, events(before.EPPPolicy))
 	})
 }
 
@@ -471,7 +338,7 @@ func (r *EPPPolicyRepository) DeleteFamily(ctx context.Context, name string, eve
 var eppPolicyForeignKeys = []struct{ table, name, def string }{
 	{"epp_policy_assignments", "fk_epp_policy_assignments_registrar", "FOREIGN KEY (cl_id) REFERENCES registrars(cl_id) ON DELETE CASCADE"},
 	{"epp_policy_assignments", "fk_epp_policy_assignments_policy", "FOREIGN KEY (policy) REFERENCES epp_policies(name) ON DELETE RESTRICT"},
-	{"registrar_families", "fk_registrar_families_policy", "FOREIGN KEY (policy) REFERENCES epp_policies(name) ON DELETE RESTRICT"},
+	{"registrar_families", "fk_registrar_families_epp_policy", "FOREIGN KEY (epp_policy) REFERENCES epp_policies(name) ON DELETE RESTRICT"},
 	{"registrar_family_members", "fk_registrar_family_members_registrar", "FOREIGN KEY (cl_id) REFERENCES registrars(cl_id) ON DELETE CASCADE"},
 	{"registrar_family_members", "fk_registrar_family_members_family", "FOREIGN KEY (family) REFERENCES registrar_families(name) ON DELETE CASCADE"},
 }

@@ -11,6 +11,7 @@ import {
   addEPPCertificatePin,
   addEPPPassword,
   assignRegistrarEPPPolicy,
+  assignRegistrarFamilyEPPPolicy,
   createEPPLogin,
   deleteEPPPolicy,
   deleteRegistrarFamily,
@@ -276,6 +277,18 @@ export function useSaveRegistrarFamily() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: ({ name, body, ...opts }: { name: string; body: SaveRegistrarFamilyRequest } & SaveOptions) => saveRegistrarFamily(name, body, opts),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: eppKeys.families() });
+      qc.invalidateQueries({ queryKey: ["epp", "policy"] });
+    },
+  });
+}
+
+/** Assigns the family its EPP policy; "" removes it. Needs epp:policy:admin. */
+export function useAssignRegistrarFamilyEPPPolicy() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ name, policy }: { name: string; policy: string }) => assignRegistrarFamilyEPPPolicy(name, { policy }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: eppKeys.families() });
       qc.invalidateQueries({ queryKey: ["epp", "policy"] });
