@@ -248,22 +248,52 @@ func (r *EPPPolicyRepository) SaveFamily(ctx context.Context, f *entities.Regist
 }
 
 // insertFamilyMembers writes f's members, each with how it joined.
+//
+// They go in a few statements, not one each: the caller holds the lock every
+// policy and family change waits for, and a catalogue family can have well
+// over a thousand members.
 func insertFamilyMembers(tx *gorm.DB, f *entities.RegistrarFamily) error {
-	for _, m := range f.Members {
+	if len(f.Members) == 0 {
+		return nil
+	}
+	fromCatalogue := make(map[entities.ClIDType]bool, len(f.CatalogueMembers))
+	for _, m := range f.CatalogueMembers {
+		fromCatalogue[m] = true
+	}
+	recs := make([]RegistrarFamilyMemberRecord, len(f.Members))
+	clids := make([]string, len(f.Members))
+	for i, m := range f.Members {
 		source := familyMemberManual
-		if slices.Contains(f.CatalogueMembers, m) {
+		if fromCatalogue[m] {
 			source = familyMemberCatalogue
 		}
-		err := tx.Create(&RegistrarFamilyMemberRecord{ClID: m.String(), Family: f.Name, Source: source}).Error
-		if isForeignKeyViolation(err) {
-			return fmt.Errorf("family member %s: %w", m, entities.ErrRegistrarNotFound)
-		}
-		if err != nil {
-			return err
+		recs[i], clids[i] = RegistrarFamilyMemberRecord{ClID: m.String(), Family: f.Name, Source: source}, m.String()
+	}
+	// A member that is not a registrar is named before anything is written:
+	// a failed statement would end the transaction, and the foreign key's
+	// own message is not one to show. The key still guards a registrar
+	// deleted in between.
+	var known []string
+	if err := tx.Model(&Registrar{}).Where("cl_id IN ?", clids).Pluck("cl_id", &known).Error; err != nil {
+		return err
+	}
+	if len(known) < len(clids) {
+		for _, c := range clids {
+			if !slices.Contains(known, c) {
+				return fmt.Errorf("family member %s: %w", c, entities.ErrRegistrarNotFound)
+			}
 		}
 	}
-	return nil
+	err := tx.CreateInBatches(recs, familyMemberBatch).Error
+	if isForeignKeyViolation(err) {
+		return fmt.Errorf("family %s: a member: %w", f.Name, entities.ErrRegistrarNotFound)
+	}
+	return err
 }
+
+// familyMemberBatch is how many members one INSERT writes: three bound
+// values each, well under Postgres's 65535 per statement.
+const familyMemberBatch = 1000
 
 // FamilySuggestionState implements repositories.RegistrarFamilyRepository.
 func (r *EPPPolicyRepository) FamilySuggestionState(ctx context.Context, ianaIDs []int) (*entities.RegistrarFamilySuggestionState, error) {

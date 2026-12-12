@@ -28,6 +28,14 @@ import {
   Registrar,
 } from "@/lib/types/registrar";
 
+/**
+ * The key of the registrar family suggestions: the same value as
+ * eppKeys.familySuggestions in useEPP, repeated so that these hooks do not
+ * depend on the EPP ones. What the catalogue suggests depends on which
+ * registrars exist and their IANA IDs, so every change to them makes it stale.
+ */
+const FAMILY_SUGGESTIONS_KEY = ["epp", "family-suggestions"] as const;
+
 // =============================================================================
 // IANA Registrar Hooks
 // =============================================================================
@@ -143,6 +151,7 @@ export function useCreateRegistrar() {
     onSuccess: () => {
       // Invalidate registrar queries to refetch fresh data
       queryClient.invalidateQueries({ queryKey: ["registrars"] });
+      queryClient.invalidateQueries({ queryKey: FAMILY_SUGGESTIONS_KEY });
     },
   });
 }
@@ -160,6 +169,7 @@ export function useUpdateRegistrar() {
       // Invalidate specific registrar and list queries
       queryClient.invalidateQueries({ queryKey: ["registrar", variables.clid] });
       queryClient.invalidateQueries({ queryKey: ["registrars"] });
+      queryClient.invalidateQueries({ queryKey: FAMILY_SUGGESTIONS_KEY });
     },
   });
 }
@@ -177,6 +187,7 @@ export function useUpdateRegistrarStatus() {
       // Invalidate specific registrar and list queries
       queryClient.invalidateQueries({ queryKey: ["registrar", variables.clid] });
       queryClient.invalidateQueries({ queryKey: ["registrars"] });
+      queryClient.invalidateQueries({ queryKey: FAMILY_SUGGESTIONS_KEY });
     },
   });
 }
@@ -193,6 +204,7 @@ export function useDeleteRegistrar() {
       // Invalidate specific registrar and list queries
       queryClient.invalidateQueries({ queryKey: ["registrar", clid] });
       queryClient.invalidateQueries({ queryKey: ["registrars"] });
+      queryClient.invalidateQueries({ queryKey: FAMILY_SUGGESTIONS_KEY });
     },
   });
 }
@@ -208,6 +220,7 @@ export function useBulkCreateRegistrars() {
     onSuccess: () => {
       // Invalidate registrar queries to refetch fresh data
       queryClient.invalidateQueries({ queryKey: ["registrars"] });
+      queryClient.invalidateQueries({ queryKey: FAMILY_SUGGESTIONS_KEY });
     },
   });
 }
@@ -225,6 +238,7 @@ export function useStartRegistrarSyncWorkflow() {
       // Invalidate registrar list and count so UI refreshes when data is ready
       queryClient.invalidateQueries({ queryKey: ["registrars", "count"] });
       queryClient.invalidateQueries({ queryKey: ["registrars"] });
+      queryClient.invalidateQueries({ queryKey: FAMILY_SUGGESTIONS_KEY });
     },
   });
 }
