@@ -238,8 +238,28 @@ func (r *EPPPolicyRepository) DeletePolicy(ctx context.Context, name string, eve
 		if err := tx.Model(&RegistrarFamilyRecord{}).Where("epp_policy = ?", name).Order("name").Limit(5).Pluck("name", &families).Error; err != nil {
 			return err
 		}
+		legacy := hasLegacyFamilyPolicyColumn(tx)
+		if legacy {
+			// A family a release before ADR 0025 wrote since the migration
+			// ran still has its policy in the legacy column
+			// (legacyFamilyPolicies), and is as much assigned it.
+			var unmigrated []string
+			if err := tx.Raw("SELECT name FROM registrar_families WHERE epp_policy_migrated = false AND policy = ? ORDER BY name LIMIT 5", name).Scan(&unmigrated).Error; err != nil {
+				return err
+			}
+			families = append(families, unmigrated...)
+		}
 		if len(users)+len(families) > 0 {
 			return fmt.Errorf("%w: assigned to %s", entities.ErrEPPPolicyInUse, strings.Join(append(users, families...), ", "))
+		}
+		if legacy {
+			// What is left names the policy only in the legacy column, which
+			// is not kept up. Cleared, so the previous release can restore
+			// its foreign key after a rollback (ADR 0025 §6); it then reads
+			// those families as on the default policy.
+			if err := tx.Exec("UPDATE registrar_families SET policy = NULL WHERE policy = ?", name).Error; err != nil {
+				return err
+			}
 		}
 		if err := tx.Where("name = ?", name).Delete(&EPPPolicyRecord{}).Error; err != nil {
 			return err
@@ -324,7 +344,11 @@ func (r *EPPPolicyRepository) AssignFamilyPolicy(ctx context.Context, family, po
 			}
 			value = policy
 		}
-		if err := tx.Model(&RegistrarFamilyRecord{}).Where("name = ?", family).Update("epp_policy", value).Error; err != nil {
+		// Marked migrated with it: for a family a release before ADR 0025
+		// wrote, this is now its policy, and the next migration run must
+		// not put the legacy one back.
+		if err := tx.Model(&RegistrarFamilyRecord{}).Where("name = ?", family).
+			Updates(map[string]interface{}{"epp_policy": value, "epp_policy_migrated": true}).Error; err != nil {
 			return err
 		}
 		return writeEvents(tx, events(before.EPPPolicy))

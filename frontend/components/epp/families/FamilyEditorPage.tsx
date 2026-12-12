@@ -127,7 +127,7 @@ export function FamilyEditorPage({ name = "", creating = false }: { name?: strin
         </div>
 
         {creating ? (
-          <FamilyForm mode="create" initial={{ name: "", displayName: "", description: "", policy: "", members: [] }} saving={save.isPending || assign.isPending} memberError={memberError} onSave={onSave} />
+          <FamilyForm mode="create" initial={{ name: "", displayName: "", description: "", policy: "", members: [] }} saving={save.isPending || assign.isPending} memberError={memberError} nameLocked={savedVersion !== null} onSave={onSave} />
         ) : initialError ? (
           <div className="rounded-md border border-red-300 bg-red-50 p-4 text-sm text-red-800 dark:border-red-900 dark:bg-red-950/40 dark:text-red-300">
             {eppErrorMessage(initialError, "Could not load the family.")}
