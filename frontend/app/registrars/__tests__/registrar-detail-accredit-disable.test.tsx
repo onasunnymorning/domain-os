@@ -3,11 +3,16 @@ import { render, screen } from '@testing-library/react';
 import RegistrarDetailPage from '../[clid]/page';
 import * as registrarHooks from '@/lib/hooks/useRegistrars';
 import * as accHooks from '@/lib/hooks/useAccreditations';
+import * as eppHooks from '@/lib/hooks/useEPP';
 import { useParams } from 'next/navigation';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
 vi.mock('@/lib/hooks/useRegistrars');
 vi.mock('@/lib/hooks/useAccreditations');
+vi.mock('@/lib/hooks/useEPP', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/hooks/useEPP')>();
+  return { ...actual, useRegistrarFamilyOf: vi.fn(() => ({ data: undefined, isError: false })) };
+});
 
 // Ensure route params are provided by the mocked next/navigation
 // Default route param
@@ -85,5 +90,36 @@ describe('RegistrarDetailPage - accreditation button enablement', () => {
 
     const btn = screen.getByRole('button', { name: /add accreditation/i });
     expect(btn).not.toBeDisabled();
+  });
+});
+
+describe('RegistrarDetailPage - family', () => {
+  const familyText = () => screen.getByText('Family').nextElementSibling?.textContent;
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockRegistrar('ok');
+    mockAccreditations(0);
+  });
+
+  it('links to the family the registrar is in', () => {
+    vi.mocked(eppHooks.useRegistrarFamilyOf).mockReturnValue({ data: { name: 'acme', display_name: 'Acme Group' }, isError: false } as any);
+    render(<RegistrarDetailPage />, { wrapper: createWrapper() });
+    expect(screen.getByRole('link', { name: 'Acme Group' })).toHaveAttribute('href', '/registrar-families/acme');
+  });
+
+  it('shows a dash only once the registrar is known to be in no family', () => {
+    vi.mocked(eppHooks.useRegistrarFamilyOf).mockReturnValue({ data: null, isError: false } as any);
+    const { unmount } = render(<RegistrarDetailPage />, { wrapper: createWrapper() });
+    expect(familyText()).toBe('-');
+    unmount();
+
+    vi.mocked(eppHooks.useRegistrarFamilyOf).mockReturnValue({ data: undefined, isError: false } as any);
+    const loading = render(<RegistrarDetailPage />, { wrapper: createWrapper() });
+    expect(familyText()).toBe('…');
+    loading.unmount();
+
+    vi.mocked(eppHooks.useRegistrarFamilyOf).mockReturnValue({ data: undefined, isError: true } as any);
+    render(<RegistrarDetailPage />, { wrapper: createWrapper() });
+    expect(familyText()).toBe('Unknown');
   });
 });

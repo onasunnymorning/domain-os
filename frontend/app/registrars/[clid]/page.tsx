@@ -39,7 +39,8 @@ export default function RegistrarDetailPage() {
   };
   const clid = typeof params?.clid === "string" ? params.clid : Array.isArray(params?.clid) ? params?.clid[0] : "";
   const { data, isLoading, error } = useRegistrar(clid, !!clid);
-  const { data: family } = useRegistrarFamilyOf(clid);
+  // null is "in no family"; undefined is "not known" (loading, or the lookup failed).
+  const { data: family, isError: familyFailed } = useRegistrarFamilyOf(clid);
   const { data: accData, isLoading: accLoading } = useRegistrarAccreditations(clid, { pagesize: 100 });
   const accreditMutation = useAccreditRegistrar(clid);
   const deaccreditMutation = useDeaccreditRegistrar(clid);
@@ -130,8 +131,12 @@ export default function RegistrarDetailPage() {
                       <Link href={`/registrar-families/${encodeURIComponent(family.name)}`} className="text-primary hover:underline" title={family.name}>
                         {family.display_name || family.name}
                       </Link>
-                    ) : (
+                    ) : family === null ? (
                       "-"
+                    ) : familyFailed ? (
+                      <span className="text-muted-foreground" title="The registrar's family could not be read">Unknown</span>
+                    ) : (
+                      <span className="text-muted-foreground">…</span>
                     )}
                   </div>
                 </div>
