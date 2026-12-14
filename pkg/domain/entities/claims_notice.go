@@ -33,7 +33,7 @@ var (
 	// registry's clock.
 	ErrClaimsNoticeAcceptedInFuture = errors.New("the claims notice was accepted in the future")
 	// ErrClaimsNoticeAcceptanceTooOld: the notice was accepted longer ago
-	// than the round allows (RPMRuleset.AcceptanceWindow).
+	// than the round allows (RPMRuleset.AcceptanceCutoff).
 	ErrClaimsNoticeAcceptanceTooOld = errors.New("the claims notice was accepted too long ago")
 	// ErrRegistrarNotTMCHTested: a registration under claims from a
 	// registrar that has not completed TMCH integration testing (TMCH
@@ -98,8 +98,8 @@ func (n ClaimsNotice) Verify(ruleset RPMRuleset, label string, now time.Time) er
 	if n.AcceptedAt.After(now) {
 		return ErrClaimsNoticeAcceptedInFuture
 	}
-	if window := ruleset.AcceptanceWindow(); now.Sub(n.AcceptedAt) > window {
-		return fmt.Errorf("%w: on %s, more than %s ago", ErrClaimsNoticeAcceptanceTooOld, n.AcceptedAt.UTC().Format(time.RFC3339), window)
+	if cutoff := ruleset.AcceptanceCutoff(now); n.AcceptedAt.Before(cutoff) {
+		return fmt.Errorf("%w: on %s, before %s", ErrClaimsNoticeAcceptanceTooOld, n.AcceptedAt.UTC().Format(time.RFC3339), cutoff.UTC().Format(time.RFC3339))
 	}
 	return nil
 }
