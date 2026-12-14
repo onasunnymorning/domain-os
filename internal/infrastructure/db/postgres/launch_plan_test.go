@@ -109,8 +109,8 @@ func (s *TLDSuite) TestLockTLDSerializes() {
 		acquired <- NewGormTLDRepo(second).LockTLD(ctx, "locktest")
 	}()
 	select {
-	case <-acquired:
-		t.Fatal("the second writer took the lock while the first held it")
+	case err := <-acquired:
+		t.Fatalf("the second writer did not wait for the first (its lock call returned %v)", err)
 	case <-time.After(300 * time.Millisecond):
 	}
 	require.NoError(t, first.Rollback().Error)
