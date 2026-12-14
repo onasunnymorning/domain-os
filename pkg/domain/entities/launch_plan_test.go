@@ -73,8 +73,10 @@ func TestLaunchPlan_Validate(t *testing.T) {
 }
 
 func TestRPMRuleset(t *testing.T) {
-	assert.Equal(t, 48*time.Hour, RPMRuleset2012.AcceptanceWindow())
-	assert.Equal(t, 365*24*time.Hour, RPMRuleset2026.AcceptanceWindow())
+	// Twelve calendar months, also across a leap day: 366 days here.
+	march := time.Date(2028, 3, 1, 0, 0, 0, 0, time.UTC)
+	assert.Equal(t, march.Add(-48*time.Hour), RPMRuleset2012.AcceptanceCutoff(march))
+	assert.Equal(t, time.Date(2027, 3, 1, 0, 0, 0, 0, time.UTC), RPMRuleset2026.AcceptanceCutoff(march))
 	assert.NotEqual(t, RPMRuleset2012.ClaimsNoticeVersion(), RPMRuleset2026.ClaimsNoticeVersion())
 	assert.Equal(t, 30, SunriseTypeStartDate.MinimumDays())
 	assert.Equal(t, 60, SunriseTypeEndDate.MinimumDays())

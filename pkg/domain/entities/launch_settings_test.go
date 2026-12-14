@@ -51,7 +51,9 @@ func TestLaunchSettings_Validate(t *testing.T) {
 func TestLaunchSettings_RequiresVerification(t *testing.T) {
 	for mode, want := range map[LaunchMode]bool{
 		LaunchModeOpen: false, LaunchModeLandrush: false, LaunchModeCustom: false,
-		LaunchModeSunrise: true, LaunchModeClaims: false,
+		LaunchModeSunrise: true,
+		// Retired, and still refused if a row with it turns up.
+		LaunchModeClaims: true,
 	} {
 		assert.Equal(t, want, LaunchSettings{Mode: mode}.RequiresVerification(), mode)
 	}

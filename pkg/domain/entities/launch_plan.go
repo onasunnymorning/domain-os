@@ -127,14 +127,15 @@ const (
 // IsValid reports whether r is a round this registry knows.
 func (r RPMRuleset) IsValid() bool { return r == RPMRuleset2012 || r == RPMRuleset2026 }
 
-// AcceptanceWindow is how old a claims notice's acceptance may be when the
-// registry receives the registration: 48 hours in the 2012 round (RFC 9361
-// §5.3.2), 12 months in the 2026 round (TMCH Requirements §3.4.4).
-func (r RPMRuleset) AcceptanceWindow() time.Duration {
+// AcceptanceCutoff is the earliest a claims notice's acceptance may have
+// been for a registration at now: 48 hours before under the 2012 rules (RFC
+// 9361 §5.3.2), twelve calendar months before under the 2026 rules (TMCH
+// Requirements §3.4.4), so a year with a leap day is a whole year.
+func (r RPMRuleset) AcceptanceCutoff(now time.Time) time.Time {
 	if r == RPMRuleset2026 {
-		return 365 * 24 * time.Hour
+		return now.AddDate(0, -12, 0)
 	}
-	return 48 * time.Hour
+	return now.Add(-48 * time.Hour)
 }
 
 // ClaimsNoticeVersion is the version of the claims notice the round uses.

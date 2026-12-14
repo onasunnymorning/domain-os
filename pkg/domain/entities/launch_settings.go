@@ -181,8 +181,14 @@ func (s LaunchSettings) AdmitsApplication() error {
 // signed mark verified: a sunrise. Nothing verifies one yet, so a sunrise
 // refuses registrations over EPP. Whether a registration needs a claims
 // notice is not the phase's to say (TLD.ClaimsRequiredAt).
+//
+// A phase still stored with the retired mode claims answers true as well.
+// The migration deletes those, but an instance of the release before it,
+// still running while nodes are replaced, can write one after the
+// migration ran; it keeps refusing registrations, as it did, until the
+// next start deletes it.
 func (s LaunchSettings) RequiresVerification() bool {
-	return s.Mode == LaunchModeSunrise
+	return s.Mode == LaunchModeSunrise || s.Mode == LaunchModeClaims
 }
 
 // sameMarks reports whether s and o accept and keep the same marks.
