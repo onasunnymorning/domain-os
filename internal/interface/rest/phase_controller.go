@@ -2,6 +2,7 @@ package rest
 
 import (
 	"errors"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/onasunnymorning/domain-os/internal/application/commands"
@@ -171,7 +172,7 @@ func (ctrl *PhaseController) DeletePhase(ctx *gin.Context) {
 	}
 	err := ctrl.phaseService.DeletePhaseByTLDAndName(ctx.Request.Context(), scope, ctx.Param("tldName"), ctx.Param("phaseName"))
 	if err != nil {
-		if errors.Is(err, entities.ErrDeleteCurrentPhase) || errors.Is(err, entities.ErrDeleteHistoricPhase) {
+		if errors.Is(err, entities.ErrDeleteCurrentPhase) || errors.Is(err, entities.ErrDeleteHistoricPhase) || errors.Is(err, entities.ErrLaunchPlanRefused) {
 			ctx.JSON(400, gin.H{"error": err.Error()})
 			return
 		}
@@ -325,22 +326,16 @@ func (ctrl *PhaseController) ListActiveGAPhases(ctx *gin.Context) {
 // @Failure 500
 // @Router /tlds/{tldName}/phases/{phaseName}/premium-list/{premiumListName} [put]
 func (ctrl *PhaseController) SetPremiumList(ctx *gin.Context) {
-	phase, err := ctrl.phaseService.GetPhaseByTLDAndName(ctx.Request.Context(), ctx.Param("tldName"), ctx.Param("phaseName"))
+	phase, err := ctrl.phaseService.ChangePhase(ctx.Request.Context(), ctx.Param("tldName"), ctx.Param("phaseName"), func(phase *entities.Phase) error {
+		plist := ctx.Param("premiumListName")
+		phase.PremiumListName = &plist
+		return nil
+	})
 	if err != nil {
 		if errors.Is(err, entities.ErrPhaseNotFound) {
 			ctx.JSON(404, gin.H{"error": err.Error()})
 			return
 		}
-		ctx.JSON(500, gin.H{"error": err.Error()})
-		return
-	}
-
-	plist := ctx.Param("premiumListName")
-	phase.PremiumListName = &plist
-
-	phase, err = ctrl.phaseService.UpdatePhase(ctx.Request.Context(), phase)
-
-	if err != nil {
 		ctx.JSON(500, gin.H{"error": err.Error()})
 		return
 	}
@@ -362,20 +357,15 @@ func (ctrl *PhaseController) SetPremiumList(ctx *gin.Context) {
 // @Failure 500
 // @Router /tlds/{tldName}/phases/{phaseName}/premium-list/{premiumListName} [delete]
 func (ctrl *PhaseController) UnSetPremiumList(ctx *gin.Context) {
-	phase, err := ctrl.phaseService.GetPhaseByTLDAndName(ctx.Request.Context(), ctx.Param("tldName"), ctx.Param("phaseName"))
+	phase, err := ctrl.phaseService.ChangePhase(ctx.Request.Context(), ctx.Param("tldName"), ctx.Param("phaseName"), func(phase *entities.Phase) error {
+		phase.PremiumListName = nil
+		return nil
+	})
 	if err != nil {
 		if errors.Is(err, entities.ErrPhaseNotFound) {
 			ctx.JSON(404, gin.H{"error": err.Error()})
 			return
 		}
-		ctx.JSON(500, gin.H{"error": err.Error()})
-		return
-	}
-
-	phase.PremiumListName = nil
-
-	phase, err = ctrl.phaseService.UpdatePhase(ctx.Request.Context(), phase)
-	if err != nil {
 		ctx.JSON(500, gin.H{"error": err.Error()})
 		return
 	}
@@ -465,7 +455,8 @@ func (ctrl *PhaseController) SetLaunchSettings(ctx *gin.Context) {
 	case errors.Is(err, entities.ErrLaunchSettingsOnGA), errors.Is(err, entities.ErrInvalidLaunchMode),
 		errors.Is(err, entities.ErrInvalidRegistrationModel), errors.Is(err, entities.ErrInvalidLaunchSettings),
 		errors.Is(err, entities.ErrLaunchModeFrozen), errors.Is(err, entities.ErrLaunchModelFrozen),
-		errors.Is(err, entities.ErrUpdateHistoricPhase):
+		errors.Is(err, entities.ErrUpdateHistoricPhase), errors.Is(err, entities.ErrClaimsNotAPhase),
+		errors.Is(err, entities.ErrSunriseMarksFrozen), errors.Is(err, entities.ErrLaunchPlanRefused):
 		ctx.JSON(400, gin.H{"error": err.Error()})
 	default:
 		ctx.JSON(500, gin.H{"error": err.Error()})
@@ -498,38 +489,22 @@ func (ctrl *PhaseController) UpdatePhasePolicy(ctx *gin.Context) {
 		return
 	}
 
-	// get the phase
-	phase, err := ctrl.phaseService.GetPhaseByTLDAndName(ctx.Request.Context(), ctx.Param("tldName"), ctx.Param("phaseName"))
-	if err != nil {
-		if errors.Is(err, entities.ErrPhaseNotFound) {
-			ctx.JSON(404, gin.H{"error": err.Error()})
-			return
-		}
-		ctx.JSON(500, gin.H{"error": err.Error()})
-		return
-	}
-
-	// Check if we are allowed to update
-	if _, err := phase.CanUpdate(); err != nil {
+	// The phase decides whether its policy may change now: not once it has
+	// ended, and not on a sunrise that has started (ADR 0026 decision 5).
+	// Read, decided and saved as one write.
+	var refused error
+	updatedPhase, err := ctrl.phaseService.ChangePhase(ctx.Request.Context(), ctx.Param("tldName"), ctx.Param("phaseName"), func(phase *entities.Phase) error {
+		refused = phase.UpdatePolicy(cmd.Policy, time.Now().UTC())
+		return refused
+	})
+	switch {
+	case err == nil:
+		ctx.JSON(200, updatedPhase)
+	case errors.Is(err, entities.ErrPhaseNotFound):
+		ctx.JSON(404, gin.H{"error": err.Error()})
+	case refused != nil:
 		ctx.JSON(400, gin.H{"error": err.Error()})
-		return
-	}
-
-	// update the policy
-	if cmd.Policy != nil {
-		phase.Policy.UpdatePolicy(cmd.Policy)
-	}
-	if err := phase.Policy.Validate(); err != nil {
-		ctx.JSON(400, gin.H{"error": err.Error()})
-		return
-	}
-
-	// Update the phase
-	updatedPhase, err := ctrl.phaseService.UpdatePhase(ctx.Request.Context(), phase)
-	if err != nil {
+	default:
 		ctx.JSON(500, gin.H{"error": err.Error()})
-		return
 	}
-
-	ctx.JSON(200, updatedPhase)
 }

@@ -27,7 +27,7 @@ func TestLaunchSettings_Validate(t *testing.T) {
 		{"open first-come", LaunchSettings{Mode: LaunchModeOpen, Model: RegistrationModelFirstCome}, nil},
 		{"landrush application", LaunchSettings{Mode: LaunchModeLandrush, Model: RegistrationModelApplication}, nil},
 		{"custom", LaunchSettings{Mode: LaunchModeCustom, Model: RegistrationModelFirstCome}, nil},
-		{"claims", LaunchSettings{Mode: LaunchModeClaims, Model: RegistrationModelFirstCome}, nil},
+		{"claims is not a phase", LaunchSettings{Mode: LaunchModeClaims, Model: RegistrationModelFirstCome}, ErrClaimsNotAPhase},
 		{"sunrise with signed marks", LaunchSettings{Mode: LaunchModeSunrise, Model: RegistrationModelApplication, AcceptSignedMarks: true}, nil},
 		{"sunrise with code marks", LaunchSettings{Mode: LaunchModeSunrise, Model: RegistrationModelApplication, AcceptCodeMarks: true}, nil},
 		{"sunrise without marks", LaunchSettings{Mode: LaunchModeSunrise, Model: RegistrationModelApplication}, ErrInvalidLaunchSettings},
@@ -51,7 +51,9 @@ func TestLaunchSettings_Validate(t *testing.T) {
 func TestLaunchSettings_RequiresVerification(t *testing.T) {
 	for mode, want := range map[LaunchMode]bool{
 		LaunchModeOpen: false, LaunchModeLandrush: false, LaunchModeCustom: false,
-		LaunchModeSunrise: true, LaunchModeClaims: true,
+		LaunchModeSunrise: true,
+		// Retired, and still refused if a row with it turns up.
+		LaunchModeClaims: true,
 	} {
 		assert.Equal(t, want, LaunchSettings{Mode: mode}.RequiresVerification(), mode)
 	}
@@ -69,7 +71,6 @@ func TestLaunchSettings_AdmitsRegistration(t *testing.T) {
 		{"landrush by application", LaunchSettings{Mode: LaunchModeLandrush, Model: RegistrationModelApplication}, ErrPhaseCollectsApplications},
 		{"sunrise first-come", LaunchSettings{Mode: LaunchModeSunrise, Model: RegistrationModelFirstCome, AcceptSignedMarks: true}, ErrLaunchModeUnsupported},
 		{"sunrise by application: verification first", LaunchSettings{Mode: LaunchModeSunrise, Model: RegistrationModelApplication, AcceptSignedMarks: true}, ErrLaunchModeUnsupported},
-		{"claims", LaunchSettings{Mode: LaunchModeClaims, Model: RegistrationModelFirstCome}, ErrLaunchModeUnsupported},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

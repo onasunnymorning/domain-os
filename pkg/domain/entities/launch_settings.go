@@ -14,9 +14,12 @@ var (
 	ErrLaunchSettingsOnGA       = errors.New("launch settings apply to launch phases only")
 	ErrLaunchModeFrozen         = errors.New("the launch mode cannot change once the phase has started")
 	ErrLaunchModelFrozen        = errors.New("the registration model cannot change once the phase has started or has applications")
-	// ErrLaunchModeUnsupported: the phase needs trademark evidence verified
-	// (sunrise, claims), and no verifier exists yet (roadmap 9a-9c).
-	ErrLaunchModeUnsupported = errors.New("registrations in sunrise and claims phases are not yet supported")
+	// ErrLaunchModeUnsupported: the phase is a sunrise, whose registrations
+	// need a signed mark verified, and nothing verifies one yet (roadmap 9c).
+	ErrLaunchModeUnsupported = errors.New("registrations in sunrise phases are not yet supported")
+	// ErrClaimsNotAPhase: claims is coverage on the TLD (its launch plan's
+	// claims window), not a mode a phase can be stored with (ADR 0026).
+	ErrClaimsNotAPhase = errors.New("claims is not a launch phase; set the claims window in the TLD's launch plan")
 	// ErrPhaseCollectsApplications: the phase collects applications, so a
 	// name in it is claimed by filing one and won by allocation, never by a
 	// registration made at once.
@@ -30,7 +33,7 @@ var (
 	ErrLaunchCreateTypeMismatch = errors.New("the launch create type does not match the phase's registration model")
 	// ErrLaunchEvidenceUnsupported: a create carried trademark evidence
 	// (marks, codes or claims notices) and the registry cannot verify it
-	// yet (roadmap 9a-9c).
+	// yet (roadmap 9c-9d).
 	ErrLaunchEvidenceUnsupported = errors.New("trademark evidence (marks and claims notices) is not yet verified; give none")
 	// ErrLaunchCheckFormUnsupported: a <launch:check> of the claims or
 	// trademark form; only the availability form is served.
@@ -38,9 +41,10 @@ var (
 )
 
 // LaunchMode is what kind of launch phase a phase is, in the terms of RFC
-// 8334 §2.3: the value a registrar sends in <launch:phase>. Sunrise and
-// claims phases need a verifier (signed marks, claims notices) that does
-// not exist yet; until it does, registrations in them are refused.
+// 8334 §2.3: the value a registrar sends in <launch:phase>. A sunrise needs
+// signed marks verified, which nothing does yet; until then registrations
+// in one are refused. Four modes can be stored on a phase; the fifth value
+// of RFC 8334, claims, is only ever sent (LaunchModeClaims).
 type LaunchMode string
 
 const (
@@ -55,19 +59,22 @@ const (
 	// LaunchModeSunrise is a trademark sunrise: a registration needs a
 	// signed mark. Not yet supported over EPP.
 	LaunchModeSunrise LaunchMode = "sunrise"
-	// LaunchModeClaims is a trademark claims period: a registration of a
-	// name on the claims list needs an accepted notice. Not yet supported
-	// over EPP.
-	LaunchModeClaims LaunchMode = "claims"
 )
+
+// LaunchModeClaims is the fifth value of <launch:phase>: what a registrar
+// sends with a claims notice. No phase has this mode (ADR 0026 decision 1):
+// claims is coverage on the TLD, and the value resolves to the phase in
+// force (TLD.RegistrationContextAt). It is untyped so that it is not listed
+// among the modes a phase can be given.
+const LaunchModeClaims = "claims"
 
 // String returns the mode as RFC 8334 spells it.
 func (m LaunchMode) String() string { return string(m) }
 
-// IsValid reports whether m is one of the five modes.
+// IsValid reports whether m is one of the four modes a phase can have.
 func (m LaunchMode) IsValid() bool {
 	switch m {
-	case LaunchModeOpen, LaunchModeLandrush, LaunchModeCustom, LaunchModeSunrise, LaunchModeClaims:
+	case LaunchModeOpen, LaunchModeLandrush, LaunchModeCustom, LaunchModeSunrise:
 		return true
 	}
 	return false
@@ -127,6 +134,9 @@ func (s LaunchSettings) IsZero() bool { return s == LaunchSettings{} }
 // Validate checks the mode and model are known and that a sunrise accepts
 // at least one form of mark.
 func (s LaunchSettings) Validate() error {
+	if s.Mode == LaunchModeClaims {
+		return ErrClaimsNotAPhase
+	}
 	if !s.Mode.IsValid() {
 		return fmt.Errorf("%w: %q", ErrInvalidLaunchMode, s.Mode)
 	}
@@ -141,7 +151,7 @@ func (s LaunchSettings) Validate() error {
 
 // AdmitsRegistration reports whether a registration (a domain created at
 // once) may be made under these settings: not in a phase needing
-// verification (ErrLaunchModeUnsupported, until roadmap 9a-9c) and not in
+// verification (ErrLaunchModeUnsupported, until roadmap 9c) and not in
 // an application phase (ErrPhaseCollectsApplications: its names are won by
 // allocation, LaunchApplication). The zero value, a GA phase's, admits.
 func (s LaunchSettings) AdmitsRegistration() error {
@@ -167,10 +177,21 @@ func (s LaunchSettings) AdmitsApplication() error {
 	return nil
 }
 
-// RequiresVerification reports whether registrations in this phase need
-// trademark evidence verified: a sunrise (signed marks) or a claims period
-// (notices). Neither verifier exists yet, so such phases refuse
-// registrations over EPP.
+// RequiresVerification reports whether registrations in this phase need a
+// signed mark verified: a sunrise. Nothing verifies one yet, so a sunrise
+// refuses registrations over EPP. Whether a registration needs a claims
+// notice is not the phase's to say (TLD.ClaimsRequiredAt).
+//
+// A phase still stored with the retired mode claims answers true as well.
+// The migration deletes those, but an instance of the release before it,
+// still running while nodes are replaced, can write one after the
+// migration ran; it keeps refusing registrations, as it did, until the
+// next start deletes it.
 func (s LaunchSettings) RequiresVerification() bool {
 	return s.Mode == LaunchModeSunrise || s.Mode == LaunchModeClaims
+}
+
+// sameMarks reports whether s and o accept and keep the same marks.
+func (s LaunchSettings) sameMarks(o LaunchSettings) bool {
+	return s.AcceptSignedMarks == o.AcceptSignedMarks && s.AcceptCodeMarks == o.AcceptCodeMarks && s.RetainMarks == o.RetainMarks
 }

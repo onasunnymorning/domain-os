@@ -1,6 +1,6 @@
 # ADR 0024 — Launch phases and the EPP launch extension
 
-- **Status:** Accepted (sections 1 to 3 are implemented: the model in #537, first-come phases over EPP in #538, applications in #539, allocation in #540, the admin UI in the PR after; section 4.1, the TMCH data, is implemented; 4.2, sunrise and claims, is deferred to roadmap 9b–9c)
+- **Status:** Accepted (sections 1 to 3 are implemented: the model in #537, first-come phases over EPP in #538, applications in #539, allocation in #540, the admin UI in the PR after; section 4.1, the TMCH data, is implemented; 4.2, sunrise and claims, is deferred to roadmap 9b–9d, where [ADR 0026](0026-rights-protection-at-launch.md) decides its model and amends §1 and §4.2)
 - **Implemented so far:** 2026-11-03 — `entities.LaunchSettings` on `Phase` (`launch_*` columns on `phases`), `TLD.RegistrationContextAt` as the one rule for which phase governs a registration, `Domain.RegistrationPhaseName`, `PUT /tlds/{tld}/phases/{phase}/launch`, time-aware activity on `Phase` (`IsActiveAt`, `HasStartedAt`, `HasEndedAt`) and the `GetCurrentLaunchPhases` fix (roadmap 8a). The `launch-1.0` extension over EPP for first-come phases: the schema models, the greeting, `<launch:check type="avail">` and `<launch:create>` (roadmap 8b).
 - **Date:** 2026-11-03
 - **Deciders:** Platform / Registry
@@ -23,7 +23,7 @@ address over EPP. This record decides what a launch phase *is* in the model,
 how a registration chooses its phase, and how RFC 8334 maps onto both. Sunrise
 and claims verification (signed marks, notices, the TMCH data feeds) are
 **deferred, not dropped**: the model leaves them a typed place and EPP refuses
-them until they land (roadmap 9a–9c in [`docs/epp/ARCHITECTURE.md`](../epp/ARCHITECTURE.md)).
+them until they land (roadmap 9a–9d in [`docs/epp/ARCHITECTURE.md`](../epp/ARCHITECTURE.md)).
 
 ## 1. The model (implemented)
 
@@ -162,11 +162,11 @@ transaction. Validation (`pendingValidation` → `pendingAllocation`, or
 allocation workflow: the decision (auction, lottery, manual) is the
 operator's, and a loop cannot take it.
 
-## 4. Sunrise, claims and TMCH (roadmap 9a–9c)
+## 4. Sunrise, claims and TMCH (roadmap 9a–9d)
 
 Sunrise and claims need data that is not a phase's and not a TLD's: what
-the Trademark Clearinghouse publishes to every registry. 9a stores it; 9b
-and 9c read it.
+the Trademark Clearinghouse publishes to every registry. 9a stores it; 9c
+and 9d read it, on the model of 9b ([ADR 0026](0026-rights-protection-at-launch.md)).
 
 ### 4.1 TMCH data (9a, implemented)
 
@@ -230,7 +230,12 @@ refreshes), when a configured feed has never loaded a set, and 30 days
 before the CA bundle expires; each links to its section of
 [`docs/epp/RUNBOOK.md`](../epp/RUNBOOK.md#tmch-data-is-stale).
 
-### 4.2 Deferred: sunrise and claims (9b, 9c)
+### 4.2 Deferred: sunrise and claims (9b–9d)
+
+[ADR 0026](0026-rights-protection-at-launch.md) works this
+section out and, once accepted, replaces the paragraph below: claims
+becomes coverage on the TLD rather than a launch mode, and the verifier
+port only supplies the stored TMCH data.
 
 A `LaunchVerifier` port (verify a signed mark against the stored bundle and
 SMDRL, verify a claims notice) will sit in the domain layer with its

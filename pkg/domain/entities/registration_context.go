@@ -24,20 +24,24 @@ type PhaseRef struct {
 	Mode LaunchMode
 }
 
-// IsGA reports whether the ref names no phase, so the GA phase applies.
-func (r PhaseRef) IsGA() bool { return r.Name == "" && r.Mode == "" }
+// IsGA reports whether the ref names no phase, so the GA phase applies: no
+// name, and no mode or the mode claims, which is no phase's mode (ADR 0026)
+// and with no name means the phase in force.
+func (r PhaseRef) IsGA() bool {
+	return r.Name == "" && (r.Mode == "" || r.Mode == LaunchModeClaims)
+}
 
 // RegistrationContext is what governs a registration at an instant: the
-// phase whose prices, fees and policy apply, and the claims phase in force
-// at the same time, if any. Claims is set when a claims-mode launch phase
-// is active, whatever Phase is: a claims period usually overlays GA, and a
-// name on the claims list then needs an accepted notice however it is
-// registered (RFC 8334 §3.1.3). Nothing reads Claims until claims support
-// lands; the shape is here so that the one rule for choosing a phase does
-// not have to change when it does.
+// phase whose prices, fees and policy apply, and whether the TLD's claims
+// window covers a registration in it then (ADR 0026 decision 1). Claims is
+// about the TLD and the instant, not the phase, with one exception: a
+// registration in a sunrise rests on a signed mark and is never under
+// claims. A name released from reservation has a window of its own that
+// this does not know; TLD.ClaimsRequiredAt takes both. Nothing reads Claims
+// until claims support lands (roadmap 9d).
 type RegistrationContext struct {
 	Phase  *Phase
-	Claims *Phase
+	Claims bool
 }
 
 // RegistrationContextAt is the one rule for which phase governs a
@@ -51,10 +55,18 @@ type RegistrationContext struct {
 // ErrPhaseNotActive, more than one ErrLaunchPhaseAmbiguous, so a registrar
 // need name the phase only when two of one mode are open at once.
 //
+// The mode claims names no phase of its own, since no phase has it: it is
+// what a registrar sends with a claims notice (RFC 8334 §2.3), and resolves
+// to the phase in force, GA when no name is given and the launch phase
+// named when one is, whatever that phase's mode.
+//
 // Allocation of an application after its phase has ended does not go
 // through here: it registers in the application's phase as recorded.
 func (t *TLD) RegistrationContextAt(ref PhaseRef, now time.Time) (RegistrationContext, error) {
 	rc := RegistrationContext{}
+	if ref.Mode == LaunchModeClaims {
+		ref.Mode = ""
+	}
 	switch {
 	case ref.IsGA():
 		phase, err := t.GAPhaseAt(now)
@@ -89,8 +101,6 @@ func (t *TLD) RegistrationContextAt(ref PhaseRef, now time.Time) (RegistrationCo
 			return rc, fmt.Errorf("%w: %s", ErrLaunchPhaseAmbiguous, ref.Mode)
 		}
 	}
-	if claims := t.ActiveLaunchPhases(LaunchModeClaims, now); len(claims) > 0 {
-		rc.Claims = &claims[0]
-	}
+	rc.Claims = t.claimsWindowCovers(rc.Phase, now)
 	return rc, nil
 }

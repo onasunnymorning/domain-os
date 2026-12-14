@@ -264,3 +264,14 @@ func (repo *GormTLDRepository) GetByNameForOperator(ctx context.Context, scope e
 	}
 	return FromDBTLD(dbtld), nil
 }
+
+// LockTLD takes the TLD's row lock for the transaction ctx carries
+// (repositories.TLDLocker). Outside a transaction the lock is released as
+// soon as it is taken, so it serializes nothing.
+func (repo *GormTLDRepository) LockTLD(ctx context.Context, name string) error {
+	var locked []string
+	if err := dbFrom(ctx, repo.db).Raw("SELECT name FROM tlds WHERE name = ? FOR UPDATE", name).Scan(&locked).Error; err != nil {
+		return fmt.Errorf("lock TLD %s: %w", name, err)
+	}
+	return nil
+}

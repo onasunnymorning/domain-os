@@ -822,7 +822,7 @@ func TestTLD_ActiveLaunchPhases(t *testing.T) {
 		launch("sunrise", LaunchModeSunrise, past.AddDate(0, -1, 0), &past), // ended
 		launch("landrush", LaunchModeLandrush, past, &future),
 		launch("landrush2", LaunchModeLandrush, past, nil),
-		launch("claims", LaunchModeClaims, past, &future),
+		launch("custom", LaunchModeCustom, past, &future),
 		launch("later", LaunchModeOpen, future, nil), // not started
 	}}
 	names := func(ps []Phase) []string {
@@ -832,7 +832,7 @@ func TestTLD_ActiveLaunchPhases(t *testing.T) {
 		}
 		return out
 	}
-	if got := names(tld.ActiveLaunchPhases("", now)); len(got) != 3 || got[0] != "landrush" || got[1] != "landrush2" || got[2] != "claims" {
+	if got := names(tld.ActiveLaunchPhases("", now)); len(got) != 3 || got[0] != "landrush" || got[1] != "landrush2" || got[2] != "custom" {
 		t.Errorf("all active launch phases: got %v", got)
 	}
 	if got := names(tld.ActiveLaunchPhases(LaunchModeLandrush, now)); len(got) != 2 {
@@ -901,10 +901,15 @@ func TestTLD_RegistrationContextAt(t *testing.T) {
 		launch("later", LaunchModeCustom, future, nil), // not started
 	}}
 	noGA := &TLD{Name: "example", Phases: []Phase{launch("landrush", LaunchModeLandrush, past, &future)}}
-	withClaims := &TLD{Name: "example", Phases: []Phase{
+	// Claims is the TLD's window, not a phase: it covers GA and a launch
+	// phase alike, and never a sunrise.
+	withClaims := &TLD{Name: "example", LaunchPlan: &LaunchPlan{Basis: RPMBasisStandard, Ruleset: RPMRuleset2026, Claims: &ClaimsWindow{Starts: past, Ends: &future}}, Phases: []Phase{
 		{Name: "ga", Type: PhaseTypeGA, Starts: past},
-		launch("claims", LaunchModeClaims, past, &future),
 		launch("landrush", LaunchModeLandrush, past, &future),
+		launch("sunrise", LaunchModeSunrise, past, &future),
+	}}
+	claimsOver := &TLD{Name: "example", LaunchPlan: &LaunchPlan{Basis: RPMBasisStandard, Ruleset: RPMRuleset2026, Claims: &ClaimsWindow{Starts: past.AddDate(0, -1, 0), Ends: &past}}, Phases: []Phase{
+		{Name: "ga", Type: PhaseTypeGA, Starts: past},
 	}}
 
 	tests := []struct {
@@ -912,25 +917,29 @@ func TestTLD_RegistrationContextAt(t *testing.T) {
 		tld        *TLD
 		ref        PhaseRef
 		wantPhase  string
-		wantClaims string
+		wantClaims bool
 		err        error
 	}{
-		{"no ref is the GA phase", withGA, PhaseRef{}, "ga", "", nil},
-		{"no ref without a GA phase", noGA, PhaseRef{}, "", "", ErrNoActivePhase},
-		{"by name", withGA, PhaseRef{Name: "landrush"}, "landrush", "", nil},
-		{"by name and matching mode", withGA, PhaseRef{Name: "landrush", Mode: LaunchModeLandrush}, "landrush", "", nil},
-		{"by name with the wrong mode", withGA, PhaseRef{Name: "landrush", Mode: LaunchModeOpen}, "", "", ErrLaunchPhaseModeMismatch},
-		{"unknown name", withGA, PhaseRef{Name: "nope"}, "", "", ErrPhaseNotFound},
-		{"GA phase by name is refused", withGA, PhaseRef{Name: "ga"}, "", "", ErrPhaseNotLaunch},
-		{"ended phase by name", withGA, PhaseRef{Name: "sunrise"}, "", "", ErrPhaseNotActive},
-		{"future phase by name", withGA, PhaseRef{Name: "later"}, "", "", ErrPhaseNotActive},
-		{"by mode when one is open", withGA, PhaseRef{Mode: LaunchModeLandrush}, "landrush", "", nil},
-		{"by mode when none is open", withGA, PhaseRef{Mode: LaunchModeSunrise}, "", "", ErrPhaseNotActive},
-		{"by mode when two are open", withGA, PhaseRef{Mode: LaunchModeOpen}, "", "", ErrLaunchPhaseAmbiguous},
-		{"ambiguity resolved by name", withGA, PhaseRef{Name: "open-b", Mode: LaunchModeOpen}, "open-b", "", nil},
-		{"claims overlay on GA", withClaims, PhaseRef{}, "ga", "claims", nil},
-		{"claims overlay on a launch phase", withClaims, PhaseRef{Mode: LaunchModeLandrush}, "landrush", "claims", nil},
-		{"the claims phase itself", withClaims, PhaseRef{Mode: LaunchModeClaims}, "claims", "claims", nil},
+		{"no ref is the GA phase", withGA, PhaseRef{}, "ga", false, nil},
+		{"no ref without a GA phase", noGA, PhaseRef{}, "", false, ErrNoActivePhase},
+		{"by name", withGA, PhaseRef{Name: "landrush"}, "landrush", false, nil},
+		{"by name and matching mode", withGA, PhaseRef{Name: "landrush", Mode: LaunchModeLandrush}, "landrush", false, nil},
+		{"by name with the wrong mode", withGA, PhaseRef{Name: "landrush", Mode: LaunchModeOpen}, "", false, ErrLaunchPhaseModeMismatch},
+		{"unknown name", withGA, PhaseRef{Name: "nope"}, "", false, ErrPhaseNotFound},
+		{"GA phase by name is refused", withGA, PhaseRef{Name: "ga"}, "", false, ErrPhaseNotLaunch},
+		{"ended phase by name", withGA, PhaseRef{Name: "sunrise"}, "", false, ErrPhaseNotActive},
+		{"future phase by name", withGA, PhaseRef{Name: "later"}, "", false, ErrPhaseNotActive},
+		{"by mode when one is open", withGA, PhaseRef{Mode: LaunchModeLandrush}, "landrush", false, nil},
+		{"by mode when none is open", withGA, PhaseRef{Mode: LaunchModeSunrise}, "", false, ErrPhaseNotActive},
+		{"by mode when two are open", withGA, PhaseRef{Mode: LaunchModeOpen}, "", false, ErrLaunchPhaseAmbiguous},
+		{"ambiguity resolved by name", withGA, PhaseRef{Name: "open-b", Mode: LaunchModeOpen}, "open-b", false, nil},
+		{"the claims window covers GA", withClaims, PhaseRef{}, "ga", true, nil},
+		{"the claims window covers a launch phase", withClaims, PhaseRef{Mode: LaunchModeLandrush}, "landrush", true, nil},
+		{"a sunrise is never under claims", withClaims, PhaseRef{Mode: LaunchModeSunrise}, "sunrise", false, nil},
+		{"the mode claims is the GA phase", withClaims, PhaseRef{Mode: LaunchModeClaims}, "ga", true, nil},
+		{"the mode claims with a name is that phase", withClaims, PhaseRef{Name: "landrush", Mode: LaunchModeClaims}, "landrush", true, nil},
+		{"the mode claims without a GA phase", noGA, PhaseRef{Mode: LaunchModeClaims}, "", false, ErrNoActivePhase},
+		{"a window that has ended covers nothing", claimsOver, PhaseRef{}, "ga", false, nil},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -950,13 +959,21 @@ func TestTLD_RegistrationContextAt(t *testing.T) {
 			if rc.Phase == nil || rc.Phase.Name.String() != tt.wantPhase {
 				t.Fatalf("phase: want %s, got %v", tt.wantPhase, rc.Phase)
 			}
-			switch {
-			case tt.wantClaims == "" && rc.Claims != nil:
-				t.Fatalf("no claims phase expected, got %s", rc.Claims.Name)
-			case tt.wantClaims != "" && (rc.Claims == nil || rc.Claims.Name.String() != tt.wantClaims):
-				t.Fatalf("claims: want %s, got %v", tt.wantClaims, rc.Claims)
+			if rc.Claims != tt.wantClaims {
+				t.Fatalf("claims: want %v, got %v", tt.wantClaims, rc.Claims)
 			}
 		})
+	}
+
+	for ref, want := range map[PhaseRef]bool{
+		{}:                       true,
+		{Mode: LaunchModeClaims}: true, // claims with no name is the GA phase
+		{Name: "landrush", Mode: LaunchModeClaims}: false,
+		{Mode: LaunchModeLandrush}:                 false,
+	} {
+		if ref.IsGA() != want {
+			t.Fatalf("IsGA of %+v: want %v", ref, want)
+		}
 	}
 
 	// The context holds copies: changing it does not change the TLD.

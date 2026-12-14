@@ -299,7 +299,6 @@ func TestEPPDomainCreateLaunchRefusals(t *testing.T) {
 		{"unknown phase", launch("custom", "nope", "", 0, 0), entities.ErrPhaseNotFound},
 		{"GA phase by name", launch("open", "GA-test", "", 0, 0), entities.ErrPhaseNotLaunch},
 		{"ended phase", launch("sunrise", "sunrise", "", 0, 0), entities.ErrPhaseNotActive},
-		{"no phase of the mode", launch("claims", "", "", 0, 0), entities.ErrPhaseNotActive},
 		{"two phases of the mode", launch("open", "", "", 0, 0), entities.ErrLaunchPhaseAmbiguous},
 		{"mode does not match the name", launch("open", "landrush", "", 0, 0), entities.ErrLaunchPhaseModeMismatch},
 		{"type=registration in an application phase", launch("custom", "auction", "registration", 0, 0), entities.ErrLaunchCreateTypeMismatch},

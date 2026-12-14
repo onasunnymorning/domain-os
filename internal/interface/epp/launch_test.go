@@ -97,6 +97,15 @@ func TestLaunchCreateInFirstComePhase(t *testing.T) {
 		requireCode(t, c.roundTrip(createXML("named.test", createOpts{ext: launchCreateXML("open", "open-b", "", "")})), "1000")
 		assert.Equal(t, entities.ClIDType("open-b"), creds.domains.registry.Domain("named.test").RegistrationPhaseName)
 	})
+	t.Run("the value claims names no phase: it is the phase in force", func(t *testing.T) {
+		// ADR 0026 decision 1: claims is coverage on the TLD, and what a
+		// registrar sends with a notice. With no name it is the GA phase,
+		// with a name the launch phase named.
+		requireCode(t, c.roundTrip(createXML("ga-claims.test", createOpts{ext: launchCreateXML("claims", "", "", "")})), "1000")
+		assert.Empty(t, creds.domains.registry.Domain("ga-claims.test").RegistrationPhaseName, "a GA registration names no phase")
+		requireCode(t, c.roundTrip(createXML("launch-claims.test", createOpts{ext: launchCreateXML("claims", "open-a", "", "")})), "1000")
+		assert.Equal(t, entities.ClIDType("open-a"), creds.domains.registry.Domain("launch-claims.test").RegistrationPhaseName)
+	})
 	t.Run("the launch phase's label rules apply", func(t *testing.T) {
 		resp := c.roundTrip(createXML("ab.test", createOpts{ext: launchCreateXML("landrush", "", "", "")}))
 		requireCode(t, resp, "2306")
@@ -122,7 +131,6 @@ func TestLaunchCreateRefusals(t *testing.T) {
 		{"the GA phase by name", launchCreateXML("open", "GA-test", "", ""), "2306", "not a launch phase"},
 		{"an ended phase", launchCreateXML("sunrise", "sunrise", "", ""), "2306", "not active"},
 		{"a future phase", launchCreateXML("custom", "later", "", ""), "2306", "not active"},
-		{"a mode with no phase open", launchCreateXML("claims", "", "", ""), "2306", "no claims phase is open"},
 		{"a mode with two phases open", launchCreateXML("open", "", "", ""), "2306", "name the phase"},
 		{"a name whose mode is not the value", launchCreateXML("open", "landrush", "", ""), "2306", "not of the mode"},
 		{"type=registration in a phase that collects applications", launchCreateXML("custom", "auction", "registration", ""), "2306", "collects applications"},
