@@ -41,7 +41,7 @@ A **phase** is a window of time in a TLD's life with its own rules and its own p
 | `model` | `first-come`, `application` | register at once, or file an application the operator allocates later; fixed once the phase has started or has applications |
 | `acceptSignedMarks`, `acceptCodeMarks`, `retainMarks` | bool | trademark evidence a sunrise accepts, and whether marks are kept with applications; fixed once a sunrise has started |
 
-A sunrise can be planned and priced, but registrations in it are refused (EPP 2306) until trademark verification lands (roadmap 9c). A sunrise that has started is fixed: it ends no earlier than it was going to, and its phase policy, like its mode, model and mark settings, no longer changes.
+A sunrise can be planned and priced, but registrations in it are refused (EPP 2306) until trademark verification lands (roadmap 9c). A sunrise that has started is fixed: it ends no earlier than it was going to and its end cannot be unset, and its phase policy, like its mode, model and mark settings, no longer changes.
 
 **Launch plan** (one per TLD, optional; [ADR 0026](adr/0026-rights-protection-at-launch.md)). The plan says what the TLD owes in rights protection at launch and holds the one thing about claims that is stored. A TLD with no plan owes nothing. It is in the model and the database; the API and the UI for it are roadmap 9f.
 
@@ -50,7 +50,7 @@ A sunrise can be planned and priced, but registrations in it are refused (EPP 23
 | `basis` | `standard`, `exempt-brand`, `exempt-code-of-conduct`, `not-applicable` | why the TLD owes a sunrise and a claims period, or does not |
 | `ruleset` | `2012`, `2026` | which round's rules apply: how old a claims notice's acceptance may be (48 hours, 12 months) and the notice version |
 | `sunriseType` | `start-date`, `end-date` | governs every sunrise phase: at least 30 days, or at least 60 days and by application; fixed once a sunrise has started |
-| `claims` | a `[starts, ends)` window, or none | when registrations are under claims; once started it keeps its start and is never shortened or removed |
+| `claims` | a `[starts, ends)` window, or none | when registrations are under claims; once started it keeps its start and is never shortened, removed or, if it has an end, made open-ended |
 
 - **Claims is coverage, not a phase.** A registration needs a claims notice when its label is on the Clearinghouse's list and the claims window covers the instant (`TLD.ClaimsRequiredAt`), whichever phase governs. A sunrise registration rests on a signed mark and never needs one. Each phase *shows* its coverage (`TLD.ClaimsCoverageOf`: throughout, partly, none, or not applicable for a sunrise) and stores none.
 - **General Registration** is derived, never stored: the start of the TLD's first GA phase.

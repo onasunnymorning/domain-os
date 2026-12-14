@@ -300,7 +300,13 @@ func TestTLD_SetLaunchPlan(t *testing.T) {
 		noWindow.Claims = nil
 
 		assert.NoError(t, guideExample().SetLaunchPlan(window(31, planDayPtr(200)), during), "extended")
-		assert.NoError(t, guideExample().SetLaunchPlan(window(31, nil), during), "made open-ended")
+		// Made open-ended, it could be given an earlier end in a second
+		// write; a window that has an end keeps having one.
+		assert.ErrorIs(t, guideExample().SetLaunchPlan(window(31, nil), during), ErrClaimsWindowShortened)
+		twoSteps := guideExample()
+		require.NoError(t, twoSteps.SetLaunchPlan(window(31, planDayPtr(200)), during))
+		assert.ErrorIs(t, twoSteps.SetLaunchPlan(window(31, nil), during), ErrClaimsWindowShortened)
+		assert.ErrorIs(t, twoSteps.SetLaunchPlan(window(31, planDayPtr(150)), during), ErrClaimsWindowShortened)
 		assert.ErrorIs(t, guideExample().SetLaunchPlan(window(31, planDayPtr(134)), during), ErrClaimsWindowShortened)
 		assert.ErrorIs(t, guideExample().SetLaunchPlan(window(40, planDayPtr(135)), during), ErrClaimsWindowShortened)
 		assert.ErrorIs(t, guideExample().SetLaunchPlan(&noWindow, during), ErrClaimsWindowShortened)
@@ -371,6 +377,20 @@ func TestTLD_PhaseWritesRespectThePlan(t *testing.T) {
 		assert.ErrorIs(t, err, ErrSunriseShortened)
 		_, err = tld.EndPhase("sunrise", at(40))
 		assert.NoError(t, err, "it may be extended")
+
+		// Nor in two steps: its end cannot be unset and then set earlier.
+		_, err = tld.UnSetPhaseEnd("sunrise")
+		assert.ErrorIs(t, err, ErrSunriseShortened)
+		assert.Equal(t, at(40), *tld.Phases[0].Ends)
+	})
+
+	t.Run("a sunrise that has not started may lose its end", func(t *testing.T) {
+		tld := build()
+		tld.LaunchPlan = nil
+		tld.Phases = tld.Phases[:1]
+		phase, err := tld.UnSetPhaseEnd("sunrise")
+		require.NoError(t, err)
+		assert.Nil(t, phase.Ends)
 	})
 
 	t.Run("deleting the phase General Registration starts with", func(t *testing.T) {

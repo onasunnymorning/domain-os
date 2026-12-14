@@ -172,7 +172,7 @@ func (ctrl *PhaseController) DeletePhase(ctx *gin.Context) {
 	}
 	err := ctrl.phaseService.DeletePhaseByTLDAndName(ctx.Request.Context(), scope, ctx.Param("tldName"), ctx.Param("phaseName"))
 	if err != nil {
-		if errors.Is(err, entities.ErrDeleteCurrentPhase) || errors.Is(err, entities.ErrDeleteHistoricPhase) {
+		if errors.Is(err, entities.ErrDeleteCurrentPhase) || errors.Is(err, entities.ErrDeleteHistoricPhase) || errors.Is(err, entities.ErrLaunchPlanRefused) {
 			ctx.JSON(400, gin.H{"error": err.Error()})
 			return
 		}
@@ -466,7 +466,8 @@ func (ctrl *PhaseController) SetLaunchSettings(ctx *gin.Context) {
 	case errors.Is(err, entities.ErrLaunchSettingsOnGA), errors.Is(err, entities.ErrInvalidLaunchMode),
 		errors.Is(err, entities.ErrInvalidRegistrationModel), errors.Is(err, entities.ErrInvalidLaunchSettings),
 		errors.Is(err, entities.ErrLaunchModeFrozen), errors.Is(err, entities.ErrLaunchModelFrozen),
-		errors.Is(err, entities.ErrUpdateHistoricPhase):
+		errors.Is(err, entities.ErrUpdateHistoricPhase), errors.Is(err, entities.ErrClaimsNotAPhase),
+		errors.Is(err, entities.ErrSunriseMarksFrozen), errors.Is(err, entities.ErrLaunchPlanRefused):
 		ctx.JSON(400, gin.H{"error": err.Error()})
 	default:
 		ctx.JSON(500, gin.H{"error": err.Error()})

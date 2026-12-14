@@ -24,8 +24,12 @@ type PhaseRef struct {
 	Mode LaunchMode
 }
 
-// IsGA reports whether the ref names no phase, so the GA phase applies.
-func (r PhaseRef) IsGA() bool { return r.Name == "" && r.Mode == "" }
+// IsGA reports whether the ref names no phase, so the GA phase applies: no
+// name, and no mode or the mode claims, which is no phase's mode (ADR 0026)
+// and with no name means the phase in force.
+func (r PhaseRef) IsGA() bool {
+	return r.Name == "" && (r.Mode == "" || r.Mode == LaunchModeClaims)
+}
 
 // RegistrationContext is what governs a registration at an instant: the
 // phase whose prices, fees and policy apply, and whether the TLD's claims

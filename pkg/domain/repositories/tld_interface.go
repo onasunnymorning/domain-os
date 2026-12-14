@@ -33,3 +33,15 @@ type TLDPhaseReader interface {
 	// entities.ErrTLDNotFound.
 	GetWithPhases(ctx context.Context, name string) (*entities.TLD, error)
 }
+
+// TLDLocker serializes the writers that change what a TLD's launch plan
+// checks (its phases and the plan itself, ADR 0026): two of them, each
+// valid against the TLD as it read it, must not together leave the TLD in
+// a state the plan refuses.
+type TLDLocker interface {
+	// LockTLD takes the TLD's row lock in the transaction ctx carries and
+	// holds it until that transaction ends; a second writer waits there and
+	// then reads the first one's result. A TLD that does not exist locks
+	// nothing and is no error.
+	LockTLD(ctx context.Context, name string) error
+}

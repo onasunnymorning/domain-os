@@ -965,6 +965,17 @@ func TestTLD_RegistrationContextAt(t *testing.T) {
 		})
 	}
 
+	for ref, want := range map[PhaseRef]bool{
+		{}:                       true,
+		{Mode: LaunchModeClaims}: true, // claims with no name is the GA phase
+		{Name: "landrush", Mode: LaunchModeClaims}: false,
+		{Mode: LaunchModeLandrush}:                 false,
+	} {
+		if ref.IsGA() != want {
+			t.Fatalf("IsGA of %+v: want %v", ref, want)
+		}
+	}
+
 	// The context holds copies: changing it does not change the TLD.
 	rc, err := withGA.RegistrationContextAt(PhaseRef{Name: "landrush"}, now)
 	if err != nil {
