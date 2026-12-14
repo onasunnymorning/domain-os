@@ -1,7 +1,9 @@
 package entities
 
 import (
+	"crypto/sha256"
 	"crypto/x509"
+	"encoding/hex"
 	"encoding/pem"
 	"errors"
 	"fmt"
@@ -98,19 +100,33 @@ func (m *SignedMark) Verify(trust SMDTrust, label string, now time.Time) error {
 		len(m.Labels) == 0 || m.Certificate == nil || m.Signature == nil {
 		return ErrSMDMalformed
 	}
-	// 2. The certificate was issued by the TMCH CA.
+	// 2. The certificate was issued by the TMCH CA: by a certificate of the
+	// bundle that is itself within its validity. A bundle fetched while
+	// valid can expire in storage, and a signature check does not look at
+	// the signer's dates.
+	if !trust.Certificates.ValidAt(now) {
+		return ErrTMCHCertificatesExpired
+	}
 	issuers, err := trust.Certificates.parsed()
 	if err != nil {
 		return err
 	}
-	if !slices.ContainsFunc(issuers, func(ca *x509.Certificate) bool { return m.Certificate.CheckSignatureFrom(ca) == nil }) {
+	i := slices.IndexFunc(issuers, func(ca *x509.Certificate) bool {
+		return !now.Before(ca.NotBefore) && now.Before(ca.NotAfter) && m.Certificate.CheckSignatureFrom(ca) == nil
+	})
+	if i < 0 {
 		return ErrSMDCertificateUntrusted
 	}
+	issuer := issuers[i]
 	// 3. The certificate is within its validity.
 	if now.Before(m.Certificate.NotBefore) || !now.Before(m.Certificate.NotAfter) {
 		return fmt.Errorf("%w: valid %s to %s", ErrSMDCertificateNotValid, m.Certificate.NotBefore.UTC().Format(time.RFC3339), m.Certificate.NotAfter.UTC().Format(time.RFC3339))
 	}
-	// 4. The certificate has not been revoked.
+	// 4. The certificate has not been revoked, by the list of the CA that
+	// issued it: another CA's list not naming the serial says nothing.
+	if trust.Revoked.Issuer != certificateFingerprint(issuer) {
+		return fmt.Errorf("%w: no revocation list from the CA that issued the signed mark's certificate", ErrTMCHDataMissing)
+	}
 	if trust.Revoked.Revoked(m.Certificate.SerialNumber.Text(16)) {
 		return ErrSMDCertificateRevoked
 	}
@@ -135,6 +151,12 @@ func (m *SignedMark) Verify(trust SMDTrust, label string, now time.Time) error {
 		return fmt.Errorf("%w: %s", ErrSMDLabelMismatch, label)
 	}
 	return nil
+}
+
+// certificateFingerprint is the SHA-256 of a certificate, in hexadecimal.
+func certificateFingerprint(cert *x509.Certificate) string {
+	sum := sha256.Sum256(cert.Raw)
+	return hex.EncodeToString(sum[:])
 }
 
 // parsed returns the bundle's certificates as parsed.
@@ -168,6 +190,10 @@ const EventTMCHCRLRefreshed = "tmch.crl.refreshed"
 // Source: the serial numbers of the revoked certificates, in order, in
 // lower-case hexadecimal as TMCHCertificate.SerialNumber writes them.
 type TMVRevocationList struct {
+	// Issuer is the SHA-256 fingerprint, in hexadecimal, of the CA
+	// certificate that signed the list. The list speaks only for
+	// certificates that CA issued.
+	Issuer      string
 	Serials     []string
 	GeneratedAt time.Time
 	// NextUpdate is when the CA said it would issue the next list.
@@ -195,7 +221,8 @@ func NewTMVRevocationList(crl []byte, ca *TMCHCertificates, source string, now t
 	if err != nil {
 		return nil, err
 	}
-	if !slices.ContainsFunc(issuers, func(issuer *x509.Certificate) bool { return list.CheckSignatureFrom(issuer) == nil }) {
+	i := slices.IndexFunc(issuers, func(issuer *x509.Certificate) bool { return list.CheckSignatureFrom(issuer) == nil })
+	if i < 0 {
 		return nil, fmt.Errorf("%w: not signed by the TMCH CA", ErrTMVRevocationListInvalid)
 	}
 	serials := make([]string, 0, len(list.RevokedCertificateEntries))
@@ -203,7 +230,7 @@ func NewTMVRevocationList(crl []byte, ca *TMCHCertificates, source string, now t
 		serials = append(serials, e.SerialNumber.Text(16))
 	}
 	sort.Strings(serials)
-	return &TMVRevocationList{Serials: slices.Compact(serials), GeneratedAt: list.ThisUpdate.UTC(), NextUpdate: list.NextUpdate.UTC(), FetchedAt: now.UTC(), Source: source}, nil
+	return &TMVRevocationList{Issuer: certificateFingerprint(issuers[i]), Serials: slices.Compact(serials), GeneratedAt: list.ThisUpdate.UTC(), NextUpdate: list.NextUpdate.UTC(), FetchedAt: now.UTC(), Source: source}, nil
 }
 
 // Revoked reports whether the certificate with this serial number

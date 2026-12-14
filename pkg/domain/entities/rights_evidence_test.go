@@ -237,6 +237,35 @@ func TestSignedMark_Verify(t *testing.T) {
 		})
 	}
 
+	t.Run("a bundle that expired in storage refuses", func(t *testing.T) {
+		// The validator's certificate outlives the CA here, so only the
+		// bundle's own dates can refuse.
+		late := f.ca.NotAfter.Add(time.Hour)
+		long := newCertificate(t, &x509.Certificate{SerialNumber: big.NewInt(0xdef), Subject: pkix.Name{CommonName: "Long Validator"},
+			NotBefore: now.AddDate(0, -6, 0), NotAfter: late.AddDate(1, 0, 0)}, f.ca, &f.caKey.PublicKey, f.caKey)
+		m := mark(func(m *SignedMark) { m.Certificate = long; m.NotAfter = late.AddDate(1, 0, 0) })
+		require.NoError(t, m.Verify(f.trust, "brand", now))
+		assert.ErrorIs(t, m.Verify(f.trust, "brand", late), ErrTMCHCertificatesExpired)
+	})
+
+	t.Run("another CA's revocation list does not clear a certificate", func(t *testing.T) {
+		// Two CAs in the bundle. The validator is revoked by its own CA;
+		// the other CA's list, which is empty, must not pass it.
+		both, err := NewTMCHCertificates(append(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: f.ca.Raw}),
+			pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: stranger.Raw})...), "test", now)
+		require.NoError(t, err)
+		others, err := NewTMVRevocationList(f.crlDER(t, stranger, strangerKey, now), both, "test", now)
+		require.NoError(t, err)
+		own, err := NewTMVRevocationList(f.crlDER(t, f.ca, f.caKey, now, 0xabc), both, "test", now)
+		require.NoError(t, err)
+		assert.NotEqual(t, own.Issuer, others.Issuer)
+
+		trust := SMDTrust{Certificates: both, Revoked: others, SMDRL: f.trust.SMDRL}
+		assert.ErrorIs(t, mark(nil).Verify(trust, "brand", now), ErrTMCHDataMissing)
+		trust.Revoked = own
+		assert.ErrorIs(t, mark(nil).Verify(trust, "brand", now), ErrSMDCertificateRevoked)
+	})
+
 	t.Run("trust data never fetched refuses", func(t *testing.T) {
 		for _, missing := range []SMDTrust{
 			{Revoked: f.trust.Revoked, SMDRL: f.trust.SMDRL},
@@ -372,6 +401,15 @@ func TestTrademarkRecord(t *testing.T) {
 		state := *r
 		state.Reporting = TrademarkReportingPending
 		assert.ErrorIs(t, state.Validate(), ErrInvalidTrademarkRecord)
+
+		// A registered record in a state nothing knows would never be due
+		// and never be reported.
+		registered := *r
+		require.NoError(t, registered.Registered(roid, now))
+		for _, unknown := range []TrademarkReportingState{"", "lost"} {
+			registered.Reporting = unknown
+			assert.ErrorIs(t, registered.Validate(), ErrInvalidTrademarkRecord)
+		}
 	})
 }
 

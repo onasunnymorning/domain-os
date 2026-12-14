@@ -196,6 +196,11 @@ func (r *TrademarkRecord) Validate() error {
 	if r.VerifiedAt.IsZero() {
 		return fmt.Errorf("%w: not verified", ErrInvalidTrademarkRecord)
 	}
+	switch r.Reporting {
+	case TrademarkReportingWaiting, TrademarkReportingPending, TrademarkReportingReported:
+	default:
+		return fmt.Errorf("%w: reporting state %q", ErrInvalidTrademarkRecord, r.Reporting)
+	}
 	if (r.RegisteredAt == nil) != (r.Reporting == TrademarkReportingWaiting) {
 		return fmt.Errorf("%w: reporting %s does not fit its registration", ErrInvalidTrademarkRecord, r.Reporting)
 	}

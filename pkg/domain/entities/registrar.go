@@ -337,6 +337,11 @@ func (r Registrar) DeepCopy() Registrar {
 		// TLDs omitted per request (would need its own deep copy logic if included)
 	}
 
+	if r.TMCHTestedAt != nil {
+		tested := *r.TMCHTestedAt
+		copyR.TMCHTestedAt = &tested
+	}
+
 	// Now deep-copy the PostalInfo array (which holds *RegistrarPostalInfo):
 	for i, pi := range r.PostalInfo {
 		if pi != nil {
