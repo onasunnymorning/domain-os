@@ -1,6 +1,6 @@
 # ADR 0024 — Launch phases and the EPP launch extension
 
-- **Status:** Accepted (sections 1 to 3 are implemented: the model in #537, first-come phases over EPP in #538, applications in #539, allocation in #540, the admin UI in the PR after; section 4.1, the TMCH data, is implemented; 4.2, sunrise and claims, is deferred to roadmap 9b–9d, where [ADR 0026](0026-rights-protection-at-launch.md), proposed, decides its model and amends §1 and §4.2)
+- **Status:** Accepted (sections 1 to 3 are implemented: the model in #537, first-come phases over EPP in #538, applications in #539, allocation in #540, the admin UI in the PR after; section 4.1, the TMCH data, is implemented; 4.2, sunrise and claims, is deferred to roadmap 9b–9d, where [ADR 0026](0026-rights-protection-at-launch.md) decides its model and amends §1 and §4.2)
 - **Implemented so far:** 2026-11-03 — `entities.LaunchSettings` on `Phase` (`launch_*` columns on `phases`), `TLD.RegistrationContextAt` as the one rule for which phase governs a registration, `Domain.RegistrationPhaseName`, `PUT /tlds/{tld}/phases/{phase}/launch`, time-aware activity on `Phase` (`IsActiveAt`, `HasStartedAt`, `HasEndedAt`) and the `GetCurrentLaunchPhases` fix (roadmap 8a). The `launch-1.0` extension over EPP for first-come phases: the schema models, the greeting, `<launch:check type="avail">` and `<launch:create>` (roadmap 8b).
 - **Date:** 2026-11-03
 - **Deciders:** Platform / Registry
@@ -232,7 +232,7 @@ before the CA bundle expires; each links to its section of
 
 ### 4.2 Deferred: sunrise and claims (9b–9d)
 
-[ADR 0026](0026-rights-protection-at-launch.md) (proposed) works this
+[ADR 0026](0026-rights-protection-at-launch.md) works this
 section out and, once accepted, replaces the paragraph below: claims
 becomes coverage on the TLD rather than a launch mode, and the verifier
 port only supplies the stored TMCH data.

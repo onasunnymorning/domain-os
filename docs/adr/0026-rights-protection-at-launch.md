@@ -1,6 +1,6 @@
 # ADR 0026 — Rights protection at launch: sunrise, claims and the trademark record
 
-- **Status:** Proposed
+- **Status:** Accepted (2026-12-14). Nothing is implemented yet; the model is roadmap 9b
 - **Date:** 2026-12-13
 - **Deciders:** Platform / Registry
 - **Amends:** [ADR 0024](0024-launch-phases-and-epp-launch-extension.md) §1 (`claims` is no longer a launch mode; the mark settings freeze when a sunrise starts) and §4.2 (what the `LaunchVerifier` port is)
@@ -63,7 +63,7 @@ What fits and stays: `Phase` and its `[starts, ends)` window, the GA and Launch 
    | Field | Values | Meaning |
    |---|---|---|
    | `Basis` | `standard`, `exempt-brand`, `exempt-code-of-conduct`, `not-applicable` | Why the TLD owes rights protection, or does not. Exempt and not-applicable TLDs may still run sunrise and claims; `Check` then says what electing them triggers. |
-   | `Ruleset` | `2012`, `2026` | Which round's requirements apply (decision 7). |
+   | `Ruleset` | `2012`, `2026` | Which round's requirements apply (decision 8). |
    | `SunriseType` | `start-date`, `end-date` | The filed sunrise type; governs every sunrise-mode phase of the TLD. |
    | `Claims` | a `[starts, ends)` window, or none | The claims window of decision 1. |
 
