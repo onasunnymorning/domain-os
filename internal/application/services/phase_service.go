@@ -53,7 +53,7 @@ func NewPhaseService(
 // (entities.ErrLifecyclePolicyNotFound) and the phase must not have ended
 // (entities.ErrUpdateHistoricPhase). The change applies to lifecycle
 // decisions made after it; dates already written to domains stay.
-func (svc *PhaseService) SetLifecyclePolicy(ctx context.Context, scope entities.RegistryScope, cmd *commands.SetPhaseLifecyclePolicyCommand) (*entities.Phase, error) {
+func (svc *PhaseService) setLifecyclePolicy(ctx context.Context, scope entities.RegistryScope, cmd *commands.SetPhaseLifecyclePolicyCommand) (*entities.Phase, error) {
 	if err := scope.Validate(); err != nil {
 		return nil, err
 	}
@@ -74,7 +74,7 @@ func (svc *PhaseService) SetLifecyclePolicy(ctx context.Context, scope entities.
 		return nil, err
 	}
 	phase.SetLifecyclePolicy(policy)
-	return svc.UpdatePhase(ctx, phase)
+	return svc.updatePhase(ctx, phase)
 }
 
 // SetLaunchSettings replaces a launch phase's launch settings (ADR 0024)
@@ -116,7 +116,7 @@ func (svc *PhaseService) setLaunchSettings(ctx context.Context, scope entities.R
 		return nil, err
 	}
 	phase.Launch = decided.Launch
-	return svc.UpdatePhase(ctx, phase)
+	return svc.updatePhase(ctx, phase)
 }
 
 // CreatePhase handles the creation of a new phase
@@ -262,8 +262,8 @@ func (svc *PhaseService) endPhase(ctx context.Context, cmd *commands.EndPhaseCom
 	return updatedPhase, nil
 }
 
-// UpdatePhase updates a phase
-func (svc *PhaseService) UpdatePhase(ctx context.Context, phase *entities.Phase) (*entities.Phase, error) {
+// updatePhase saves a phase its caller read under the TLD's lock.
+func (svc *PhaseService) updatePhase(ctx context.Context, phase *entities.Phase) (*entities.Phase, error) {
 	prevPhase, err := svc.phaseRepo.GetPhaseByTLDAndName(ctx, phase.TLDName.String(), phase.Name.String())
 	if err != nil {
 		return nil, err
@@ -321,13 +321,14 @@ func (svc *PhaseService) publishPhaseEvent(
 	}
 }
 
-// SerializePlanWrites makes the writes that change what a TLD's launch plan
-// checks (creating, ending and deleting a phase, and setting launch
-// settings) run one at a time per TLD: each in a transaction that holds the
+// SerializePlanWrites makes every write to a TLD's phases run one at a time
+// per TLD: each in a transaction that holds the
 // TLD's row lock from before it reads the TLD until its write commits. Two
 // writers that are each valid against the TLD as they read it could
 // otherwise leave it in a state the plan refuses, a sunrise past General
-// Registration for one. Without it (a test, a seed) writes are not
+// Registration for one; and a save of the whole phase row from a stale
+// read could put back an end or launch settings another writer had just
+// changed, shortening a started sunrise. Without it (a test, a seed) writes are not
 // serialized.
 func (svc *PhaseService) SerializePlanWrites(tx repositories.Transactor, locker repositories.TLDLocker) *PhaseService {
 	svc.tx, svc.locker = tx, locker
@@ -379,4 +380,29 @@ func (svc *PhaseService) DeletePhaseByTLDAndName(ctx context.Context, scope enti
 		return struct{}{}, svc.deletePhaseByTLDAndName(ctx, scope, tldName, name)
 	})
 	return err
+}
+
+// SetLifecyclePolicy names the lifecycle policy a phase follows; see
+// setLifecyclePolicy. Serialized per TLD.
+func (svc *PhaseService) SetLifecyclePolicy(ctx context.Context, scope entities.RegistryScope, cmd *commands.SetPhaseLifecyclePolicyCommand) (*entities.Phase, error) {
+	return planWrite(ctx, svc, cmd.TLDName, func(ctx context.Context) (*entities.Phase, error) {
+		return svc.setLifecyclePolicy(ctx, scope, cmd)
+	})
+}
+
+// ChangePhase reads a phase, applies change to it and saves it, all under
+// the TLD's lock, so the save never puts back a field another writer
+// changed since the read. change's error is returned as it is and nothing
+// is saved.
+func (svc *PhaseService) ChangePhase(ctx context.Context, tldName, name string, change func(*entities.Phase) error) (*entities.Phase, error) {
+	return planWrite(ctx, svc, tldName, func(ctx context.Context) (*entities.Phase, error) {
+		phase, err := svc.phaseRepo.GetPhaseByTLDAndName(ctx, tldName, name)
+		if err != nil {
+			return nil, err
+		}
+		if err := change(phase); err != nil {
+			return nil, err
+		}
+		return svc.updatePhase(ctx, phase)
+	})
 }
