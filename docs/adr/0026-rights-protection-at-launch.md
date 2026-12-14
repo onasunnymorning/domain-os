@@ -22,9 +22,9 @@ Sources: the Trademark Clearinghouse Rights Protection Mechanism Requirements fo
 | "Allocate" includes earmarking a name for an applicant. | TMCH §2.1.1 |
 | Nothing is allocated or registered to anyone else until every Sunrise Registration is. Exceptions: Launch Programs and the operator's own names. | TMCH §2.2.4, §2.4.4 |
 | A started Sunrise is never shortened, and its policies and type do not change while it runs. | TMCH §2.1.3, §2.2.3 |
-| **General Registration** begins on the first day after Sunrise on which every qualified registrant can register. | TMCH §2 |
-| A **Limited Registration Period** (LRP) is any period after Sunrise and before General Registration. Its intake may overlap Sunrise. | TMCH §3.2.4 |
-| **Claims Services** cover every LRP in full and at least the first 90 days of General Registration. Sunrise and the Claims Period do not overlap. A started Claims Period is never shortened. | TMCH §3.2.1, §3.2.3, §3.2.5 |
+| **General Registration** begins on the first day after Sunrise on which every qualified registrant can register. That day need not be the day Sunrise ends: nothing requires the two to touch. | TMCH §2 |
+| A **Limited Registration Period** (LRP) is a period in which the operator accepts registrations after Sunrise and before General Registration. It is optional, and its intake may overlap Sunrise. A stretch in which nothing is accepted is not an LRP. | TMCH §3.2.4 |
+| **Claims Services** cover every LRP in full and at least the first 90 days of General Registration (the **Claims Period**). Sunrise and the Claims Period do not overlap; an LRP that overlaps Sunrise is still under Claims Services. A started Claims Period is never shortened. | TMCH §3.2.1, §3.2.3, §3.2.5 |
 | A reserved name released after the Claims Period started is under Claims for 90 days from its own release. | TMCH §2.4.3 |
 | A Sunrise registration needs a valid SMD for the label, checked in eight steps. | TMCH §2.4.1, RFC 9361 §5.2.2 |
 | A claims registration needs an accepted notice: its ID with a checksum over the label, its expiry, and an acceptance time inside the window ICANN's policy sets. In the 2026 round the registry checks that acceptance is at most 12 months old. | RFC 9361 §5.3.2, TMCH §3.4.4 |
@@ -52,7 +52,7 @@ What fits and stays: `Phase` and its `[starts, ends)` window, the GA and Launch 
 
 ## Decision
 
-1. **Claims is coverage, not a phase.** `claims` is retired as a launch mode a phase can be stored with. A TLD has one **claims window**, and a released name has a window of its own. One rule in the domain answers whether a create needs a notice: the label is on the DNL list, **and** the TLD's window covers the instant **or** the name's own does. The rule does not ask which phase governs, so an LRP, an early-access phase and GA are covered alike.
+1. **Claims is coverage, not a phase.** `claims` is retired as a launch mode a phase can be stored with. A TLD has one **claims window**, and a released name has a window of its own. One rule in the domain answers whether a create needs a notice: the label is on the DNL list, **and** the TLD's window covers the instant **or** the name's own does. The rule asks one thing about the governing phase: a registration in a sunrise phase rests on a signed mark and never needs a notice. Otherwise the phase does not matter, so an LRP, an early-access phase and GA are covered alike.
 
    On the wire nothing is lost. `<launch:phase>claims</launch:phase>` remains what a registrar sends with a notice (RFC 8334 §2.3): it resolves to the phase in force, GA when no `name` is given and the launch phase named when one is. A create of a covered, listed label with no notice is refused, whatever extension it carries.
 
@@ -67,10 +67,14 @@ What fits and stays: `Phase` and its `[starts, ends)` window, the GA and Launch 
 
    General Registration is **derived, never stored**: the start of the TLD's first GA phase. A TLD with no plan owes nothing and behaves as it does today.
 
+   **Phases need not touch.** A stretch with no phase in force is a quiet period: creates are refused as they are today (`ErrNoActivePhase`) and the plan has nothing to say about it. A quiet period between Sunrise and General Registration is allowed, and so is one between an LRP and General Registration. The plan never requires a phase to exist; it only checks the ones that do.
+
 3. **The plan checks itself and cites its source.** `LaunchPlan.Check(tld, now)` returns findings, each naming the section it comes from. Two severities:
 
-   - **Refusals**, which a write that would cause them is refused with: a sunrise shorter than its type's minimum; a claims window that ends less than 90 days after General Registration begins, or begins after it; a sunrise overlapping the claims window; a non-sunrise launch phase outside the claims window; a started sunrise or claims window made shorter; an End-Date sunrise whose model is not `application`.
+   - **Refusals**, which a write that would cause them is refused with: a sunrise shorter than its type's minimum; a claims window that ends less than 90 days after General Registration begins, or begins after it; a sunrise that runs past the start of General Registration; a Limited Registration Period (a non-sunrise launch phase that opens once the sunrise has started and before General Registration) with any part outside the claims window; a started sunrise or claims window made shorter; an End-Date sunrise whose model is not `application`.
    - **Warnings**, shown and never enforced: the notice periods (30 days before a Start-Date sunrise, 10 days for a rescheduled one, 4 days for a claims or LRP change or an extension). ICANN may consent to less, and the registry cannot see what was filed.
+
+   Each refusal is a MUST in the source and nothing else is refused. A launch phase that opens before the sunrise or after General Registration has begun is not an LRP and is not checked as one. The claims window may begin before General Registration, to cover an LRP, and may then overlap the sunrise; what may not overlap the sunrise is General Registration itself.
 
    The same findings are what the API and the UI will show, so the plan documents itself.
 
