@@ -2,6 +2,7 @@ package rest
 
 import (
 	"errors"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/onasunnymorning/domain-os/internal/application/commands"
@@ -509,17 +510,9 @@ func (ctrl *PhaseController) UpdatePhasePolicy(ctx *gin.Context) {
 		return
 	}
 
-	// Check if we are allowed to update
-	if _, err := phase.CanUpdate(); err != nil {
-		ctx.JSON(400, gin.H{"error": err.Error()})
-		return
-	}
-
-	// update the policy
-	if cmd.Policy != nil {
-		phase.Policy.UpdatePolicy(cmd.Policy)
-	}
-	if err := phase.Policy.Validate(); err != nil {
+	// The phase decides whether its policy may change now: not once it has
+	// ended, and not on a sunrise that has started (ADR 0026 decision 5).
+	if err := phase.UpdatePolicy(cmd.Policy, time.Now().UTC()); err != nil {
 		ctx.JSON(400, gin.H{"error": err.Error()})
 		return
 	}

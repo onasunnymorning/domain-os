@@ -1,6 +1,6 @@
 # ADR 0026 — Rights protection at launch: sunrise, claims and the trademark record
 
-- **Status:** Accepted (2026-12-14). Nothing is implemented yet; the model is roadmap 9b
+- **Status:** Accepted (2026-12-14). Decisions 1 to 3 and 5 are in the model (the launch plan, claims coverage, the started sunrise); decisions 4 and 6 to 9 are the second half of roadmap 9b
 - **Date:** 2026-12-13
 - **Deciders:** Platform / Registry
 - **Amends:** [ADR 0024](0024-launch-phases-and-epp-launch-extension.md) §1 (`claims` is no longer a launch mode; the mark settings freeze when a sunrise starts) and §4.2 (what the `LaunchVerifier` port is)
@@ -56,7 +56,7 @@ What fits and stays: `Phase` and its `[starts, ends)` window, the GA and Launch 
 
    On the wire nothing is lost. `<launch:phase>claims</launch:phase>` remains what a registrar sends with a notice (RFC 8334 §2.3): it resolves to the phase in force, GA when no `name` is given and the launch phase named when one is. A create of a covered, listed label with no notice is refused, whatever extension it carries.
 
-   **Each phase shows its coverage, and stores none.** An operator reads a launch phase by phase, so `TLD.ClaimsCoverageOf(phase)` answers for any phase of the TLD: covered throughout, covered until an instant, covered from an instant, or not covered. It is computed from the claims window and the phase's own window every time it is asked, and the API and the UI show it on the phase. A sunrise phase answers "not applicable". Nothing about claims is written on a phase, so two phases in force at the same instant can never disagree, and moving a phase boundary for a reason of price never changes what is covered.
+   **Each phase shows its coverage, and stores none.** An operator reads a launch phase by phase, so `TLD.ClaimsCoverageOf(phase)` answers for any phase of the TLD: covered throughout, covered partly (from an instant, until an instant, or both), or not covered. It is computed from the claims window and the phase's own window every time it is asked, and the API and the UI show it on the phase. A sunrise phase answers "not applicable". Nothing about claims is written on a phase, so two phases in force at the same instant can never disagree, and moving a phase boundary for a reason of price never changes what is covered.
 
 2. **A TLD has a launch plan.** `entities.LaunchPlan` is one value per TLD, stored in typed columns (ADR 0018):
 

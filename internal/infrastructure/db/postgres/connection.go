@@ -23,6 +23,9 @@ func AutoMigrate(db *gorm.DB) error {
 	if err := prepareLifecyclePolicies(db); err != nil {
 		return err
 	}
+	if err := retireClaimsModePhases(db); err != nil {
+		return err
+	}
 	err := db.AutoMigrate(
 		&LifecyclePolicyRecord{},
 		&IANARegistrar{},

@@ -1,12 +1,13 @@
 # TLD phases
 
-A **phase** is a window of time in a TLD's life with its own rules and its own prices. A TLD is a list of phases; at any moment the registry asks "which phase is in force?" and applies that phase's settings to the command in front of it. Decisions: [ADR 0023](adr/0023-configurable-domain-lifecycle.md) (lifecycle), [ADR 0024](adr/0024-launch-phases-and-epp-launch-extension.md) (launch phases), boundary semantics in [PHASE_CONTINUITY_SEMANTICS.md](PHASE_CONTINUITY_SEMANTICS.md).
+A **phase** is a window of time in a TLD's life with its own rules and its own prices. A TLD is a list of phases; at any moment the registry asks "which phase is in force?" and applies that phase's settings to the command in front of it. Decisions: [ADR 0023](adr/0023-configurable-domain-lifecycle.md) (lifecycle), [ADR 0024](adr/0024-launch-phases-and-epp-launch-extension.md) (launch phases), [ADR 0026](adr/0026-rights-protection-at-launch.md) (the launch plan and claims), boundary semantics in [PHASE_CONTINUITY_SEMANTICS.md](PHASE_CONTINUITY_SEMANTICS.md).
 
 ## How phases work
 
 - **Two types.** *GA* (general availability) phases are the TLD's steady state; they may not overlap, and the one active now governs every renewal, transfer, delete, restore and expiry, and a registration that names no launch phase. *Launch* phases (open, landrush, …) may overlap each other and GA. They govern how a name is *obtained*, never its later lifecycle.
 - **Which phase takes a registration.** One rule (`TLD.RegistrationContextAt`): no phase named means the current GA phase; a launch phase may be named by its name, its mode, or both, and must be active. A mode that matches two active phases is ambiguous and the registrar must name one. GA is never named.
 - **A window is `[starts, ends)`.** The start is inclusive, the end exclusive, so a phase can end at the exact instant the next begins with no gap and no overlap. `ends` may be empty (open-ended). A request at the boundary belongs to the next phase.
+- **Phases need not touch.** A stretch with no phase in force is a quiet period: registrations are refused (`ErrNoActivePhase`) until the next phase starts. Nothing requires one, and nothing forbids one.
 - **The phase at the moment of the event decides.** A domain registered under one phase is expired, renewed and purged under whichever phase is current then. Dates already written to a domain (`addPeriodEnd`, `redemptionPeriodEnd`, `purgeDate`) are absolute and are never recomputed when a phase changes.
 - **Changing rules.** A phase can be edited until it has ended; a historic phase is immutable, and only a future phase can be deleted. The orderly way to change rules from a known instant is a **phase roll**: end the current GA phase and start a new one at that timestamp (`PUT /tlds/{tld}/phases/{phase}/end`, then `POST /tlds/{tld}/phases`).
 - **A TLD with an active phase cannot be deleted.**
@@ -36,11 +37,25 @@ A **phase** is a window of time in a TLD's life with its own rules and its own p
 
 | Parameter | Values | Effect |
 |---|---|---|
-| `mode` | `open`, `landrush`, `custom`, `sunrise`, `claims` | the RFC 8334 phase a registrar names; fixed once the phase has started |
+| `mode` | `open`, `landrush`, `custom`, `sunrise` | the RFC 8334 phase a registrar names; fixed once the phase has started. `claims` is not a mode (see the launch plan below) |
 | `model` | `first-come`, `application` | register at once, or file an application the operator allocates later; fixed once the phase has started or has applications |
-| `acceptSignedMarks`, `acceptCodeMarks`, `retainMarks` | bool | trademark evidence a sunrise accepts, and whether marks are kept with applications |
+| `acceptSignedMarks`, `acceptCodeMarks`, `retainMarks` | bool | trademark evidence a sunrise accepts, and whether marks are kept with applications; fixed once a sunrise has started |
 
-Sunrise and claims phases can be planned and priced, but registrations in them are refused (EPP 2306) until trademark verification lands.
+A sunrise can be planned and priced, but registrations in it are refused (EPP 2306) until trademark verification lands (roadmap 9c). A sunrise that has started is fixed: it ends no earlier than it was going to, and its phase policy, like its mode, model and mark settings, no longer changes.
+
+**Launch plan** (one per TLD, optional; [ADR 0026](adr/0026-rights-protection-at-launch.md)). The plan says what the TLD owes in rights protection at launch and holds the one thing about claims that is stored. A TLD with no plan owes nothing. It is in the model and the database; the API and the UI for it are roadmap 9f.
+
+| Parameter | Values | Effect |
+|---|---|---|
+| `basis` | `standard`, `exempt-brand`, `exempt-code-of-conduct`, `not-applicable` | why the TLD owes a sunrise and a claims period, or does not |
+| `ruleset` | `2012`, `2026` | which round's rules apply: how old a claims notice's acceptance may be (48 hours, 12 months) and the notice version |
+| `sunriseType` | `start-date`, `end-date` | governs every sunrise phase: at least 30 days, or at least 60 days and by application; fixed once a sunrise has started |
+| `claims` | a `[starts, ends)` window, or none | when registrations are under claims; once started it keeps its start and is never shortened or removed |
+
+- **Claims is coverage, not a phase.** A registration needs a claims notice when its label is on the Clearinghouse's list and the claims window covers the instant (`TLD.ClaimsRequiredAt`), whichever phase governs. A sunrise registration rests on a signed mark and never needs one. Each phase *shows* its coverage (`TLD.ClaimsCoverageOf`: throughout, partly, none, or not applicable for a sunrise) and stores none.
+- **General Registration** is derived, never stored: the start of the TLD's first GA phase.
+- **The plan checks itself** (`LaunchPlan.Check`). A change to a phase or to the plan is refused when it would cause one of these, each a MUST of ICANN's TMCH Requirements: a sunrise shorter than its type's minimum; an end-date sunrise that registers first come; a sunrise still open when General Registration begins; a claims window that begins after General Registration or ends less than 90 days into it; a Limited Registration Period (the time a launch phase that is not a sunrise spends between the start of the sunrise and General Registration, whenever the phase opened) with a part outside the claims window. A refusal the TLD already has never blocks another change, so a plan can be mended one step at a time.
+- **Warnings are never enforced**: the notice periods to ICANN (30 days before a start-date sunrise, 4 before a Limited Registration Period or the claims window), a `standard` TLD with no sunrise or no claims window yet, and an exempt TLD that plans either.
 
 **Lifecycle policy** (a named, platform-wide record; the phase names one, default `gtld-standard`; edit under `/lifecycle-policies`, permission `registry:policy:admin`; assign with `PUT …/lifecycle-policy`)
 

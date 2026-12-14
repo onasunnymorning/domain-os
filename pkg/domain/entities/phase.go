@@ -2,6 +2,7 @@ package entities
 
 import (
 	"errors"
+	"reflect"
 	"strings"
 	"time"
 
@@ -102,7 +103,9 @@ func NewPhase(name, phaseType string, start time.Time) (*Phase, error) {
 // (ErrLaunchModeFrozen); the registration model once it has started or has
 // applications (ErrLaunchModelFrozen), since applications already taken
 // cannot become registrations or the reverse. The mark settings may change
-// until the phase ends, as prices and fees may.
+// until a sunrise starts and not after (ErrSunriseMarksFrozen, ADR 0026
+// decision 5); on any other phase they mean nothing and may change until
+// it ends.
 func (p *Phase) SetLaunchSettings(s LaunchSettings, now time.Time, hasApplications bool) error {
 	if p.Type != PhaseTypeLaunch {
 		return ErrLaunchSettingsOnGA
@@ -119,8 +122,40 @@ func (p *Phase) SetLaunchSettings(s LaunchSettings, now time.Time, hasApplicatio
 	if (p.HasStartedAt(now) || hasApplications) && s.Model != p.Launch.Model {
 		return ErrLaunchModelFrozen
 	}
+	if p.IsSunrise() && p.HasStartedAt(now) && !s.sameMarks(p.Launch) {
+		return ErrSunriseMarksFrozen
+	}
 	p.Launch = s
 	return nil
+}
+
+// UpdatePolicy applies the fields set in update to the phase's policy as of
+// now (PhasePolicy.UpdatePolicy) and validates the result. Not on a phase
+// that has ended (ErrUpdateHistoricPhase), and not on a sunrise that has
+// started if anything would change (ErrSunrisePolicyFrozen, ADR 0026
+// decision 5): who may register what in a sunrise is fixed while it runs.
+// The phase is left as it was when the update is refused.
+func (p *Phase) UpdatePolicy(update *PhasePolicy, now time.Time) error {
+	if p.HasEndedAt(now) {
+		return ErrUpdateHistoricPhase
+	}
+	policy := p.Policy
+	if update != nil {
+		policy.UpdatePolicy(update)
+	}
+	if err := policy.Validate(); err != nil {
+		return err
+	}
+	if p.IsSunrise() && p.HasStartedAt(now) && !reflect.DeepEqual(policy, p.Policy) {
+		return ErrSunrisePolicyFrozen
+	}
+	p.Policy = policy
+	return nil
+}
+
+// IsSunrise reports whether the phase is a launch phase in sunrise mode.
+func (p *Phase) IsSunrise() bool {
+	return p.Type == PhaseTypeLaunch && p.Launch.Mode == LaunchModeSunrise
 }
 
 // Add a fee to the phase

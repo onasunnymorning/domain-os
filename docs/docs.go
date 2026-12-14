@@ -11181,6 +11181,17 @@ const docTemplate = `{
                 "ApplicationStatusInvalid"
             ]
         },
+        "entities.ClaimsWindow": {
+            "type": "object",
+            "properties": {
+                "ends": {
+                    "type": "string"
+                },
+                "starts": {
+                    "type": "string"
+                }
+            }
+        },
         "entities.Contact": {
             "type": "object",
             "properties": {
@@ -12407,16 +12418,52 @@ const docTemplate = `{
                 "open",
                 "landrush",
                 "custom",
-                "sunrise",
-                "claims"
+                "sunrise"
             ],
             "x-enum-varnames": [
                 "LaunchModeOpen",
                 "LaunchModeLandrush",
                 "LaunchModeCustom",
-                "LaunchModeSunrise",
-                "LaunchModeClaims"
+                "LaunchModeSunrise"
             ]
+        },
+        "entities.LaunchPlan": {
+            "type": "object",
+            "properties": {
+                "basis": {
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/entities.RPMBasis"
+                        }
+                    ],
+                    "example": "standard"
+                },
+                "claims": {
+                    "description": "Claims is the claims window; nil when the TLD has none.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/entities.ClaimsWindow"
+                        }
+                    ]
+                },
+                "ruleset": {
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/entities.RPMRuleset"
+                        }
+                    ],
+                    "example": "2026"
+                },
+                "sunriseType": {
+                    "description": "SunriseType governs every sunrise phase of the TLD; empty while the\nTLD plans none.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/entities.SunriseType"
+                        }
+                    ],
+                    "example": "start-date"
+                }
+            }
         },
         "entities.LaunchSettings": {
             "type": "object",
@@ -13006,6 +13053,32 @@ const docTemplate = `{
                 }
             }
         },
+        "entities.RPMBasis": {
+            "type": "string",
+            "enum": [
+                "standard",
+                "exempt-brand",
+                "exempt-code-of-conduct",
+                "not-applicable"
+            ],
+            "x-enum-varnames": [
+                "RPMBasisStandard",
+                "RPMBasisExemptBrand",
+                "RPMBasisExemptCodeOfConduct",
+                "RPMBasisNotApplicable"
+            ]
+        },
+        "entities.RPMRuleset": {
+            "type": "string",
+            "enum": [
+                "2012",
+                "2026"
+            ],
+            "x-enum-varnames": [
+                "RPMRuleset2012",
+                "RPMRuleset2026"
+            ]
+        },
         "entities.Registrar": {
             "type": "object",
             "properties": {
@@ -13580,6 +13653,17 @@ const docTemplate = `{
                 }
             }
         },
+        "entities.SunriseType": {
+            "type": "string",
+            "enum": [
+                "start-date",
+                "end-date"
+            ],
+            "x-enum-varnames": [
+                "SunriseTypeStartDate",
+                "SunriseTypeEndDate"
+            ]
+        },
         "entities.TLD": {
             "type": "object",
             "properties": {
@@ -13601,6 +13685,14 @@ const docTemplate = `{
                 "Name": {
                     "description": "ASCII name of the TLD (aka A-label)",
                     "type": "string"
+                },
+                "LaunchPlan": {
+                    "description": "LaunchPlan is what the TLD owes in rights protection at launch and\nits claims window (ADR 0026); nil when it has no plan and owes\nnothing.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/entities.LaunchPlan"
+                        }
+                    ]
                 },
                 "Phases": {
                     "description": "Phases is a slice of phases for the TLD",

@@ -22,8 +22,9 @@ export interface PhasePolicy {
 }
 
 // What kind of launch phase a phase is and how it registers (ADR 0024).
-// Sunrise and claims phases are not yet served over EPP.
-export type LaunchMode = 'open' | 'landrush' | 'custom' | 'sunrise' | 'claims';
+// A sunrise is not yet served over EPP. Claims is not a mode: it is the
+// TLD's claims window (ADR 0026).
+export type LaunchMode = 'open' | 'landrush' | 'custom' | 'sunrise';
 export type RegistrationModel = 'first-come' | 'application';
 
 export interface LaunchSettings {
@@ -39,7 +40,6 @@ export const LAUNCH_MODES: { value: LaunchMode; label: string; hint: string; ser
   { value: 'landrush', label: 'Landrush', hint: 'Early access, usually at a premium', servedOverEPP: true },
   { value: 'custom', label: 'Custom', hint: 'A phase of your own; registrars name it', servedOverEPP: true },
   { value: 'sunrise', label: 'Sunrise', hint: 'Trademark holders first; not yet served over EPP', servedOverEPP: false },
-  { value: 'claims', label: 'Claims', hint: 'A claims period; not yet served over EPP', servedOverEPP: false },
 ];
 
 export const REGISTRATION_MODELS: { value: RegistrationModel; label: string; hint: string }[] = [

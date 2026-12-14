@@ -775,7 +775,7 @@ export function PhaseCreateConversation({ tldName, open, onClose, existingPhases
             <SystemBubble icon={Rocket}>
               What kind of launch phase is it, and how does it register?
               <span className="text-muted-foreground block mt-1 text-[11px] leading-relaxed">
-                The mode is fixed once the phase starts; the model once it starts or has applications. Sunrise and claims phases are not yet served over EPP.
+                The mode is fixed once the phase starts; the model once it starts or has applications. A sunrise is not yet served over EPP.
               </span>
             </SystemBubble>
           )}

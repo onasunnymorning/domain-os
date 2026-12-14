@@ -87,7 +87,9 @@ func (svc *PhaseService) SetLaunchSettings(ctx context.Context, scope entities.R
 			return nil, err
 		}
 	}
-	phase, err := svc.phaseRepo.GetPhaseByTLDAndName(ctx, cmd.TLDName, cmd.PhaseName)
+	// The TLD decides with its launch plan (ADR 0026): a phase made a
+	// sunrise is checked against the plan as a sunrise added is.
+	tld, err := svc.tldRepo.GetByName(ctx, cmd.TLDName, false)
 	if err != nil {
 		return nil, err
 	}
@@ -99,9 +101,17 @@ func (svc *PhaseService) SetLaunchSettings(ctx context.Context, scope entities.R
 		}
 		hasApplications = n > 0
 	}
-	if err := phase.SetLaunchSettings(cmd.LaunchSettings, time.Now().UTC(), hasApplications); err != nil {
+	decided, err := tld.SetPhaseLaunchSettings(entities.ClIDType(cmd.PhaseName), cmd.LaunchSettings, time.Now().UTC(), hasApplications)
+	if err != nil {
 		return nil, err
 	}
+	// The TLD was read without prices and fees; the phase answered carries
+	// them, as before.
+	phase, err := svc.phaseRepo.GetPhaseByTLDAndName(ctx, cmd.TLDName, cmd.PhaseName)
+	if err != nil {
+		return nil, err
+	}
+	phase.Launch = decided.Launch
 	return svc.UpdatePhase(ctx, phase)
 }
 

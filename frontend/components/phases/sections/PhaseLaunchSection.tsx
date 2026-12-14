@@ -168,7 +168,7 @@ export function PhaseLaunchSection({ phase, tldName, onRefetch }: PhaseLaunchSec
           <p className="text-[11px] text-red-700 dark:text-red-400">A sunrise must accept signed marks or code marks.</p>
         )}
         <p className="text-[11px] text-muted-foreground">
-          Sunrise and claims phases are not yet served over EPP: registrars are answered 2306 until trademark verification lands.
+          A sunrise is not yet served over EPP: registrars are answered 2306 until trademark verification lands.
         </p>
       </div>
     </div>

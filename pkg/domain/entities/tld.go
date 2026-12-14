@@ -1,6 +1,7 @@
 package entities
 
 import (
+	"fmt"
 	"strings"
 	"time"
 
@@ -53,6 +54,10 @@ type TLD struct {
 	EnableDNS bool `json:"EnableDNS"`
 	// Phases is a slice of phases for the TLD
 	Phases []Phase `json:"Phases"`
+	// LaunchPlan is what the TLD owes in rights protection at launch and
+	// its claims window (ADR 0026); nil when it has no plan and owes
+	// nothing.
+	LaunchPlan *LaunchPlan `json:"LaunchPlan,omitempty"`
 	// DomainCount represents the domain count of this TLD for a specific context (like a registrar)
 	DomainCount int `json:"DomainCount"`
 	// RegistrarCount represents the number of accredited registrars for this TLD
@@ -118,8 +123,13 @@ func (t *TLD) checkGAPhaseCanBeAdded(new_phase *Phase) error {
 	return nil
 }
 
-// AddPhase Adds a phase to the TLD. Will return an error if the phase name already exists or if a GA Phase overlaps with an existing GA Phase.
+// AddPhase Adds a phase to the TLD. Will return an error if the phase name already exists or if a GA Phase overlaps with an existing GA Phase,
+// or if the phase would break the TLD's launch plan (ErrLaunchPlanRefused, ADR 0026).
 func (t *TLD) AddPhase(p *Phase) error {
+	return t.planned(time.Now().UTC(), func() error { return t.addPhase(p) })
+}
+
+func (t *TLD) addPhase(p *Phase) error {
 	// Error our quickly if the phase name already exists
 	if err := t.checkPhaseNameExists(p.Name); err != nil {
 		return err
@@ -177,7 +187,12 @@ func (t *TLD) ActiveLaunchPhases(mode LaunchMode, now time.Time) []Phase {
 }
 
 // DeletePhase deletes a phase from the TLD. Only future phases can be deleted. We keep current and histric phases for tracability. Will return an error if the phase is the current phase or if the phase is in the past. Only an exact match will delete the phase (ClIDType is case sensitive).
+// Deleting a phase can break the launch plan too (the first GA phase is when General Registration begins): ErrLaunchPlanRefused.
 func (t *TLD) DeletePhase(pn ClIDType) error {
+	return t.planned(time.Now().UTC(), func() error { return t.deletePhase(pn) })
+}
+
+func (t *TLD) deletePhase(pn ClIDType) error {
 	phase, err := t.FindPhaseByName(pn)
 	// TODO: Make idempotent?
 	if err != nil {
@@ -210,13 +225,28 @@ func (t *TLD) FindPhaseByName(pn ClIDType) (*Phase, error) {
 }
 
 // EndPhase sets an end date to a phase. The end date must be in the future and after the start date. Returns an error if the end date is in the past or before the start date. Timestamps are converted to UTC.
+// A sunrise that has started ends no earlier than it was going to (ErrSunriseShortened, ADR 0026 decision 5), and the new end must not break the launch plan (ErrLaunchPlanRefused).
 func (t *TLD) EndPhase(pn ClIDType, endTime time.Time) (*Phase, error) {
+	now := time.Now().UTC()
+	if err := t.planned(now, func() error {
+		_, err := t.endPhase(pn, endTime, now)
+		return err
+	}); err != nil {
+		return nil, err
+	}
+	return t.FindPhaseByName(pn)
+}
+
+func (t *TLD) endPhase(pn ClIDType, endTime time.Time, now time.Time) (*Phase, error) {
 	phase, err := t.FindPhaseByName(pn)
 	if err != nil {
 		return nil, err
 	}
 	if !IsUTC(endTime) {
 		return nil, ErrTimeStampNotUTC
+	}
+	if phase.IsSunrise() && phase.HasStartedAt(now) && phase.Ends != nil && endTime.Before(*phase.Ends) {
+		return nil, fmt.Errorf("%w: %s ends on %s", ErrSunriseShortened, pn, phase.Ends.Format(time.RFC3339))
 	}
 	// If there is no end date, we can set it
 	if phase.Ends == nil {
@@ -279,6 +309,16 @@ func (t *TLD) checkPhaseEndUpdate(pn ClIDType, new_end time.Time) error {
 
 // Remove end date of a phase
 func (t *TLD) UnSetPhaseEnd(pn ClIDType) (*Phase, error) {
+	if err := t.planned(time.Now().UTC(), func() error {
+		_, err := t.unSetPhaseEnd(pn)
+		return err
+	}); err != nil {
+		return nil, err
+	}
+	return t.FindPhaseByName(pn)
+}
+
+func (t *TLD) unSetPhaseEnd(pn ClIDType) (*Phase, error) {
 	phase, err := t.FindPhaseByName(pn)
 	if err != nil {
 		return nil, err
@@ -372,4 +412,21 @@ func (t *TLD) ToggleAllowEscrowImport(newValue bool) error {
 // ToggleEnableDNS sets the EnableDNS field of the TLD
 func (t *TLD) ToggleEnableDNS(newValue bool) {
 	t.EnableDNS = newValue
+}
+
+// SetPhaseLaunchSettings replaces the launch settings of the TLD's phase pn
+// as of now (Phase.SetLaunchSettings) and refuses settings that would break
+// the launch plan (ErrLaunchPlanRefused): turning a phase into a sunrise is
+// a change to the plan as much as adding one is.
+func (t *TLD) SetPhaseLaunchSettings(pn ClIDType, s LaunchSettings, now time.Time, hasApplications bool) (*Phase, error) {
+	if err := t.planned(now, func() error {
+		phase, err := t.FindPhaseByName(pn)
+		if err != nil {
+			return err
+		}
+		return phase.SetLaunchSettings(s, now, hasApplications)
+	}); err != nil {
+		return nil, err
+	}
+	return t.FindPhaseByName(pn)
 }
