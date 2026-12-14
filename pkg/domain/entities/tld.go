@@ -323,6 +323,12 @@ func (t *TLD) unSetPhaseEnd(pn ClIDType) (*Phase, error) {
 	if err != nil {
 		return nil, err
 	}
+	// A started sunrise keeps its end: without one, EndPhase would accept
+	// an earlier end in a second write (ADR 0026 decision 5). It is
+	// extended by giving it a later end.
+	if phase.IsSunrise() && phase.HasStartedAt(time.Now().UTC()) && phase.Ends != nil {
+		return nil, fmt.Errorf("%w: %s keeps an end; give it a later one to extend it", ErrSunriseShortened, pn)
+	}
 	err = t.checkPhaseEndUnset(pn)
 	if err != nil {
 		return nil, err

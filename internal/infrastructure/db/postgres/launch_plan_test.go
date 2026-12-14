@@ -85,3 +85,41 @@ func TestRetireClaimsModePhases(t *testing.T) {
 
 	require.NoError(t, retireClaimsModePhases(tx), "a rerun finds none")
 }
+
+// TestLockTLDSerializes: a second transaction waits on the TLD's row lock
+// until the first ends, which is what keeps two plan-affecting writes from
+// each validating against a TLD the other is about to change.
+func (s *TLDSuite) TestLockTLDSerializes() {
+	t := s.T()
+	ctx := context.Background()
+	repo := NewGormTLDRepo(s.db)
+	tld, err := entities.NewTLD("locktest", "TLDSuiteRo")
+	require.NoError(t, err)
+	_ = repo.DeleteByName(ctx, testPlatformScope, "locktest")
+	require.NoError(t, repo.Create(ctx, tld))
+	defer func() { _ = repo.DeleteByName(ctx, testPlatformScope, "locktest") }()
+
+	first := s.db.Begin()
+	require.NoError(t, NewGormTLDRepo(first).LockTLD(ctx, "locktest"))
+
+	acquired := make(chan error, 1)
+	go func() {
+		second := s.db.Begin()
+		defer second.Rollback()
+		acquired <- NewGormTLDRepo(second).LockTLD(ctx, "locktest")
+	}()
+	select {
+	case <-acquired:
+		t.Fatal("the second writer took the lock while the first held it")
+	case <-time.After(300 * time.Millisecond):
+	}
+	require.NoError(t, first.Rollback().Error)
+	select {
+	case err := <-acquired:
+		require.NoError(t, err)
+	case <-time.After(5 * time.Second):
+		t.Fatal("the second writer never got the lock")
+	}
+
+	assert.NoError(t, repo.LockTLD(ctx, "no-such-tld"), "a TLD that does not exist locks nothing")
+}

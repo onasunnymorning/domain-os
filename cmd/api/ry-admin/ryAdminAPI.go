@@ -271,7 +271,8 @@ func main() {
 	phaseRepo := postgres.NewGormPhaseRepository(gormDB)
 	lifecyclePolicyRepo := postgres.NewLifecyclePolicyRepository(gormDB)
 	launchApplicationRepo := postgres.NewLaunchApplicationRepository(gormDB, repositoryID)
-	phaseService := appservices.NewPhaseService(phaseRepo, tldRepo, lifecyclePolicyRepo, launchApplicationRepo, eventPublisher)
+	phaseService := appservices.NewPhaseService(phaseRepo, tldRepo, lifecyclePolicyRepo, launchApplicationRepo, eventPublisher).
+		SerializePlanWrites(postgres.NewTransactor(gormDB), tldRepo)
 	// Fees
 	feeRepo := postgres.NewFeeRepository(gormDB)
 	feeService := appservices.NewFeeService(phaseRepo, feeRepo)

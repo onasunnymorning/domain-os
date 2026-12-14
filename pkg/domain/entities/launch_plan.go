@@ -507,8 +507,10 @@ func (t *TLD) planned(now time.Time, change func() error) error {
 // TLD did not already have (ErrLaunchPlanRefused). What has started is
 // fixed: the sunrise type once a sunrise has started (ErrSunriseTypeFrozen),
 // and a claims window that has started keeps its start, ends no earlier and
-// is not removed (ErrClaimsWindowShortened); an open-ended one may be given
-// an end that is still ahead.
+// is not removed (ErrClaimsWindowShortened). One that has an end keeps
+// having one: made open-ended, it could be given an earlier end in a second
+// write. One that started open-ended may be given an end that is still
+// ahead, or it could never end.
 func (t *TLD) SetLaunchPlan(plan *LaunchPlan, now time.Time) error {
 	if plan != nil {
 		if err := plan.Validate(); err != nil {
@@ -528,7 +530,7 @@ func (t *TLD) SetLaunchPlan(plan *LaunchPlan, now time.Time) error {
 			switch {
 			case newWindow == nil, !newWindow.Starts.Equal(w.Starts):
 				return ErrClaimsWindowShortened
-			case newWindow.Ends != nil && w.Ends != nil && newWindow.Ends.Before(*w.Ends):
+			case w.Ends != nil && (newWindow.Ends == nil || newWindow.Ends.Before(*w.Ends)):
 				return ErrClaimsWindowShortened
 			case newWindow.Ends != nil && w.Ends == nil && newWindow.Ends.Before(now):
 				return ErrClaimsWindowShortened
