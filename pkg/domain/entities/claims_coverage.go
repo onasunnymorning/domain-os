@@ -68,13 +68,46 @@ func (t *TLD) claimsWindowCovers(phase *Phase, at time.Time) bool {
 // list, and the TLD's claims window covers the instant or the name's own
 // does. A registration in a sunrise rests on a signed mark and never needs
 // one. Otherwise the phase does not matter, so a Limited Registration
-// Period, an early-access phase and GA are covered alike. name is the
-// released name's coverage, nil when it has none.
-func (t *TLD) ClaimsRequiredAt(phase *Phase, onDNL bool, name *NameClaimsCoverage, at time.Time) bool {
-	if !onDNL || (phase != nil && phase.IsSunrise()) {
+// Period, an early-access phase and GA are covered alike.
+//
+// listed is the label's entry on the DNL list, nil when it is not listed. A
+// label listed less than ClaimsGracePeriod ago needs no notice yet (RFC
+// 9361 §5.3.2): the registrar could not have known. name is the released
+// name's coverage, nil when it has none.
+func (t *TLD) ClaimsRequiredAt(phase *Phase, listed *DNLEntry, name *NameClaimsCoverage, at time.Time) bool {
+	if listed == nil || (phase != nil && phase.IsSunrise()) {
+		return false
+	}
+	if at.Sub(listed.InsertedAt) < ClaimsGracePeriod {
 		return false
 	}
 	return t.claimsWindowCovers(phase, at) || name.Covers(at)
+}
+
+// VerifyClaims is what a registration of label in phase at now must pass
+// when it is under claims (ClaimsRequiredAt): it comes from a registrar
+// that completed TMCH integration testing (ErrRegistrarNotTMCHTested), it
+// carries a notice (ErrClaimsNoticeRequired), and the notice verifies under
+// the plan's ruleset (ClaimsNotice.Verify). A registration not under claims
+// passes whatever it carries.
+func (t *TLD) VerifyClaims(phase *Phase, listed *DNLEntry, name *NameClaimsCoverage, registrar *Registrar, notice *ClaimsNotice, label string, now time.Time) error {
+	if !t.ClaimsRequiredAt(phase, listed, name, now) {
+		return nil
+	}
+	if registrar == nil || !registrar.TMCHTested() {
+		return ErrRegistrarNotTMCHTested
+	}
+	if notice == nil {
+		return fmt.Errorf("%w: %s", ErrClaimsNoticeRequired, label)
+	}
+	// A name covered only by its own window may belong to a TLD with no
+	// plan left to name a round; the current round is the stricter reading
+	// of none.
+	ruleset := RPMRuleset2026
+	if t.LaunchPlan != nil {
+		ruleset = t.LaunchPlan.Ruleset
+	}
+	return notice.Verify(ruleset, label, now)
 }
 
 // ClaimsCoverageState is how much of a phase the claims window covers.

@@ -394,12 +394,14 @@ func (s TMCHSetStatus) SinceFetch(now time.Time) time.Duration {
 	return now.Sub(s.FetchedAt)
 }
 
-// TMCHStatus is the freshness of the three sets. A set never fetched is
-// nil.
+// TMCHStatus is the freshness of the sets. A set never fetched is nil. CRL
+// is the TMCH CA's certificate revocation list (TMVRevocationList, ADR
+// 0026), which nothing fetches yet.
 type TMCHStatus struct {
 	Certificates *TMCHSetStatus `json:"certificates"`
 	SMDRL        *TMCHSetStatus `json:"smdrl"`
 	DNL          *TMCHSetStatus `json:"dnl"`
+	CRL          *TMCHSetStatus `json:"crl,omitempty"`
 }
 
 // Set returns the status of the named set, ErrTMCHSetUnknown for any other
@@ -413,6 +415,8 @@ func (s TMCHStatus) Set(name string) (*TMCHSetStatus, error) {
 		set = s.SMDRL
 	case TMCHSetDNL:
 		set = s.DNL
+	case TMCHSetCRL:
+		set = s.CRL
 	default:
 		return nil, fmt.Errorf("%w: %s", ErrTMCHSetUnknown, name)
 	}
@@ -433,6 +437,8 @@ func NewTMCHRefreshEvent(source string, status TMCHSetStatus) (DomainEvent, erro
 		eventType = EventTMCHSMDRLRefreshed
 	case TMCHSetDNL:
 		eventType = EventTMCHDNLRefreshed
+	case TMCHSetCRL:
+		eventType = EventTMCHCRLRefreshed
 	default:
 		return DomainEvent{}, fmt.Errorf("%w: %s", ErrTMCHSetUnknown, status.Set)
 	}

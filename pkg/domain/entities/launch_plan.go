@@ -43,6 +43,12 @@ var (
 	// ErrLimitedRegistrationUncovered: a Limited Registration Period with a
 	// part outside the claims window.
 	ErrLimitedRegistrationUncovered = errors.New("a Limited Registration Period is not under claims throughout")
+	// ErrSunriseUnsettled: a registration or allocation in another phase
+	// while a sunrise of the TLD is open or has an application not final.
+	ErrSunriseUnsettled = errors.New("the sunrise is not settled; nothing else is registered or allocated until it is")
+	// ErrSunriseStillOpen: an allocation in an End-Date sunrise before it
+	// has closed.
+	ErrSunriseStillOpen = errors.New("an End-Date sunrise allocates nothing before it closes")
 	// ErrSunriseShortened: a sunrise that has started ends no earlier than
 	// it was going to.
 	ErrSunriseShortened = errors.New("a sunrise that has started cannot be shortened")
@@ -533,4 +539,47 @@ func (t *TLD) SetLaunchPlan(plan *LaunchPlan, now time.Time) error {
 		t.LaunchPlan = plan.clone()
 		return nil
 	})
+}
+
+// SunriseSettledFor is the rule that sunrise settles first (ADR 0026
+// decision 4, TMCH Requirements §2.2.4): while a sunrise of the TLD has
+// started and has not closed, or has an application that is not final, no
+// name is registered or allocated in any other phase (ErrSunriseUnsettled).
+// It holds for both sunrise types. A registration or allocation in a
+// sunrise itself passes, and so does one by the operator acting as
+// registrar. Intake is not asked here: another phase may collect
+// applications while the sunrise runs.
+//
+// openSunriseApplications says whether any sunrise of the TLD has an
+// application that is not final. A TLD with no plan is not gated.
+func (t *TLD) SunriseSettledFor(phase *Phase, registrar *Registrar, openSunriseApplications bool, now time.Time) error {
+	if t.LaunchPlan == nil || (phase != nil && phase.IsSunrise()) {
+		return nil
+	}
+	if registrar != nil && registrar.IsOperatorActingAsRegistrar() {
+		return nil
+	}
+	for _, s := range t.sunrisePhases() {
+		if s.IsActiveAt(now) {
+			return fmt.Errorf("%w: %s is open", ErrSunriseUnsettled, s.Name)
+		}
+	}
+	if openSunriseApplications {
+		return fmt.Errorf("%w: a sunrise application is not final", ErrSunriseUnsettled)
+	}
+	return nil
+}
+
+// SunriseAllocatesAt reports whether a name may be allocated in phase at
+// now: an End-Date sunrise allocates nothing before it closes
+// (ErrSunriseStillOpen, TMCH Requirements §2.2.1). Every other phase, and a
+// TLD with no plan, allocates as before.
+func (t *TLD) SunriseAllocatesAt(phase *Phase, now time.Time) error {
+	if t.LaunchPlan == nil || phase == nil || !phase.IsSunrise() || t.LaunchPlan.SunriseType != SunriseTypeEndDate {
+		return nil
+	}
+	if !phase.HasEndedAt(now) {
+		return fmt.Errorf("%w: %s", ErrSunriseStillOpen, phase.Name)
+	}
+	return nil
 }

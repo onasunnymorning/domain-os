@@ -82,8 +82,26 @@ type Registrar struct {
 	RdapBaseURL URL
 	CreatedAt   time.Time
 	UpdatedAt   time.Time
+	// TMCHTestedAt is when the registrar completed integration testing with
+	// the Trademark Clearinghouse; nil while it has not. A registration
+	// under claims from a registrar that has not is refused (TMCH
+	// Requirements §1.4, ADR 0026).
+	TMCHTestedAt *time.Time
 	// The TLDs the registrar is accredited for
 	TLDs []*TLD
+}
+
+// TMCHTested reports whether the registrar completed TMCH integration
+// testing.
+func (r *Registrar) TMCHTested() bool { return r.TMCHTestedAt != nil }
+
+// IsOperatorActingAsRegistrar reports whether the registrar is one of the
+// accounts a Registry Operator registers its own names under (IANA IDs
+// 9998 and 9999), which the rule that sunrise settles first exempts (TMCH
+// Requirements §2.2.4).
+func (r *Registrar) IsOperatorActingAsRegistrar() bool {
+	_, ok := TLDScopedReservedGurIDs[r.GurID]
+	return ok
 }
 
 // RegistrarListItem is a subset of the Registrar object that is used in lists (e.g. list all registrars) when the full object is not needed
