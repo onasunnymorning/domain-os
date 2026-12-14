@@ -108,6 +108,15 @@ func (s *TLDSuite) TestLockTLDSerializes() {
 		defer second.Rollback()
 		acquired <- NewGormTLDRepo(second).LockTLD(ctx, "locktest")
 	}()
+	// A domain insert's foreign-key check (KEY SHARE on the TLD's row) does
+	// not wait for a phase write.
+	var seen []string
+	fk := s.db.Begin()
+	require.NoError(t, fk.Exec("SET LOCAL lock_timeout = '2s'").Error)
+	require.NoError(t, fk.Raw("SELECT name FROM tlds WHERE name = ? FOR KEY SHARE", "locktest").Scan(&seen).Error)
+	require.NoError(t, fk.Rollback().Error)
+	assert.Equal(t, []string{"locktest"}, seen)
+
 	select {
 	case err := <-acquired:
 		t.Fatalf("the second writer did not wait for the first (its lock call returned %v)", err)
