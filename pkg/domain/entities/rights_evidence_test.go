@@ -248,6 +248,13 @@ func TestSignedMark_Verify(t *testing.T) {
 		assert.ErrorIs(t, m.Verify(f.trust, "brand", late), ErrTMCHCertificatesExpired)
 	})
 
+	t.Run("a revocation list past its next update refuses", func(t *testing.T) {
+		// The list in the fixture is due again 23 hours from now.
+		require.NoError(t, mark(nil).Verify(f.trust, "brand", now.Add(22*time.Hour)))
+		assert.ErrorIs(t, mark(nil).Verify(f.trust, "brand", now.Add(23*time.Hour)), ErrTMVRevocationListExpired)
+		assert.ErrorIs(t, mark(nil).Verify(f.trust, "brand", now.Add(-2*time.Hour)), ErrTMVRevocationListExpired, "nor before it was issued")
+	})
+
 	t.Run("another CA's revocation list does not clear a certificate", func(t *testing.T) {
 		// Two CAs in the bundle. The validator is revoked by its own CA;
 		// the other CA's list, which is empty, must not pass it.
@@ -311,6 +318,19 @@ func TestTMVRevocationList(t *testing.T) {
 		_, err = NewTMVRevocationList(f.crlDER(t, other, key, now), ca, "test", now)
 		assert.ErrorIs(t, err, ErrTMVRevocationListInvalid)
 	})
+	t.Run("a list outside its validity is not stored", func(t *testing.T) {
+		_, err := NewTMVRevocationList(der, ca, "test", now.Add(23*time.Hour))
+		assert.ErrorIs(t, err, ErrTMVRevocationListExpired)
+		_, err = NewTMVRevocationList(der, ca, "test", now.Add(-2*time.Hour))
+		assert.ErrorIs(t, err, ErrTMVRevocationListExpired)
+		assert.True(t, list.ValidAt(now))
+		assert.False(t, list.ValidAt(now.Add(23*time.Hour)))
+
+		// The standard library will not issue a list with no nextUpdate,
+		// so that refusal is covered by ValidAt alone.
+		assert.False(t, (&TMVRevocationList{GeneratedAt: now.Add(-time.Hour)}).ValidAt(now))
+	})
+
 	t.Run("what is not a list, and no CA to check it with", func(t *testing.T) {
 		_, err := NewTMVRevocationList([]byte("not a crl"), ca, "test", now)
 		assert.ErrorIs(t, err, ErrTMVRevocationListInvalid)
@@ -410,6 +430,29 @@ func TestTrademarkRecord(t *testing.T) {
 			registered.Reporting = unknown
 			assert.ErrorIs(t, registered.Validate(), ErrInvalidTrademarkRecord)
 		}
+
+		// Registered without a domain, a domain without a registration,
+		// and reported without a time or a time without a report.
+		good := *r
+		require.NoError(t, good.Registered(roid, now))
+		require.NoError(t, good.Validate())
+		noDomain := good
+		noDomain.DomainRoID = ""
+		assert.ErrorIs(t, noDomain.Validate(), ErrInvalidTrademarkRecord)
+		badDomain := good
+		badDomain.DomainRoID = "bad id"
+		assert.ErrorIs(t, badDomain.Validate(), ErrInvalidTrademarkRecord)
+		early := *r
+		early.DomainRoID = roid
+		assert.ErrorIs(t, early.Validate(), ErrInvalidTrademarkRecord)
+		noTime := good
+		noTime.Reporting = TrademarkReportingReported
+		assert.ErrorIs(t, noTime.Validate(), ErrInvalidTrademarkRecord)
+		stray := good
+		stray.ReportedAt = &now
+		assert.ErrorIs(t, stray.Validate(), ErrInvalidTrademarkRecord)
+		require.NoError(t, good.Reported(now.Add(time.Hour)))
+		require.NoError(t, good.Validate())
 	})
 }
 

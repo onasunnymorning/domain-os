@@ -53,6 +53,11 @@ var (
 	// ErrTMVRevocationListInvalid: a certificate revocation list that does
 	// not parse or was not signed by the TMCH CA.
 	ErrTMVRevocationListInvalid = errors.New("invalid TMCH certificate revocation list")
+	// ErrTMVRevocationListExpired: the stored certificate revocation list
+	// is outside its own validity (thisUpdate to nextUpdate). A list past
+	// its nextUpdate may be missing a revocation the CA has since
+	// published, so nothing is verified against it.
+	ErrTMVRevocationListExpired = errors.New("the TMCH certificate revocation list is outside its validity")
 )
 
 // SignatureCheck verifies a parsed file's XML signature with the public key
@@ -124,6 +129,11 @@ func (m *SignedMark) Verify(trust SMDTrust, label string, now time.Time) error {
 	}
 	// 4. The certificate has not been revoked, by the list of the CA that
 	// issued it: another CA's list not naming the serial says nothing.
+	// The list is checked against the clock here as well as when it was
+	// stored: a list can pass its nextUpdate in storage.
+	if !trust.Revoked.ValidAt(now) {
+		return fmt.Errorf("%w: issued %s, next due %s", ErrTMVRevocationListExpired, trust.Revoked.GeneratedAt.UTC().Format(time.RFC3339), trust.Revoked.NextUpdate.UTC().Format(time.RFC3339))
+	}
 	if trust.Revoked.Issuer != certificateFingerprint(issuer) {
 		return fmt.Errorf("%w: no revocation list from the CA that issued the signed mark's certificate", ErrTMCHDataMissing)
 	}
@@ -225,12 +235,26 @@ func NewTMVRevocationList(crl []byte, ca *TMCHCertificates, source string, now t
 	if i < 0 {
 		return nil, fmt.Errorf("%w: not signed by the TMCH CA", ErrTMVRevocationListInvalid)
 	}
+	// A list with no nextUpdate could never be told to be out of date, and
+	// one already outside its validity is not worth storing.
+	if list.NextUpdate.IsZero() {
+		return nil, fmt.Errorf("%w: no nextUpdate", ErrTMVRevocationListInvalid)
+	}
+	if now.Before(list.ThisUpdate) || !now.Before(list.NextUpdate) {
+		return nil, fmt.Errorf("%w: issued %s, next due %s", ErrTMVRevocationListExpired, list.ThisUpdate.UTC().Format(time.RFC3339), list.NextUpdate.UTC().Format(time.RFC3339))
+	}
 	serials := make([]string, 0, len(list.RevokedCertificateEntries))
 	for _, e := range list.RevokedCertificateEntries {
 		serials = append(serials, e.SerialNumber.Text(16))
 	}
 	sort.Strings(serials)
 	return &TMVRevocationList{Issuer: certificateFingerprint(issuers[i]), Serials: slices.Compact(serials), GeneratedAt: list.ThisUpdate.UTC(), NextUpdate: list.NextUpdate.UTC(), FetchedAt: now.UTC(), Source: source}, nil
+}
+
+// ValidAt reports whether now is within the list's validity: from its
+// thisUpdate until its nextUpdate.
+func (l *TMVRevocationList) ValidAt(now time.Time) bool {
+	return !now.Before(l.GeneratedAt) && !l.NextUpdate.IsZero() && now.Before(l.NextUpdate)
 }
 
 // Revoked reports whether the certificate with this serial number

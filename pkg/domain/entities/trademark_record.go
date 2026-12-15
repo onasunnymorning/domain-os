@@ -201,6 +201,19 @@ func (r *TrademarkRecord) Validate() error {
 	default:
 		return fmt.Errorf("%w: reporting state %q", ErrInvalidTrademarkRecord, r.Reporting)
 	}
+	// A registered record names its domain, and only a registered one
+	// does; a reported record says when, and only a reported one does.
+	if (r.RegisteredAt == nil) != (r.DomainRoID == "") {
+		return fmt.Errorf("%w: a registered record names its domain, and no other does", ErrInvalidTrademarkRecord)
+	}
+	if r.DomainRoID != "" {
+		if err := r.DomainRoID.Validate(); err != nil {
+			return fmt.Errorf("%w: domain: %w", ErrInvalidTrademarkRecord, err)
+		}
+	}
+	if (r.ReportedAt != nil) != (r.Reporting == TrademarkReportingReported) {
+		return fmt.Errorf("%w: a reported record says when it was reported, and no other does", ErrInvalidTrademarkRecord)
+	}
 	if (r.RegisteredAt == nil) != (r.Reporting == TrademarkReportingWaiting) {
 		return fmt.Errorf("%w: reporting %s does not fit its registration", ErrInvalidTrademarkRecord, r.Reporting)
 	}
