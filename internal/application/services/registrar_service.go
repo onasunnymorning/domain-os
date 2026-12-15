@@ -116,6 +116,11 @@ func (s *RegistrarService) Update(ctx context.Context, rar *entities.Registrar) 
 
 	// preserve read-only metadata fields from the previous state
 	rar.CreatedAt = previousRar.CreatedAt
+	// A profile update does not say whether the registrar passed TMCH
+	// testing: the marker stays as it was, whatever the update carries
+	// (ADR 0026). An update that left it out would otherwise clear it and
+	// turn a tested registrar's claims registrations away.
+	rar.TMCHTestedAt = previousRar.TMCHTestedAt
 
 	// update the registrar
 	updatedRar, err := s.registrarRepository.Update(ctx, rar)
