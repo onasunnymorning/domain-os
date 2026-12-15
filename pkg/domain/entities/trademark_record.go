@@ -104,6 +104,9 @@ func NewSunriseTrademarkRecord(mark *SignedMark, name, clid string, phase *Phase
 	}
 	notBefore, notAfter := mark.NotBefore.UTC(), mark.NotAfter.UTC()
 	r.SMDID, r.SMDNotBefore, r.SMDNotAfter = mark.ID, &notBefore, &notAfter
+	if err := r.Validate(); err != nil {
+		return nil, err
+	}
 	return r, nil
 }
 
@@ -119,6 +122,9 @@ func NewClaimsTrademarkRecord(notice ClaimsNotice, name, clid string, phase *Pha
 	}
 	notAfter, accepted := notice.NotAfter.UTC(), notice.AcceptedAt.UTC()
 	r.NoticeID, r.NoticeNotAfter, r.NoticeAcceptedAt = notice.ID, &notAfter, &accepted
+	if err := r.Validate(); err != nil {
+		return nil, err
+	}
 	return r, nil
 }
 
@@ -179,16 +185,27 @@ func (r *TrademarkRecord) Validate() error {
 	if err := r.ClID.Validate(); err != nil {
 		return fmt.Errorf("%w: registrar: %w", ErrInvalidTrademarkRecord, err)
 	}
-	sunrise := r.SMDID != "" && r.SMDNotBefore != nil && r.SMDNotAfter != nil
-	claims := r.NoticeID != "" && r.NoticeNotAfter != nil && r.NoticeAcceptedAt != nil
+	// Evidence of a kind is whole or absent: an ID with both its times, none
+	// of them zero. A half-filled set is neither, and is refused either way.
+	hasMark := r.SMDID != "" || r.SMDNotBefore != nil || r.SMDNotAfter != nil
+	hasNotice := r.NoticeID != "" || r.NoticeNotAfter != nil || r.NoticeAcceptedAt != nil
 	switch r.Kind {
 	case TrademarkRecordSunrise:
-		if !sunrise || r.NoticeID != "" {
+		if hasNotice {
 			return fmt.Errorf("%w: a sunrise record holds a signed mark and no notice", ErrInvalidTrademarkRecord)
 		}
+		if r.SMDID == "" || !timeSet(r.SMDNotBefore) || !timeSet(r.SMDNotAfter) {
+			return fmt.Errorf("%w: a sunrise record holds a signed mark's ID and validity", ErrInvalidTrademarkRecord)
+		}
+		if !r.SMDNotBefore.Before(*r.SMDNotAfter) {
+			return fmt.Errorf("%w: the signed mark's validity ends before it starts", ErrInvalidTrademarkRecord)
+		}
 	case TrademarkRecordClaims:
-		if !claims || r.SMDID != "" {
+		if hasMark {
 			return fmt.Errorf("%w: a claims record holds a notice and no signed mark", ErrInvalidTrademarkRecord)
+		}
+		if r.NoticeID == "" || !timeSet(r.NoticeNotAfter) || !timeSet(r.NoticeAcceptedAt) {
+			return fmt.Errorf("%w: a claims record holds a notice's ID, expiry and acceptance time", ErrInvalidTrademarkRecord)
 		}
 	default:
 		return fmt.Errorf("%w: kind %q", ErrInvalidTrademarkRecord, r.Kind)
@@ -211,6 +228,12 @@ func (r *TrademarkRecord) Validate() error {
 			return fmt.Errorf("%w: domain: %w", ErrInvalidTrademarkRecord, err)
 		}
 	}
+	if r.RegisteredAt != nil && r.RegisteredAt.IsZero() {
+		return fmt.Errorf("%w: no registration time", ErrInvalidTrademarkRecord)
+	}
+	if r.ReportedAt != nil && r.ReportedAt.IsZero() {
+		return fmt.Errorf("%w: no report time", ErrInvalidTrademarkRecord)
+	}
 	if (r.ReportedAt != nil) != (r.Reporting == TrademarkReportingReported) {
 		return fmt.Errorf("%w: a reported record says when it was reported, and no other does", ErrInvalidTrademarkRecord)
 	}
@@ -219,3 +242,6 @@ func (r *TrademarkRecord) Validate() error {
 	}
 	return nil
 }
+
+// timeSet reports whether t points at an instant that is not the zero time.
+func timeSet(t *time.Time) bool { return t != nil && !t.IsZero() }

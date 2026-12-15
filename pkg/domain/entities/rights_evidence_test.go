@@ -454,6 +454,59 @@ func TestTrademarkRecord(t *testing.T) {
 		require.NoError(t, good.Reported(now.Add(time.Hour)))
 		require.NoError(t, good.Validate())
 	})
+
+	t.Run("a constructor returns nothing Validate would refuse", func(t *testing.T) {
+		notice := ClaimsNotice{ID: "370d0b7c42", NotAfter: planDay(400), AcceptedAt: planDay(79)}
+		for name, build := range map[string]func() (*TrademarkRecord, error){
+			"no verification time": func() (*TrademarkRecord, error) {
+				return NewSunriseTrademarkRecord(mark, "brand.example", "registrar-1", &sunrise, time.Time{})
+			},
+			"a mark with no validity": func() (*TrademarkRecord, error) {
+				return NewSunriseTrademarkRecord(&SignedMark{ID: "0000001-65535"}, "brand.example", "registrar-1", &sunrise, now)
+			},
+			"a mark whose validity ends before it starts": func() (*TrademarkRecord, error) {
+				return NewSunriseTrademarkRecord(&SignedMark{ID: "0000001-65535", NotBefore: planDay(300), NotAfter: planDay(-100)}, "brand.example", "registrar-1", &sunrise, now)
+			},
+			"a notice with no expiry": func() (*TrademarkRecord, error) {
+				return NewClaimsTrademarkRecord(ClaimsNotice{ID: notice.ID, AcceptedAt: notice.AcceptedAt}, "brand.example", "registrar-1", &ga, now)
+			},
+			"a notice never accepted": func() (*TrademarkRecord, error) {
+				return NewClaimsTrademarkRecord(ClaimsNotice{ID: notice.ID, NotAfter: notice.NotAfter}, "brand.example", "registrar-1", &ga, now)
+			},
+		} {
+			r, err := build()
+			assert.ErrorIs(t, err, ErrInvalidTrademarkRecord, name)
+			assert.Nil(t, r, name)
+		}
+	})
+
+	t.Run("evidence of the other kind is refused whole or in part", func(t *testing.T) {
+		at := planDay(79)
+		s, err := NewSunriseTrademarkRecord(mark, "brand.example", "registrar-1", &sunrise, now)
+		require.NoError(t, err)
+		for name, change := range map[string]func(*TrademarkRecord){
+			"a notice expiry":     func(r *TrademarkRecord) { r.NoticeNotAfter = &at },
+			"a notice acceptance": func(r *TrademarkRecord) { r.NoticeAcceptedAt = &at },
+			"a zero mark time":    func(r *TrademarkRecord) { r.SMDNotAfter = &time.Time{} },
+		} {
+			c := *s
+			change(&c)
+			assert.ErrorIs(t, c.Validate(), ErrInvalidTrademarkRecord, name)
+		}
+
+		notice := ClaimsNotice{ID: "370d0b7c42", NotAfter: planDay(400), AcceptedAt: at}
+		cl, err := NewClaimsTrademarkRecord(notice, "brand.example", "registrar-1", &ga, planDay(80))
+		require.NoError(t, err)
+		for name, change := range map[string]func(*TrademarkRecord){
+			"a mark start":       func(r *TrademarkRecord) { r.SMDNotBefore = &at },
+			"a mark end":         func(r *TrademarkRecord) { r.SMDNotAfter = &at },
+			"a zero notice time": func(r *TrademarkRecord) { r.NoticeAcceptedAt = &time.Time{} },
+		} {
+			c := *cl
+			change(&c)
+			assert.ErrorIs(t, c.Validate(), ErrInvalidTrademarkRecord, name)
+		}
+	})
 }
 
 func TestTLD_SunriseSettlesFirst(t *testing.T) {
