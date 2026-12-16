@@ -455,6 +455,25 @@ func TestTrademarkRecord(t *testing.T) {
 		require.NoError(t, good.Validate())
 	})
 
+	t.Run("a zero time is refused and leaves the record as it was", func(t *testing.T) {
+		r, err := NewSunriseTrademarkRecord(mark, "brand.example", "registrar-1", &sunrise, now)
+		require.NoError(t, err)
+		assert.ErrorIs(t, r.Registered(roid, time.Time{}), ErrInvalidTrademarkRecord)
+		assert.Nil(t, r.RegisteredAt)
+		assert.Empty(t, r.DomainRoID)
+		assert.Equal(t, TrademarkReportingWaiting, r.Reporting)
+		require.NoError(t, r.Validate())
+		require.NoError(t, r.Registered(roid, now), "the right time is still accepted")
+
+		assert.ErrorIs(t, r.Reported(time.Time{}), ErrInvalidTrademarkRecord)
+		assert.Nil(t, r.ReportedAt)
+		assert.Equal(t, TrademarkReportingPending, r.Reporting)
+		assert.True(t, r.ReportOverdueAt(now.Add(27*time.Hour)), "still due")
+		require.NoError(t, r.Validate())
+		require.NoError(t, r.Reported(now.Add(time.Hour)), "the right time is still accepted")
+		require.NoError(t, r.Validate())
+	})
+
 	t.Run("a constructor returns nothing Validate would refuse", func(t *testing.T) {
 		notice := ClaimsNotice{ID: "370d0b7c42", NotAfter: planDay(400), AcceptedAt: planDay(79)}
 		for name, build := range map[string]func() (*TrademarkRecord, error){

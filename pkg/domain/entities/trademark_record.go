@@ -146,6 +146,9 @@ func (r *TrademarkRecord) Registered(domainRoID RoidType, registeredAt time.Time
 	if r.RegisteredAt != nil {
 		return fmt.Errorf("%w: already registered as %s", ErrInvalidTrademarkRecord, r.DomainRoID)
 	}
+	if registeredAt.IsZero() {
+		return fmt.Errorf("%w: no registration time", ErrInvalidTrademarkRecord)
+	}
 	at := registeredAt.UTC()
 	r.DomainRoID, r.RegisteredAt, r.Reporting = domainRoID, &at, TrademarkReportingPending
 	return nil
@@ -170,6 +173,9 @@ func (r *TrademarkRecord) ReportOverdueAt(now time.Time) bool {
 func (r *TrademarkRecord) Reported(reportedAt time.Time) error {
 	if r.Reporting != TrademarkReportingPending {
 		return fmt.Errorf("%w: reporting is %s, not pending", ErrInvalidTrademarkRecord, r.Reporting)
+	}
+	if reportedAt.IsZero() {
+		return fmt.Errorf("%w: no report time", ErrInvalidTrademarkRecord)
 	}
 	at := reportedAt.UTC()
 	r.Reporting, r.ReportedAt = TrademarkReportingReported, &at
