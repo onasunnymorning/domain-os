@@ -95,6 +95,16 @@ A stale SMDRL may accept a revoked signed mark in a sunrise; a stale DNL list ma
 
 `TMCHCertificateExpiresIn30Days`: the last certificate of the stored TMCH CA bundle expires within 30 days. ICANN publishes a new bundle well before the old one expires, so either the refresh has not run (see above) or the new bundle is not at `TMCH_CA_URL`. Check [ICANN's TMCH pages](https://www.icann.org/resources/pages/tmch-2012-02-25-en) for the current bundle URL and `POST $API/tmch/refresh` once it is right. A signed mark verified against an expired bundle is refused in a sunrise, so this becomes critical at expiry.
 
+### The TMCH certificate revocation list is expiring
+
+`TMCHRevocationListExpiresIn14Days`, `TMCHRevocationListExpired`: the stored certificate revocation list of the TMCH CA (ADR 0026) is within 14 days of its `nextUpdate`, or past it. The list says which validator certificates no longer count, and a signed mark is checked against it. ICANN issues it for months at a time and replaces it before that date; the `refresh-tmch` schedule fetches it every `TMCH_REFRESH_INTERVAL` and keeps it only if a certificate of the stored CA bundle signed it.
+
+Past `nextUpdate` the list can no longer say a certificate is not revoked, so **every signed mark is refused** and a sunrise accepts nothing. `TMCHRevocationListExpired` is critical for that reason whenever a sunrise is running or about to.
+
+1. `GET $API/tmch` shows the list under `crl`: `generatedAt` is its `thisUpdate`, `expiresAt` its `nextUpdate`, `fetchedAt` the last fetch. A fetch time that keeps moving with an `expiresAt` that does not means ICANN still publishes the same list at `TMCH_CRL_URL`.
+2. Look at the last `refresh-tmch` runs in the Temporal UI. The failure message names the set `crl` and why: a 404 is the URL (the pilot and production Clearinghouses publish different lists), "not signed by the TMCH CA" means the list and the bundle at `TMCH_CA_URL` do not belong together (a pilot list beside the production bundle, or the other way round), "outside its validity" means ICANN's published list has itself expired, which is theirs to fix: tell ICANN's TMCH support.
+3. Once the cause is fixed, `POST $API/tmch/refresh` (needs `registry:policy:admin`) fetches at once.
+
 ## Tasks
 
 ### Rotate a registrar's credentials
@@ -153,7 +163,7 @@ A drop rehearsal: delete a set of test domains, let their redemption and pending
 
 ### Refresh the TMCH data by hand
 
-`POST $API/tmch/refresh` (needs `registry:policy:admin`) fetches the Clearinghouse's CA bundle, SMD revocation list and DNL list and stores each set the Clearinghouse has regenerated, as the `refresh-tmch` schedule does. The answer says what each set did (`refreshed`, `unchanged`, `failed`); 409 means the installation has no feed (`TMCH_USERNAME`, `TMCH_PASSWORD`), 502 that at least one set could not be fetched or stored: that set keeps its previous copy, the sets that succeeded in the same run are stored. `GET $API/tmch` shows what is stored.
+`POST $API/tmch/refresh` (needs `registry:policy:admin`) fetches the Clearinghouse's CA bundle, its certificate revocation list, the SMD revocation list and the DNL list and stores each set the Clearinghouse has regenerated, as the `refresh-tmch` schedule does. The answer says what each set did (`refreshed`, `unchanged`, `failed`); 409 means the installation has no feed (`TMCH_USERNAME`, `TMCH_PASSWORD`), 502 that at least one set could not be fetched or stored: that set keeps its previous copy, the sets that succeeded in the same run are stored. `GET $API/tmch` shows what is stored.
 
 ### Fuzz the frame decoder
 

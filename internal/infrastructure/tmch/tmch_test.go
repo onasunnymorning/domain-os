@@ -138,7 +138,7 @@ func TestFeed(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	cfg := Config{CertificatesURL: srv.URL + "/tmch.crt", SMDRLURL: srv.URL + "/smdrl/smdrl-latest.csv", DNLURL: srv.URL + "/dnl/dnl-latest.csv", Username: "registry", Password: "pw", MaxBytes: 1024}
+	cfg := Config{CertificatesURL: srv.URL + "/tmch.crt", CRLURL: srv.URL + "/tmch.crl", SMDRLURL: srv.URL + "/smdrl/smdrl-latest.csv", DNLURL: srv.URL + "/dnl/dnl-latest.csv", Username: "registry", Password: "pw", MaxBytes: 1024}
 	feed := NewFeed(cfg, nil)
 	feed.now = func() time.Time { return now }
 	assert.True(t, feed.Configured())
@@ -177,6 +177,66 @@ func TestFeed(t *testing.T) {
 	cancel()
 	_, err = feed.FetchDNL(cancelled)
 	assert.ErrorIs(t, err, ErrFetch)
+
+	t.Run("the certificate revocation list", func(t *testing.T) {
+		key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+		require.NoError(t, err)
+		tmpl := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "TMCH Root CA"}, SubjectKeyId: []byte{1}, NotBefore: now.AddDate(-1, 0, 0), NotAfter: now.AddDate(9, 0, 0), IsCA: true, BasicConstraintsValid: true, KeyUsage: x509.KeyUsageCertSign | x509.KeyUsageCRLSign}
+		der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
+		require.NoError(t, err)
+		caCert, err := x509.ParseCertificate(der)
+		require.NoError(t, err)
+		ca, err := entities.NewTMCHCertificates(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), "ca", now)
+		require.NoError(t, err)
+		crl, err := x509.CreateRevocationList(rand.Reader, &x509.RevocationList{Number: big.NewInt(7), ThisUpdate: now.Add(-time.Hour), NextUpdate: now.AddDate(0, 6, 0),
+			RevokedCertificateEntries: []x509.RevocationListEntry{{SerialNumber: big.NewInt(0x2a), RevocationTime: now.Add(-2 * time.Hour)}}}, caCert, key)
+		require.NoError(t, err)
+
+		var auth []bool
+		crlSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			_, _, ok := r.BasicAuth()
+			auth = append(auth, ok)
+			switch r.URL.Path {
+			case "/tmch.crl":
+				_, _ = w.Write(pem.EncodeToMemory(&pem.Block{Type: "X509 CRL", Bytes: crl}))
+			case "/tmch-der.crl":
+				_, _ = w.Write(crl)
+			default:
+				_, _ = w.Write([]byte("not a list"))
+			}
+		}))
+		defer crlSrv.Close()
+
+		for _, path := range []string{"/tmch.crl", "/tmch-der.crl"} {
+			f := NewFeed(Config{CRLURL: crlSrv.URL + path, Username: "registry", Password: "pw"}, nil)
+			f.now = func() time.Time { return now }
+			list, err := f.FetchCRL(ctx, ca)
+			require.NoError(t, err, path)
+			assert.Equal(t, []string{"2a"}, list.Serials)
+			assert.Equal(t, crlSrv.URL+path, list.Source)
+			assert.Equal(t, now, list.FetchedAt)
+			assert.True(t, list.ValidAt(now))
+		}
+		assert.Equal(t, []bool{false, false}, auth, "the list is public: the registry's credentials are not sent")
+
+		f := NewFeed(Config{CRLURL: crlSrv.URL + "/garbage"}, nil)
+		_, err = f.FetchCRL(ctx, ca)
+		assert.ErrorIs(t, err, entities.ErrTMVRevocationListInvalid)
+		other, err := entities.NewTMCHCertificates(caPEM(t), "ca", now)
+		require.NoError(t, err)
+		f = NewFeed(Config{CRLURL: crlSrv.URL + "/tmch.crl"}, nil)
+		f.now = func() time.Time { return now }
+		_, err = f.FetchCRL(ctx, other)
+		assert.ErrorIs(t, err, entities.ErrTMVRevocationListInvalid, "a list another CA signed is not kept")
+		f.now = func() time.Time { return now.AddDate(1, 0, 0) }
+		_, err = f.FetchCRL(ctx, ca)
+		assert.ErrorIs(t, err, entities.ErrTMVRevocationListExpired)
+		_, err = NewFeed(Config{}, nil).FetchCRL(ctx, ca)
+		assert.ErrorIs(t, err, ErrNotConfigured)
+		noCRL := cfg
+		noCRL.CRLURL = ""
+		assert.False(t, NewFeed(noCRL, nil).Configured())
+	})
 
 	t.Run("credentials never leave the configured host", func(t *testing.T) {
 		elsewhere := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

@@ -24,9 +24,10 @@ type RefreshTMCHResult struct {
 	Notes       []string                 `json:"notes"`
 }
 
-// RefreshTMCH fetches the Trademark Clearinghouse's three data sets (the CA
-// certificate bundle, the SMD revocation list and the DNL list; ADR 0024
-// §4, roadmap 9a) and stores each one the Clearinghouse has regenerated,
+// RefreshTMCH fetches the Trademark Clearinghouse's four data sets (the CA
+// certificate bundle, its certificate revocation list, the SMD revocation
+// list and the DNL list; ADR 0024 §4 and ADR 0026, roadmap 9a and 9b) and
+// stores each one the Clearinghouse has regenerated,
 // through one activity. A set that fails keeps what was stored; the run
 // fails, and is retried, when any set failed.
 func RefreshTMCH(ctx workflow.Context, params RefreshTMCHParams) (RefreshTMCHResult, error) {

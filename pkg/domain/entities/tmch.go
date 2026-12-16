@@ -348,8 +348,9 @@ func validateTMCHListHeader(version int, generatedAt time.Time) error {
 // TMCHSetStatus is one data set's freshness: when the Clearinghouse
 // generated what is stored, when this registry last fetched the set, from
 // where, and how many entries it holds. ExpiresAt is set for the
-// certificate bundle only. It is the admin API's and the metrics' view, and the data of the
-// refresh events.
+// certificate bundle (its last certificate's expiry) and the certificate
+// revocation list (its nextUpdate). It is the admin API's and the metrics'
+// view, and the data of the refresh events.
 type TMCHSetStatus struct {
 	Set         string    `json:"set"`
 	GeneratedAt time.Time `json:"generatedAt"`
@@ -396,12 +397,12 @@ func (s TMCHSetStatus) SinceFetch(now time.Time) time.Duration {
 
 // TMCHStatus is the freshness of the sets. A set never fetched is nil. CRL
 // is the TMCH CA's certificate revocation list (TMVRevocationList, ADR
-// 0026), which nothing fetches yet.
+// 0026); its ExpiresAt is the list's nextUpdate.
 type TMCHStatus struct {
 	Certificates *TMCHSetStatus `json:"certificates"`
 	SMDRL        *TMCHSetStatus `json:"smdrl"`
 	DNL          *TMCHSetStatus `json:"dnl"`
-	CRL          *TMCHSetStatus `json:"crl,omitempty"`
+	CRL          *TMCHSetStatus `json:"crl"`
 }
 
 // Set returns the status of the named set, ErrTMCHSetUnknown for any other

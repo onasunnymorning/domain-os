@@ -75,6 +75,7 @@ func TestTMCHController(t *testing.T) {
 	assert.Contains(t, w.Body.String(), `"configured":true`)
 	assert.Contains(t, w.Body.String(), `"entries":42`)
 	assert.Contains(t, w.Body.String(), `"smdrl":null`, "a set never fetched is null")
+	assert.Contains(t, w.Body.String(), `"crl":null`)
 
 	w = tmchDo(tmchRouter(svc), http.MethodPost, "/tmch/refresh")
 	assert.Equal(t, http.StatusForbidden, w.Code, "refreshing needs registry:policy:admin")
@@ -104,8 +105,10 @@ func TestTMCHController(t *testing.T) {
 func TestTMCHCollector(t *testing.T) {
 	gen := time.Date(2026, 11, 4, 0, 0, 0, 0, time.UTC)
 	expires := gen.AddDate(5, 0, 0)
+	crlNext := gen.AddDate(0, 5, 0)
 	svc := &fakeTMCH{configured: true, status: &entities.TMCHStatus{
 		Certificates: &entities.TMCHSetStatus{Set: "certificates", GeneratedAt: gen.AddDate(-1, 0, 0), FetchedAt: gen, Entries: 2, ExpiresAt: &expires},
+		CRL:          &entities.TMCHSetStatus{Set: "crl", GeneratedAt: gen.AddDate(0, -1, 0), FetchedAt: gen, Entries: 3, ExpiresAt: &crlNext},
 		DNL:          &entities.TMCHSetStatus{Set: "dnl", GeneratedAt: gen, FetchedAt: gen.Add(time.Hour), Entries: 42},
 	}}
 	reg := prometheus.NewPedanticRegistry()
@@ -118,11 +121,18 @@ func TestTMCHCollector(t *testing.T) {
 	assert.Equal(t, 42.0, gaugeValue(t, reg, "tmch_set_entries", map[string]string{"set": "dnl"}))
 	assert.Equal(t, 0.0, gaugeValue(t, reg, "tmch_set_fetched_timestamp_seconds", map[string]string{"set": "smdrl"}), "0 until first fetched")
 	assert.Equal(t, float64(expires.Unix()), gaugeValue(t, reg, "tmch_certificates_not_after_timestamp_seconds", nil))
+	assert.Equal(t, float64(crlNext.Unix()), gaugeValue(t, reg, "tmch_crl_next_update_timestamp_seconds", nil))
+	assert.Equal(t, 3.0, gaugeValue(t, reg, "tmch_set_entries", map[string]string{"set": "crl"}))
 	assert.Equal(t, 0.0, gaugeValue(t, reg, "tmch_status_read_errors_total", nil))
+
+	svc.status.CRL = nil
+	assert.Equal(t, 0.0, gaugeValue(t, reg, "tmch_crl_next_update_timestamp_seconds", nil), "0 until first fetched")
+	assert.Equal(t, 0.0, gaugeValue(t, reg, "tmch_set_fetched_timestamp_seconds", map[string]string{"set": "crl"}))
 
 	svc.statusErr = errors.New("db down")
 	assert.False(t, hasMetric(t, reg, "tmch_set_entries"), "an unreadable status leaves the per-set series out rather than reading as never fetched")
 	assert.False(t, hasMetric(t, reg, "tmch_certificates_not_after_timestamp_seconds"))
+	assert.False(t, hasMetric(t, reg, "tmch_crl_next_update_timestamp_seconds"))
 	assert.Equal(t, 1.0, gaugeValue(t, reg, "tmch_feed_configured", nil))
 	assert.GreaterOrEqual(t, gaugeValue(t, reg, "tmch_status_read_errors_total", nil), 1.0, "every scrape that cannot read counts")
 }

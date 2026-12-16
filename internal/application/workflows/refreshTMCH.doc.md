@@ -12,13 +12,16 @@
 
 ## Overview
 
-The Refresh TMCH Workflow keeps the platform's copy of the **Trademark Clearinghouse data** current ([ADR 0024](../../../docs/adr/0024-launch-phases-and-epp-launch-extension.md) §4, roadmap 9a). The Clearinghouse publishes three data sets to registries, none of which belongs to a TLD or a phase:
+The Refresh TMCH Workflow keeps the platform's copy of the **Trademark Clearinghouse data** current ([ADR 0024](../../../docs/adr/0024-launch-phases-and-epp-launch-extension.md) §4 and [ADR 0026](../../../docs/adr/0026-rights-protection-at-launch.md), roadmap 9a and 9b). The Clearinghouse publishes four data sets to registries, none of which belongs to a TLD or a phase:
 
 - the **TMCH CA certificate bundle**, which signed marks (SMDs, RFC 7848) are verified against in a sunrise;
+- the **TMCH CA's certificate revocation list (CRL)**, the validator certificates that no longer count (RFC 9361 §5.2.2 step 4);
 - the **SMD revocation list (SMDRL)**, the signed marks the Clearinghouse has revoked;
 - the **DNL list**, the labels that match a trademark record, each with the lookup key a registrar needs for the claims notice.
 
-One activity, `RefreshTMCHData`, downloads the three files, parses them, and **replaces each set whole** in the database when it supersedes the one stored (a later generation, or for the CA bundle different contents), deciding under the set's lock: delete and insert in one transaction, with a `tmch.<set>.refreshed` outbox event in the same transaction. The same generation fetched again only records the fetch time. A row of a list that is not an entry is left out and counted (`rejected`); a file that loses more rows than it keeps is refused. A set that fails keeps what was stored.
+One activity, `RefreshTMCHData`, downloads the four files, parses them, and **replaces each set whole** in the database when it supersedes the one stored (a later generation, or for the CA bundle different contents), deciding under the set's lock: delete and insert in one transaction, with a `tmch.<set>.refreshed` outbox event in the same transaction. The same generation fetched again only records the fetch time. A row of a list that is not an entry is left out and counted (`rejected`); a file that loses more rows than it keeps is refused. A set that fails keeps what was stored.
+
+The CRL is fetched after the bundle and kept only if a certificate of the bundle **as stored at that moment** signed it and it is within its validity (`thisUpdate` to `nextUpdate`): a list anyone could have written must not be able to revoke, or by omission un-revoke, a certificate. With no bundle stored there is nothing to check a list against, and the set fails by name.
 
 On an installation with no TMCH credentials (`TMCH_USERNAME`, `TMCH_PASSWORD` unset) the activity reports that and does nothing, so the schedule exists everywhere and does work only where it can.
 
@@ -29,7 +32,7 @@ graph TD
     A["Start"] --> B["RefreshTMCHData activity"]
     B --> C{"Feed configured?"}
     C -- No --> N["Return: nothing to refresh"]
-    C -- Yes --> D["Fetch CA bundle, SMDRL, DNL list"]
+    C -- Yes --> D["Fetch CA bundle, CRL, SMDRL, DNL list"]
     D --> E{"Per set: newer generation than stored?"}
     E -- No --> U["unchanged"]
     E -- Yes --> R["Replace set + outbox event in one transaction"]
@@ -70,7 +73,7 @@ The workflow exposes a `progress` query handler returning the current `RefreshTM
 - **Activity**: `RefreshTMCHData` (struct method on `TMCHActivities`, through `services.TMCHService`)
 - **Timeout**: 30 minutes (start-to-close), 5 minutes (heartbeat; the activity heartbeats every 30 seconds)
 - **Retry**: Max 4 attempts, initial interval 1m, backoff coefficient 2.0, max interval 30min
-- **Description**: fetches `TMCH_CA_URL` (public), then `TMCH_SMDRL_URL` and `TMCH_DNL_URL` with the registry's credentials; parses the CSV lists (version and generation time on the first line); stores each set that supersedes the stored one, deciding under the set's database lock. Safe to retry and safe beside a manual refresh: a stored set is never replaced by the same or an older generation, and a fetch that brings nothing new only records its time.
+- **Description**: fetches `TMCH_CA_URL` and `TMCH_CRL_URL` (public; the CRL is checked against the stored bundle's signature), then `TMCH_SMDRL_URL` and `TMCH_DNL_URL` with the registry's credentials; parses the CSV lists (version and generation time on the first line); stores each set that supersedes the stored one, deciding under the set's database lock. Safe to retry and safe beside a manual refresh: a stored set is never replaced by the same or an older generation, and a fetch that brings nothing new only records its time.
 
 ## Failure Modes
 

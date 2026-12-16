@@ -2,8 +2,10 @@ package postgres
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
+	"sort"
 	"strings"
 	"time"
 
@@ -13,7 +15,8 @@ import (
 	"github.com/onasunnymorning/domain-os/pkg/domain/entities"
 )
 
-// TMCH data (ADR 0024 §4, roadmap 9a): four typed tables (ADR 0018). One
+// TMCH data (ADR 0024 §4 and ADR 0026, roadmap 9a and 9b): five typed
+// tables (ADR 0018). One
 // row per set in tmch_sets says what is stored and how fresh it is; the
 // entries of each set are in their own table, keyed by what the EPP path
 // will look up (the SMD ID, the label). A set is replaced whole in one
@@ -33,6 +36,9 @@ type TMCHSetRecord struct {
 	Rejected    int
 	ExpiresAt   *time.Time
 	Fingerprint string `gorm:"size:64"`
+	// Issuer is set for the certificate revocation list only: the SHA-256
+	// fingerprint of the CA certificate that signed it.
+	Issuer string `gorm:"size:64"`
 }
 
 func (TMCHSetRecord) TableName() string { return "tmch_sets" }
@@ -47,6 +53,14 @@ type TMCHCertificateRecord struct {
 }
 
 func (TMCHCertificateRecord) TableName() string { return "tmch_certificates" }
+
+// TMCHCRLEntryRecord is one revoked certificate of the TMCH CA's
+// certificate revocation list, by serial number (lower-case hexadecimal).
+type TMCHCRLEntryRecord struct {
+	SerialNumber string `gorm:"primaryKey;size:128"`
+}
+
+func (TMCHCRLEntryRecord) TableName() string { return "tmch_crl_entries" }
 
 // TMCHSMDRevocationRecord is one revoked signed mark.
 type TMCHSMDRevocationRecord struct {
@@ -195,6 +209,64 @@ func (r *TMCHRepository) GetCertificates(ctx context.Context) (*entities.TMCHCer
 	return bundle, nil
 }
 
+// ReplaceCRL stores the certificate revocation list in place of the one
+// stored.
+func (r *TMCHRepository) ReplaceCRL(ctx context.Context, list *entities.TMVRevocationList, events []entities.DomainEvent) error {
+	records := make([]TMCHCRLEntryRecord, 0, len(list.Serials))
+	for _, serial := range list.Serials {
+		records = append(records, TMCHCRLEntryRecord{SerialNumber: serial})
+	}
+	set := tmchSetRecord(list.Status(), 0)
+	set.Issuer = list.Issuer
+	return r.replace(ctx, set, events, func(tx *gorm.DB) error {
+		if err := deleteAll(tx, &TMCHCRLEntryRecord{}); err != nil {
+			return fmt.Errorf("clear tmch crl: %w", err)
+		}
+		if len(records) == 0 {
+			return nil
+		}
+		return tx.CreateInBatches(&records, tmchBatch).Error
+	})
+}
+
+// GetCRL returns the stored certificate revocation list,
+// entities.ErrTMCHDataMissing if none was fetched yet. Header and entries
+// are read in one transaction, so a replace between the two reads cannot
+// pair one list's validity with another's serial numbers.
+func (r *TMCHRepository) GetCRL(ctx context.Context) (*entities.TMVRevocationList, error) {
+	var list *entities.TMVRevocationList
+	db := dbFrom(ctx, r.db)
+	var opts []*sql.TxOptions
+	if db.Dialector.Name() == "postgres" {
+		opts = append(opts, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
+	}
+	err := db.Transaction(func(tx *gorm.DB) error {
+		var set TMCHSetRecord
+		if err := tx.Where("name = ?", entities.TMCHSetCRL).First(&set).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return fmt.Errorf("%w: %s", entities.ErrTMCHDataMissing, entities.TMCHSetCRL)
+			}
+			return err
+		}
+		var serials []string
+		if err := tx.Model(&TMCHCRLEntryRecord{}).Pluck("serial_number", &serials).Error; err != nil {
+			return err
+		}
+		// In byte order, as the list looks a serial number up; the
+		// database's collation need not agree.
+		sort.Strings(serials)
+		list = &entities.TMVRevocationList{Issuer: set.Issuer, Serials: serials, GeneratedAt: set.GeneratedAt.UTC(), FetchedAt: set.FetchedAt.UTC(), Source: set.Source}
+		if set.ExpiresAt != nil {
+			list.NextUpdate = set.ExpiresAt.UTC()
+		}
+		return nil
+	}, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return list, nil
+}
+
 // ReplaceSMDRL stores the revocation list in place of the one stored.
 func (r *TMCHRepository) ReplaceSMDRL(ctx context.Context, list *entities.SMDRevocationList, events []entities.DomainEvent) error {
 	records := make([]TMCHSMDRevocationRecord, 0, len(list.Entries))
@@ -266,6 +338,8 @@ func (r *TMCHRepository) Status(ctx context.Context) (*entities.TMCHStatus, erro
 			status.SMDRL = s.toStatus()
 		case entities.TMCHSetDNL:
 			status.DNL = s.toStatus()
+		case entities.TMCHSetCRL:
+			status.CRL = s.toStatus()
 		}
 	}
 	return status, nil

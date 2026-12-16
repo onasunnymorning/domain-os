@@ -1,6 +1,7 @@
-# Alert rules for the TMCH data (ADR 0024 §4, roadmap 9a): the Trademark
-# Clearinghouse's CA bundle, SMD revocation list and DNL list, which the
-# refresh-tmch schedule keeps current and sunrise and claims read.
+# Alert rules for the TMCH data (ADR 0024 §4 and ADR 0026, roadmap 9a and
+# 9b): the Trademark Clearinghouse's CA bundle, its certificate revocation
+# list, the SMD revocation list and the DNL list, which the refresh-tmch
+# schedule keeps current and sunrise and claims read.
 #
 # The metrics are served by the admin API (job domain-os-api), which reads
 # the stored status on every scrape: TestTMCHAlertRulesNameServedMetrics
@@ -59,6 +60,36 @@ groups:
         annotations:
           summary: "The stored TMCH CA bundle expires in {{ $value | humanizeDuration }}"
           runbook: "docs/epp/RUNBOOK.md#the-tmch-ca-bundle-is-expiring"
+
+      # The TMCH CA's certificate revocation list says which validator
+      # certificates no longer count. ICANN issues it for months at a time
+      # and replaces it before its nextUpdate; one that is two weeks from
+      # that date has not been refreshed, or the new list is not at this
+      # URL.
+      - alert: TMCHRevocationListExpiresIn14Days
+        expr: |
+          (tmch_crl_next_update_timestamp_seconds - time()) < 14 * 86400
+            and (tmch_crl_next_update_timestamp_seconds - time()) > 0
+        for: 1h
+        labels:
+          severity: warning
+        annotations:
+          summary: "The stored TMCH certificate revocation list is valid for another {{ $value | humanizeDuration }}"
+          runbook: "docs/epp/RUNBOOK.md#the-tmch-certificate-revocation-list-is-expiring"
+
+      # Past its nextUpdate the list can no longer say that a certificate
+      # is not revoked, so every signed mark is refused: a sunrise accepts
+      # nothing until a current list is stored.
+      - alert: TMCHRevocationListExpired
+        expr: |
+          (time() - tmch_crl_next_update_timestamp_seconds) >= 0
+            and tmch_crl_next_update_timestamp_seconds > 0
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "The stored TMCH certificate revocation list expired {{ $value | humanizeDuration }} ago; every signed mark is refused"
+          runbook: "docs/epp/RUNBOOK.md#the-tmch-certificate-revocation-list-is-expiring"
 
       - alert: TMCHStatusUnreadable
         expr: increase(tmch_status_read_errors_total[15m]) > 0

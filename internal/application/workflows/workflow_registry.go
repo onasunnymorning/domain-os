@@ -173,7 +173,7 @@ func GetWorkflowRegistry() []WorkflowMeta {
 		{
 			Key:          "refresh-tmch",
 			Name:         "Refresh TMCH Data",
-			Description:  "Fetches the Trademark Clearinghouse CA bundle, SMD revocation list and DNL list and stores each newer generation (ADR 0024 §4)",
+			Description:  "Fetches the Trademark Clearinghouse CA bundle, its certificate revocation list, the SMD revocation list and the DNL list and stores each newer generation (ADR 0024 §4, ADR 0026)",
 			Queue:        temporal.QueueScheduled,
 			Category:     "data",
 			Tags:         []string{"data", "launch", "tmch"},

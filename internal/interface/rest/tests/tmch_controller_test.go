@@ -22,6 +22,10 @@ var _ = Describe("TMCHController", Ordered, func() {
 			Entries   int        `json:"entries"`
 			ExpiresAt *time.Time `json:"expiresAt"`
 		} `json:"certificates"`
+		CRL *struct {
+			Entries   int        `json:"entries"`
+			ExpiresAt *time.Time `json:"expiresAt"`
+		} `json:"crl"`
 		SMDRL *struct {
 			Entries     int       `json:"entries"`
 			GeneratedAt time.Time `json:"generatedAt"`
@@ -48,7 +52,7 @@ var _ = Describe("TMCHController", Ordered, func() {
 
 	BeforeAll(func() {
 		// The suite's database outlives a run; start from nothing stored.
-		for _, table := range []string{"tmch_sets", "tmch_certificates", "tmch_smd_revocations", "tmch_dnl_labels"} {
+		for _, table := range []string{"tmch_sets", "tmch_certificates", "tmch_crl_entries", "tmch_smd_revocations", "tmch_dnl_labels"} {
 			Expect(api.DB.Exec("DELETE FROM " + table).Error).To(Succeed())
 		}
 	})
@@ -57,6 +61,7 @@ var _ = Describe("TMCHController", Ordered, func() {
 		s := read()
 		Expect(s.Configured).To(BeTrue())
 		Expect(s.Certificates).To(BeNil())
+		Expect(s.CRL).To(BeNil())
 		Expect(s.SMDRL).To(BeNil())
 		Expect(s.DNL).To(BeNil())
 	})
@@ -67,16 +72,19 @@ var _ = Describe("TMCHController", Ordered, func() {
 		Expect(resp.Body.String()).To(ContainSubstring("registry:policy:admin"))
 	})
 
-	It("refreshes the three sets and reports them", func() {
+	It("refreshes the four sets and reports them", func() {
 		resp := policyReq(http.MethodPost, "/tmch/refresh", nil)
 		Expect(resp.Code).To(Equal(http.StatusOK), resp.Body.String())
 		var r queries.TMCHRefreshResult
 		Expect(json.Unmarshal(resp.Body.Bytes(), &r)).To(Succeed())
-		Expect(outcomes(r)).To(Equal(map[string]string{"certificates": "refreshed", "smdrl": "refreshed", "dnl": "refreshed"}))
+		Expect(outcomes(r)).To(Equal(map[string]string{"certificates": "refreshed", "crl": "refreshed", "smdrl": "refreshed", "dnl": "refreshed"}))
 
 		s := read()
 		Expect(s.Certificates.Entries).To(Equal(1))
 		Expect(s.Certificates.ExpiresAt).NotTo(BeNil())
+		Expect(s.CRL.Entries).To(Equal(1), "the list the stored bundle signed")
+		Expect(s.CRL.ExpiresAt).NotTo(BeNil())
+		Expect(s.CRL.ExpiresAt.After(time.Now())).To(BeTrue())
 		Expect(s.SMDRL.Entries).To(Equal(1))
 		Expect(s.DNL.Entries).To(Equal(2))
 		Expect(s.DNL.Source).To(HavePrefix(tmchFeedServer.URL))
@@ -87,14 +95,14 @@ var _ = Describe("TMCHController", Ordered, func() {
 		Expect(resp.Code).To(Equal(http.StatusOK))
 		var r queries.TMCHRefreshResult
 		Expect(json.Unmarshal(resp.Body.Bytes(), &r)).To(Succeed())
-		Expect(outcomes(r)).To(Equal(map[string]string{"certificates": "unchanged", "smdrl": "unchanged", "dnl": "unchanged"}))
+		Expect(outcomes(r)).To(Equal(map[string]string{"certificates": "unchanged", "crl": "unchanged", "smdrl": "unchanged", "dnl": "unchanged"}))
 		before := read()
 
 		advanceTMCHFeed(24 * time.Hour)
 		resp = policyReq(http.MethodPost, "/tmch/refresh", nil)
 		Expect(resp.Code).To(Equal(http.StatusOK))
 		Expect(json.Unmarshal(resp.Body.Bytes(), &r)).To(Succeed())
-		Expect(outcomes(r)).To(Equal(map[string]string{"certificates": "unchanged", "smdrl": "refreshed", "dnl": "refreshed"}))
+		Expect(outcomes(r)).To(Equal(map[string]string{"certificates": "unchanged", "crl": "unchanged", "smdrl": "refreshed", "dnl": "refreshed"}))
 		after := read()
 		Expect(after.SMDRL.GeneratedAt).To(Equal(before.SMDRL.GeneratedAt.Add(24 * time.Hour)))
 	})

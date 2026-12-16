@@ -25,6 +25,7 @@ type TMCHCollector struct {
 	fetched     *prometheus.Desc
 	entries     *prometheus.Desc
 	certsExpire *prometheus.Desc
+	crlNext     *prometheus.Desc
 	readErrors  *prometheus.Desc
 	errs        atomic.Int64
 }
@@ -45,6 +46,8 @@ func NewTMCHCollector(svc interfaces.TMCHService) *TMCHCollector {
 			"How many entries the stored copy of a TMCH data set holds.", []string{"set"}, nil),
 		certsExpire: prometheus.NewDesc("tmch_certificates_not_after_timestamp_seconds",
 			"When the last certificate of the stored TMCH CA bundle expires, as a Unix timestamp; 0 until first fetched.", nil, nil),
+		crlNext: prometheus.NewDesc("tmch_crl_next_update_timestamp_seconds",
+			"When the stored TMCH certificate revocation list stops being valid (its nextUpdate), as a Unix timestamp; 0 until first fetched. Past it, every signed mark is refused.", nil, nil),
 		readErrors: prometheus.NewDesc("tmch_status_read_errors_total",
 			"Scrapes on which the stored TMCH status could not be read.", nil, nil),
 	}
@@ -57,6 +60,7 @@ func (c *TMCHCollector) Describe(ch chan<- *prometheus.Desc) {
 	ch <- c.fetched
 	ch <- c.entries
 	ch <- c.certsExpire
+	ch <- c.crlNext
 	ch <- c.readErrors
 }
 
@@ -85,6 +89,7 @@ func (c *TMCHCollector) Collect(ch chan<- prometheus.Metric) {
 		status *entities.TMCHSetStatus
 	}{
 		{entities.TMCHSetCertificates, status.Certificates},
+		{entities.TMCHSetCRL, status.CRL},
 		{entities.TMCHSetSMDRL, status.SMDRL},
 		{entities.TMCHSetDNL, status.DNL},
 	} {
@@ -103,4 +108,9 @@ func (c *TMCHCollector) Collect(ch chan<- prometheus.Metric) {
 		expires = float64(status.Certificates.ExpiresAt.Unix())
 	}
 	ch <- prometheus.MustNewConstMetric(c.certsExpire, prometheus.GaugeValue, expires)
+	var next float64
+	if status.CRL != nil && status.CRL.ExpiresAt != nil {
+		next = float64(status.CRL.ExpiresAt.Unix())
+	}
+	ch <- prometheus.MustNewConstMetric(c.crlNext, prometheus.GaugeValue, next)
 }

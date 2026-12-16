@@ -8,7 +8,8 @@ tests:
   # A configured feed. The DNL list was generated a minute after the epoch
   # and never again; the SMDRL is regenerated at 36h, so it is fresh at the
   # evaluation times below; the CA bundle has never been fetched; the
-  # stored bundle expires 10 days after 37h.
+  # stored bundle expires 10 days after 37h; the stored certificate
+  # revocation list stops being valid at 40h.
   - interval: 1m
     input_series:
       - series: 'tmch_feed_configured{instance="api-1"}'
@@ -25,7 +26,35 @@ tests:
         values: '0+0x2300' # never fetched
       - series: 'tmch_certificates_not_after_timestamp_seconds{instance="api-1"}'
         values: '997200+0x2300'
+      - series: 'tmch_crl_next_update_timestamp_seconds{instance="api-1"}'
+        values: '144000+0x2600'
     alert_rule_test:
+      - eval_time: 59m
+        alertname: TMCHRevocationListExpiresIn14Days
+        exp_alerts: []
+      - eval_time: 60m
+        alertname: TMCHRevocationListExpiresIn14Days
+        exp_alerts:
+          - exp_labels: { severity: warning, instance: api-1 }
+            exp_annotations:
+              summary: "The stored TMCH certificate revocation list is valid for another 1d 15h 0m 0s"
+              runbook: "docs/epp/RUNBOOK.md#the-tmch-certificate-revocation-list-is-expiring"
+      - eval_time: 39h
+        alertname: TMCHRevocationListExpired
+        exp_alerts: []
+      - eval_time: 40h4m
+        alertname: TMCHRevocationListExpired
+        exp_alerts: [] # expired since 40h, not yet for 5 minutes
+      - eval_time: 40h5m
+        alertname: TMCHRevocationListExpired
+        exp_alerts:
+          - exp_labels: { severity: critical, instance: api-1 }
+            exp_annotations:
+              summary: "The stored TMCH certificate revocation list expired 5m 0s ago; every signed mark is refused"
+              runbook: "docs/epp/RUNBOOK.md#the-tmch-certificate-revocation-list-is-expiring"
+      - eval_time: 41h
+        alertname: TMCHRevocationListExpiresIn14Days
+        exp_alerts: [] # an expired list is the critical alert, not this one
       - eval_time: 36h20m
         alertname: TMCHDataStale
         exp_alerts: [] # 36h old since 36h01m, not yet for 30 minutes
@@ -63,7 +92,15 @@ tests:
         values: '60+0x2300'
       - series: 'tmch_set_fetched_timestamp_seconds{instance="api-1", set="dnl"}'
         values: '0+0x2300'
+      - series: 'tmch_crl_next_update_timestamp_seconds{instance="api-1"}'
+        values: '0+0x2300' # never fetched
     alert_rule_test:
+      - eval_time: 37h
+        alertname: TMCHRevocationListExpired
+        exp_alerts: []
+      - eval_time: 37h
+        alertname: TMCHRevocationListExpiresIn14Days
+        exp_alerts: []
       - eval_time: 37h
         alertname: TMCHDataStale
         exp_alerts: []

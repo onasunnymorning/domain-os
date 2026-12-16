@@ -182,6 +182,13 @@ its generation time, never a delta:
   `DNL,lookup-key,insertion-datetime`), the labels that match a trademark
   record, each with the key a registrar presents for the claims notice.
 
+A fourth set, the TMCH CA's certificate revocation list, came with
+[ADR 0026](0026-rights-protection-at-launch.md) (decision 7) and is stored
+and refreshed the same way: `tmch_crl_entries` keyed by serial number, its
+header row carrying the fingerprint of the CA certificate that signed it
+and its `nextUpdate`, from `TMCH_CRL_URL`. It is kept only if a certificate
+of the stored bundle signed it.
+
 They are **platform-wide data in typed tables** (ADR 0018): `tmch_sets`
 (one row per set: generation time, fetch time, source, entry count, and
 the bundle's expiry), `tmch_certificates`, `tmch_smd_revocations` keyed by

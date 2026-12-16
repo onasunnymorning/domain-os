@@ -41,7 +41,7 @@ type tmchStatusResponse struct {
 
 // Status godoc
 // @Summary The freshness of the TMCH data sets
-// @Description When the Clearinghouse generated each stored set (the CA bundle, the SMD revocation list, the DNL list), when this registry fetched it, and how many entries it holds. A set never fetched is null.
+// @Description When the Clearinghouse generated each stored set (the CA bundle, its certificate revocation list, the SMD revocation list, the DNL list), when this registry fetched it, and how many entries it holds. A set never fetched is null.
 // @Tags TMCH
 // @Produce json
 // @Success 200 {object} tmchStatusResponse
@@ -57,7 +57,7 @@ func (ctrl *TMCHController) Status(ctx *gin.Context) {
 
 // Refresh godoc
 // @Summary Refresh the TMCH data sets now
-// @Description Fetches the three sets from the Clearinghouse and stores each newer generation, as the refresh-tmch schedule does. Needs the registry:policy:admin permission. 409 when the installation has no TMCH feed configured; 502 when a set could not be fetched or stored (the result says which).
+// @Description Fetches the four sets from the Clearinghouse and stores each newer generation, as the refresh-tmch schedule does. Needs the registry:policy:admin permission. 409 when the installation has no TMCH feed configured; 502 when a set could not be fetched or stored (the result says which).
 // @Tags TMCH
 // @Produce json
 // @Success 200 {object} queries.TMCHRefreshResult
