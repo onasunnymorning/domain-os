@@ -342,3 +342,35 @@ func TestRegistrarService_SetStatus_RealChangeIsApplied(t *testing.T) {
 		t.Errorf("expected status readonly, got %q", repo.Registrars[clid].Status)
 	}
 }
+
+// TestRegistrarService_Update_KeepsTMCHTestedAt: a profile update neither
+// clears nor sets the registrar's TMCH testing marker.
+func TestRegistrarService_Update_KeepsTMCHTestedAt(t *testing.T) {
+	ctx := context.Background()
+	tested := time.Date(2027, 1, 2, 3, 4, 5, 0, time.UTC)
+	later := tested.AddDate(0, 1, 0)
+	for name, tt := range map[string]struct{ stored, sent, want *time.Time }{
+		"an update that leaves it out keeps it":       {stored: &tested, sent: nil, want: &tested},
+		"an update that carries another keeps it":     {stored: &tested, sent: &later, want: &tested},
+		"an update cannot mark an untested registrar": {stored: nil, sent: &later, want: nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			repo := &MockRegistrarRepository{Registrars: map[string]*entities.Registrar{
+				"test-registrar": {ClID: "test-registrar", Name: "Test Registrar", TMCHTestedAt: tt.stored},
+			}}
+			updated, err := NewRegistrarService(repo, &noopPublisher{}).Update(ctx, &entities.Registrar{ClID: "test-registrar", Name: "Renamed", TMCHTestedAt: tt.sent})
+			if err != nil {
+				t.Fatalf("unexpected error during update: %v", err)
+			}
+			switch {
+			case tt.want == nil && updated.TMCHTestedAt != nil:
+				t.Errorf("expected no marker, got %v", updated.TMCHTestedAt)
+			case tt.want != nil && (updated.TMCHTestedAt == nil || !updated.TMCHTestedAt.Equal(*tt.want)):
+				t.Errorf("expected %v, got %v", tt.want, updated.TMCHTestedAt)
+			}
+			if updated.Name != "Renamed" {
+				t.Errorf("the update itself was lost: %s", updated.Name)
+			}
+		})
+	}
+}

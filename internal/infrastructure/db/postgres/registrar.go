@@ -38,6 +38,9 @@ type Registrar struct {
 	RdapBaseUrl string
 	CreatedAt   time.Time
 	UpdatedAt   time.Time
+	// TMCHTestedAt: when the registrar completed TMCH integration testing
+	// (ADR 0026); NULL while it has not.
+	TMCHTestedAt *time.Time `gorm:"column:tmch_tested_at"`
 
 	// FK relationships with contacts
 	Contacts        []*Contact `gorm:"foreignKey:ClID"`
@@ -80,6 +83,8 @@ func ToDBRegistrar(r *entities.Registrar) *Registrar {
 		RdapBaseUrl: r.RdapBaseURL.String(),
 		CreatedAt:   r.CreatedAt,
 		UpdatedAt:   r.UpdatedAt,
+
+		TMCHTestedAt: r.TMCHTestedAt,
 	}
 
 	if r.PostalInfo[0] != nil {
@@ -133,6 +138,8 @@ func FromDBRegistrar(dbr *Registrar) *entities.Registrar {
 		RdapBaseURL: entities.URL(dbr.RdapBaseUrl),
 		CreatedAt:   dbr.CreatedAt,
 		UpdatedAt:   dbr.UpdatedAt,
+
+		TMCHTestedAt: utcTimePtr(dbr.TMCHTestedAt),
 	}
 
 	a0 := &entities.Address{
@@ -174,4 +181,14 @@ func FromDBRegistrar(dbr *Registrar) *entities.Registrar {
 	}
 
 	return registrar
+}
+
+// utcTimePtr returns a copy of t in UTC, nil for nil: a time read back from
+// the database carries the session's location.
+func utcTimePtr(t *time.Time) *time.Time {
+	if t == nil {
+		return nil
+	}
+	u := t.UTC()
+	return &u
 }

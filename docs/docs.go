@@ -13146,6 +13146,10 @@ const docTemplate = `{
                         "$ref": "#/definitions/entities.TLD"
                     }
                 },
+                "tmchtestedAt": {
+                    "description": "TMCHTestedAt is when the registrar completed integration testing with\nthe Trademark Clearinghouse; nil while it has not. A registration\nunder claims from a registrar that has not is refused (TMCH\nRequirements §1.4, ADR 0026).",
+                    "type": "string"
+                },
                 "updatedAt": {
                     "type": "string"
                 },

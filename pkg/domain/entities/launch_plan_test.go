@@ -503,27 +503,30 @@ func TestClaimsCoverage(t *testing.T) {
 		assert.True(t, tld.ReleaseNeedsClaimsCoverage(planDay(150)))
 		assert.False(t, tld.ReleaseNeedsClaimsCoverage(planDay(10)), "released before the window opens: the window covers it")
 
+		listed := &DNLEntry{Label: "released", LookupKey: "key", InsertedAt: planDay(-100)}
 		tests := []struct {
-			name  string
-			phase *Phase
-			onDNL bool
-			cover *NameClaimsCoverage
-			day   int
-			want  bool
+			name   string
+			phase  *Phase
+			listed *DNLEntry
+			cover  *NameClaimsCoverage
+			at     time.Time
+			want   bool
 		}{
-			{"a listed label in the LRP", lrp, true, nil, 35, true},
-			{"a listed label on the last day of the window", ga, true, nil, 134, true},
-			{"a listed label the day after", ga, true, nil, 135, false},
-			{"a label not on the list", ga, false, nil, 60, false},
-			{"a sunrise registration rests on its signed mark", sunrise, true, nil, 35, false},
-			{"a released name on its last covered day", ga, true, released, 239, true},
-			{"a released name the day after", ga, true, released, 240, false},
-			{"a released name not on the list", ga, false, released, 200, false},
-			{"another name after the window", ga, true, nil, 200, false},
+			{"a listed label in the LRP", lrp, listed, nil, planDay(35), true},
+			{"a listed label on the last day of the window", ga, listed, nil, planDay(134), true},
+			{"a listed label the day after", ga, listed, nil, planDay(135), false},
+			{"a label not on the list", ga, nil, nil, planDay(60), false},
+			{"a sunrise registration rests on its signed mark", sunrise, listed, nil, planDay(35), false},
+			{"a released name on its last covered day", ga, listed, released, planDay(239), true},
+			{"a released name the day after", ga, listed, released, planDay(240), false},
+			{"a released name not on the list", ga, nil, released, planDay(200), false},
+			{"another name after the window", ga, listed, nil, planDay(200), false},
+			{"a label listed 23 hours ago needs no notice yet", ga, &DNLEntry{Label: "new", InsertedAt: planDay(60).Add(-23 * time.Hour)}, nil, planDay(60), false},
+			{"a label listed 24 hours ago does", ga, &DNLEntry{Label: "new", InsertedAt: planDay(60).Add(-24 * time.Hour)}, nil, planDay(60), true},
 		}
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {
-				assert.Equal(t, tt.want, tld.ClaimsRequiredAt(tt.phase, tt.onDNL, tt.cover, planDay(tt.day)))
+				assert.Equal(t, tt.want, tld.ClaimsRequiredAt(tt.phase, tt.listed, tt.cover, tt.at))
 			})
 		}
 	})

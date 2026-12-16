@@ -672,8 +672,11 @@ func TestRegistrar_DeepCopy(t *testing.T) {
 			getValidRegistrarPostalInfo("loc"),
 		},
 	}
+	tested := time.Date(2027, 1, 2, 3, 4, 5, 0, time.UTC)
+	original.TMCHTestedAt = &tested
 
 	copy := original.DeepCopy()
+	require.NotSame(t, original.TMCHTestedAt, copy.TMCHTestedAt)
 
 	// Ensure the copied registrar is equal to the original
 	require.Equal(t, original, &copy)

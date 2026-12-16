@@ -266,11 +266,13 @@ func (repo *GormTLDRepository) GetByNameForOperator(ctx context.Context, scope e
 }
 
 // LockTLD takes the TLD's row lock for the transaction ctx carries
-// (repositories.TLDLocker). Outside a transaction the lock is released as
+// (repositories.TLDLocker). The lock is FOR NO KEY UPDATE: writers of the
+// TLD's phases wait for each other, while a domain insert, which takes KEY
+// SHARE on this row to check its foreign key, does not wait for them. Outside a transaction the lock is released as
 // soon as it is taken, so it serializes nothing.
 func (repo *GormTLDRepository) LockTLD(ctx context.Context, name string) error {
 	var locked []string
-	if err := dbFrom(ctx, repo.db).Raw("SELECT name FROM tlds WHERE name = ? FOR UPDATE", name).Scan(&locked).Error; err != nil {
+	if err := dbFrom(ctx, repo.db).Raw("SELECT name FROM tlds WHERE name = ? FOR NO KEY UPDATE", name).Scan(&locked).Error; err != nil {
 		return fmt.Errorf("lock TLD %s: %w", name, err)
 	}
 	return nil
