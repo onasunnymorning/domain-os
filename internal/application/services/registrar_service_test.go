@@ -1,8 +1,8 @@
 package services
 
 import (
-	"errors"
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -14,6 +14,8 @@ import (
 type MockRegistrarRepository struct {
 	Registrars   map[string]*entities.Registrar
 	UpdateCalled bool
+	// TMCHTestedAtSet counts the writes of the TMCH test date alone.
+	TMCHTestedAtSet int
 	// ConflictClIDs simulates rows the database skips on a unique constraint.
 	ConflictClIDs map[string]bool
 }
@@ -63,6 +65,18 @@ func (m *MockRegistrarRepository) Update(ctx context.Context, rar *entities.Regi
 	m.UpdateCalled = true
 	m.Registrars[rar.ClID.String()] = rar
 	return rar, nil
+}
+
+func (m *MockRegistrarRepository) SetTMCHTestedAt(ctx context.Context, clid string, testedAt *time.Time) (*entities.Registrar, error) {
+	rar, ok := m.Registrars[clid]
+	if !ok {
+		return nil, entities.ErrRegistrarNotFound
+	}
+	m.TMCHTestedAtSet++
+	stored := *rar
+	stored.TMCHTestedAt = testedAt
+	m.Registrars[clid] = &stored
+	return &stored, nil
 }
 
 func (m *MockRegistrarRepository) Delete(ctx context.Context, clid string) error {
@@ -389,8 +403,8 @@ func TestRegistrarService_SetTMCHTested(t *testing.T) {
 
 	// Clearing what is not set changes nothing.
 	rar, err := service.SetTMCHTested(ctx, clid, nil)
-	if err != nil || rar.TMCHTested() || repo.UpdateCalled || pub.published != 0 {
-		t.Fatalf("clearing an untested registrar: err %v, tested %v, written %v, events %d", err, rar.TMCHTested(), repo.UpdateCalled, pub.published)
+	if err != nil || rar.TMCHTested() || repo.TMCHTestedAtSet != 0 || pub.published != 0 {
+		t.Fatalf("clearing an untested registrar: err %v, tested %v, writes %d, events %d", err, rar.TMCHTested(), repo.TMCHTestedAtSet, pub.published)
 	}
 
 	rar, err = service.SetTMCHTested(ctx, clid, &tested)
@@ -402,9 +416,8 @@ func TestRegistrarService_SetTMCHTested(t *testing.T) {
 	}
 
 	// The same date again is neither a write nor an event.
-	repo.UpdateCalled = false
-	if _, err = service.SetTMCHTested(ctx, clid, &tested); err != nil || repo.UpdateCalled || pub.published != 1 {
-		t.Fatalf("the same date again: err %v, written %v, events %d", err, repo.UpdateCalled, pub.published)
+	if _, err = service.SetTMCHTested(ctx, clid, &tested); err != nil || repo.TMCHTestedAtSet != 1 || pub.published != 1 {
+		t.Fatalf("the same date again: err %v, writes %d, events %d", err, repo.TMCHTestedAtSet, pub.published)
 	}
 
 	// A date still to come is refused and leaves the stored one.
@@ -419,5 +432,9 @@ func TestRegistrarService_SetTMCHTested(t *testing.T) {
 	rar, err = service.SetTMCHTested(ctx, clid, nil)
 	if err != nil || rar.TMCHTested() || pub.published != 2 {
 		t.Fatalf("clearing: err %v, tested %v, events %d", err, rar.TMCHTested(), pub.published)
+	}
+	// The date is written on its own, never with a whole-registrar save.
+	if repo.UpdateCalled || repo.TMCHTestedAtSet != 2 {
+		t.Fatalf("expected two writes of the date alone, got %d and a registrar save: %v", repo.TMCHTestedAtSet, repo.UpdateCalled)
 	}
 }

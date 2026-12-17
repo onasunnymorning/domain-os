@@ -2,6 +2,7 @@ package postgres
 
 import (
 	"context"
+	"strconv"
 	"testing"
 	"time"
 
@@ -44,6 +45,21 @@ func TestTrademarkRecordRepository(t *testing.T) {
 		assert.Equal(t, stored, got)
 		_, err = repo.GetTrademarkRecordByDomain(ctx, roid(2, entities.RoidTypeDomain))
 		assert.ErrorIs(t, err, entities.ErrTrademarkRecordNotFound)
+
+		// The whole identifier is asked for: the same number as another
+		// kind of object, of another repository or on its own finds nothing.
+		n, err := r.ApplicationID.Int64()
+		require.NoError(t, err)
+		asDomain, err := entities.NewRoidType(n, entities.RoidTypeDomain, "TEST")
+		require.NoError(t, err)
+		elsewhere, err := entities.NewRoidType(n, entities.RoidTypeApplication, "OTHER")
+		require.NoError(t, err)
+		for _, id := range []entities.RoidType{asDomain, elsewhere, entities.RoidType(strconv.FormatInt(n, 10)), ""} {
+			_, err = repo.GetTrademarkRecordByApplication(ctx, id)
+			assert.ErrorIs(t, err, entities.ErrTrademarkRecordNotFound, string(id))
+		}
+		_, err = repo.GetTrademarkRecordByDomain(ctx, r.ApplicationID)
+		assert.ErrorIs(t, err, entities.ErrTrademarkRecordNotFound, "an application's ID is not a domain's ROID")
 
 		// A second record for the application is refused.
 		again, err := entities.NewSunriseTrademarkRecord(mark, "brand.tmrtest", "rar-one", sunrise, now)

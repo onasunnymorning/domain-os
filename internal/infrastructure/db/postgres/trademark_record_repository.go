@@ -123,10 +123,14 @@ func (r *TrademarkRecordRepository) CreateTrademarkRecord(ctx context.Context, r
 	return r.fromRecord(rec), nil
 }
 
-func (r *TrademarkRecordRepository) getBy(ctx context.Context, column string, id entities.RoidType) (*entities.TrademarkRecord, error) {
+// getBy reads the record whose column holds the number of id. id has to be
+// whole: an identifier of the kind asked for, of this installation. The
+// number alone would also match another kind's or another repository's
+// identifier, and hand its evidence to a caller that named neither.
+func (r *TrademarkRecordRepository) getBy(ctx context.Context, column, kind string, id entities.RoidType) (*entities.TrademarkRecord, error) {
 	n, err := id.Int64()
-	if err != nil {
-		return nil, err
+	if err != nil || id.ObjectIdentifier() != kind || id.SystemIdentifier() != r.repository.String() {
+		return nil, entities.ErrTrademarkRecordNotFound
 	}
 	var rec TrademarkRecordRecord
 	if err := dbFrom(ctx, r.db).Where(clause.Eq{Column: clause.Column{Name: column}, Value: n}).First(&rec).Error; err != nil {
@@ -141,13 +145,13 @@ func (r *TrademarkRecordRepository) getBy(ctx context.Context, column string, id
 // GetTrademarkRecordByApplication implements
 // repositories.TrademarkRecordRepository.
 func (r *TrademarkRecordRepository) GetTrademarkRecordByApplication(ctx context.Context, applicationID entities.RoidType) (*entities.TrademarkRecord, error) {
-	return r.getBy(ctx, "application_id", applicationID)
+	return r.getBy(ctx, "application_id", entities.APPLICATION_ROID_ID, applicationID)
 }
 
 // GetTrademarkRecordByDomain implements
 // repositories.TrademarkRecordRepository.
 func (r *TrademarkRecordRepository) GetTrademarkRecordByDomain(ctx context.Context, domainRoID entities.RoidType) (*entities.TrademarkRecord, error) {
-	return r.getBy(ctx, "domain_ro_id", domainRoID)
+	return r.getBy(ctx, "domain_ro_id", entities.DOMAIN_ROID_ID, domainRoID)
 }
 
 // UpdateTrademarkRecord implements repositories.TrademarkRecordRepository.

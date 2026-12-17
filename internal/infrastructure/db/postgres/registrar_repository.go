@@ -1,6 +1,7 @@
 package postgres
 
 import (
+	"time"
 	"context"
 	"errors"
 	"fmt"
@@ -155,7 +156,10 @@ func (r *GormRegistrarRepository) Update(ctx context.Context, rar *entities.Regi
 	// map
 	dbRar := ToDBRegistrar(rar)
 
-	err := dbFrom(ctx, r.db).Omit("TLDs").Save(dbRar).Error // We omit TLDs as we manage these through the Accreditation repository
+	// TLDs are managed through the Accreditation repository. The TMCH test
+	// date has its own writer (SetTMCHTestedAt): a whole-row save that read
+	// the registrar before the date changed would put the old one back.
+	err := dbFrom(ctx, r.db).Omit("TLDs", "TMCHTestedAt").Save(dbRar).Error
 	if err != nil {
 		return nil, err
 	}
@@ -167,6 +171,20 @@ func (r *GormRegistrarRepository) Update(ctx context.Context, rar *entities.Regi
 	}
 
 	return storedDbRar, nil
+}
+
+// SetTMCHTestedAt writes the registrar's TMCH test date and no other
+// column, so it cannot undo a profile or status change made since the
+// caller read the registrar.
+func (r *GormRegistrarRepository) SetTMCHTestedAt(ctx context.Context, clid string, testedAt *time.Time) (*entities.Registrar, error) {
+	res := dbFrom(ctx, r.db).Model(&Registrar{}).Where("cl_id = ?", clid).UpdateColumn("tmch_tested_at", utcTimePtr(testedAt))
+	if res.Error != nil {
+		return nil, res.Error
+	}
+	if res.RowsAffected == 0 {
+		return nil, entities.ErrRegistrarNotFound
+	}
+	return r.GetByClID(ctx, clid, false)
 }
 
 // Delete Deletes a registrar from the repository
