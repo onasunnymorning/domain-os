@@ -17,6 +17,9 @@
 // Timestamps are RFC 3339 in UTC with a fractional second. A file is
 // complete, never a delta; the entities keep the generation time so a
 // refresh can tell a new list from the one already stored.
+//
+// It also reads what a registrar sends: a Signed Mark Data file and its XML
+// signature (smd.go, ADR 0026 decision 7).
 package tmch
 
 import (
