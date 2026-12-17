@@ -258,9 +258,10 @@ var Registry = []EnvVar{
 	{Name: "ESCROW_INTAKE_SFTP_ALLOW_PLAINTEXT", Services: []Service{ServiceWorker}, Default: "false", Description: "Also accept a lone unsigned <name>.xml or <name>.xml.gz uploaded over sFTP as a deposit, validated with the plaintext profile. Unsigned deposits are registry data in the clear at rest, so keep this off outside test and simulation environments; while off they are left in the inbox and counted in the sweep result"},
 	{Name: "ESCROW_INTAKE_SFTP_PREFIX", Services: []Service{ServiceWorker}, Default: "sftp/", Description: "Escrow bucket prefix the sFTP server writes under; deposits are read from <prefix>inbox/<RyID>/<tld>/ and moved to <prefix>claimed/ and <prefix>rejected/. Must not overlap escrow-validation/ or uploads/"},
 	// ─── Trademark Clearinghouse feed (ADR 0024 §4, roadmap 9a) ───
-	// The three data sets are platform data refreshed by the refresh-tmch
+	// The four data sets are platform data refreshed by the refresh-tmch
 	// schedule; the lists are published behind the registry's TMDB credentials.
 	{Name: "TMCH_CA_URL", Services: []Service{ServiceWorker, ServiceAPI}, Default: "https://ca.icann.org/tmch.crt", Description: "Where the TMCH CA certificate bundle (PEM) is published; the pilot Clearinghouse publishes its own"},
+	{Name: "TMCH_CRL_URL", Services: []Service{ServiceWorker, ServiceAPI}, Default: "http://crl.icann.org/tmch.crl", Description: "Where the TMCH CA's certificate revocation list is published (PEM or DER, public); the pilot Clearinghouse publishes its own. Plain HTTP is fine: the list is stored only if the CA bundle's signature on it verifies"},
 	{Name: "TMCH_SMDRL_URL", Services: []Service{ServiceWorker, ServiceAPI}, Default: "https://ry.marksdb.org/smdrl/smdrl-latest.csv", Description: "Where the SMD revocation list is published (CSV, needs TMCH_USERNAME/TMCH_PASSWORD)"},
 	{Name: "TMCH_DNL_URL", Services: []Service{ServiceWorker, ServiceAPI}, Default: "https://ry.marksdb.org/dnl/dnl-latest.csv", Description: "Where the DNL (claims) list is published (CSV, needs TMCH_USERNAME/TMCH_PASSWORD)"},
 	{Name: "TMCH_USERNAME", Services: []Service{ServiceWorker, ServiceAPI}, Description: "The registry's TMDB username for the SMDRL and DNL downloads. Unset: the TMCH feed is not configured and refresh-tmch does nothing"},

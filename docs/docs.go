@@ -8923,7 +8923,7 @@ const docTemplate = `{
         },
         "/tmch": {
             "get": {
-                "description": "When the Clearinghouse generated each stored set (the CA bundle, the SMD revocation list, the DNL list), when this registry fetched it, and how many entries it holds. A set never fetched is null.",
+                "description": "When the Clearinghouse generated each stored set (the CA bundle, its certificate revocation list, the SMD revocation list, the DNL list), when this registry fetched it, and how many entries it holds. A set never fetched is null.",
                 "produces": [
                     "application/json"
                 ],
@@ -8943,7 +8943,7 @@ const docTemplate = `{
         },
         "/tmch/refresh": {
             "post": {
-                "description": "Fetches the three sets from the Clearinghouse and stores each newer generation, as the refresh-tmch schedule does. Needs the registry:policy:admin permission. 409 when the installation has no TMCH feed configured; 502 when a set could not be fetched or stored (the result says which).",
+                "description": "Fetches the four sets from the Clearinghouse and stores each newer generation, as the refresh-tmch schedule does. Needs the registry:policy:admin permission. 409 when the installation has no TMCH feed configured; 502 when a set could not be fetched or stored (the result says which).",
                 "produces": [
                     "application/json"
                 ],
@@ -14854,6 +14854,9 @@ const docTemplate = `{
                 },
                 "configured": {
                     "type": "boolean"
+                },
+                "crl": {
+                    "$ref": "#/definitions/entities.TMCHSetStatus"
                 },
                 "dnl": {
                     "$ref": "#/definitions/entities.TMCHSetStatus"

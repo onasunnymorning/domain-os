@@ -45,7 +45,7 @@ func (s *TMCHService) Status(ctx context.Context) (*entities.TMCHStatus, error) 
 	return s.repo.Status(ctx)
 }
 
-// Refresh fetches the three sets and stores each one that supersedes the
+// Refresh fetches the four sets and stores each one that supersedes the
 // stored one. The decision is the repository's, under the set's lock
 // (entities.ErrTMCHListStale means "nothing newer": the fetch is recorded
 // and the set reported unchanged); the read of the stored status here only
@@ -90,6 +90,16 @@ func (s *TMCHService) Refresh(ctx context.Context) (*queries.TMCHRefreshResult, 
 		record(entities.TMCHSetCertificates, "", s.stored(ctx, entities.TMCHSetCertificates), err)
 	} else {
 		store(entities.TMCHSetCertificates, bundle.Status(), func(ev []entities.DomainEvent) error { return s.repo.ReplaceCertificates(ctx, bundle, ev) })
+	}
+	// The certificate revocation list next, against the bundle as stored
+	// now: the one just fetched, or the one before it if that fetch failed.
+	// A list is kept only if a certificate of that bundle signed it.
+	if ca, err := s.repo.GetCertificates(ctx); err != nil {
+		record(entities.TMCHSetCRL, "", s.stored(ctx, entities.TMCHSetCRL), fmt.Errorf("read the CA bundle: %w", err))
+	} else if list, err := s.fetcher.FetchCRL(ctx, ca); err != nil {
+		record(entities.TMCHSetCRL, "", s.stored(ctx, entities.TMCHSetCRL), err)
+	} else {
+		store(entities.TMCHSetCRL, list.Status(), func(ev []entities.DomainEvent) error { return s.repo.ReplaceCRL(ctx, list, ev) })
 	}
 	if list, err := s.fetcher.FetchSMDRL(ctx); err != nil {
 		record(entities.TMCHSetSMDRL, "", s.stored(ctx, entities.TMCHSetSMDRL), err)

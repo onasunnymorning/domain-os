@@ -337,6 +337,39 @@ func TestTMVRevocationList(t *testing.T) {
 		_, err = NewTMVRevocationList(der, nil, "test", now)
 		assert.ErrorIs(t, err, ErrTMCHDataMissing)
 	})
+	t.Run("what replaces a stored list", func(t *testing.T) {
+		replaces, err := list.Supersedes(nil, ca)
+		require.NoError(t, err)
+		assert.True(t, replaces, "nothing is stored")
+
+		same := *list
+		replaces, err = same.Supersedes(list, ca)
+		require.NoError(t, err)
+		assert.False(t, replaces, "the same list fetched again")
+		same.GeneratedAt = list.GeneratedAt.Add(time.Hour)
+		replaces, err = same.Supersedes(list, ca)
+		require.NoError(t, err)
+		assert.True(t, replaces, "a later list from the same CA")
+		same.GeneratedAt = list.GeneratedAt.Add(-time.Hour)
+		replaces, err = same.Supersedes(list, ca)
+		require.NoError(t, err)
+		assert.False(t, replaces, "an older list from the same CA is a mirror behind")
+
+		// After a rollover the stored list is another CA's. The dates of
+		// two CAs do not order, so the bundle decides.
+		old := *list
+		old.Issuer = "another ca"
+		old.GeneratedAt = list.GeneratedAt.Add(24 * time.Hour)
+		replaces, err = list.Supersedes(&old, ca)
+		require.NoError(t, err)
+		assert.True(t, replaces, "the bundle holds the new issuer")
+		_, err = old.Supersedes(list, ca)
+		assert.ErrorIs(t, err, ErrTMVRevocationListInvalid, "the bundle does not hold this issuer")
+		_, err = list.Supersedes(&old, nil)
+		assert.ErrorIs(t, err, ErrTMVRevocationListInvalid, "no bundle to check the issuer against")
+		assert.True(t, ca.Holds(list.Issuer))
+		assert.False(t, ca.Holds("another ca"))
+	})
 	t.Run("the status report knows the set", func(t *testing.T) {
 		got, err := TMCHStatus{CRL: &status}.Set(TMCHSetCRL)
 		require.NoError(t, err)

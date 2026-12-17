@@ -204,7 +204,7 @@ func main() {
 	// TMCH data (ADR 0024 §4): the feed's URLs and credentials come from the
 	// environment (INV-17); without credentials the refresh does nothing.
 	scheduledWorker.RegisterActivity(activities.NewTMCHActivities(db, tmch.Config{
-		CertificatesURL: tmchCfg.CertificatesURL, SMDRLURL: tmchCfg.SMDRLURL, DNLURL: tmchCfg.DNLURL,
+		CertificatesURL: tmchCfg.CertificatesURL, CRLURL: tmchCfg.CRLURL, SMDRLURL: tmchCfg.SMDRLURL, DNLURL: tmchCfg.DNLURL,
 		Username: tmchCfg.Username, Password: tmchCfg.Password,
 	}))
 	if tmchCfg.Configured() {

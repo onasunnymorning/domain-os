@@ -28,6 +28,7 @@ func TestParseTMCHRefreshInterval(t *testing.T) {
 
 func TestLoadTMCH(t *testing.T) {
 	t.Setenv("TMCH_CA_URL", "")
+	t.Setenv("TMCH_CRL_URL", "")
 	t.Setenv("TMCH_SMDRL_URL", "")
 	t.Setenv("TMCH_DNL_URL", "")
 	t.Setenv("TMCH_USERNAME", "")
@@ -38,6 +39,7 @@ func TestLoadTMCH(t *testing.T) {
 	assert.Equal(t, DefaultTMCHCertificatesURL, cfg.CertificatesURL)
 	assert.Equal(t, DefaultTMCHSMDRLURL, cfg.SMDRLURL)
 	assert.Equal(t, DefaultTMCHDNLURL, cfg.DNLURL)
+	assert.Equal(t, DefaultTMCHCRLURL, cfg.CRLURL)
 	assert.Equal(t, DefaultTMCHRefreshInterval, cfg.RefreshInterval)
 	assert.False(t, cfg.Configured(), "no credentials, no feed")
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sort"
 	"strings"
 	"time"
 
@@ -13,7 +14,8 @@ import (
 	"github.com/onasunnymorning/domain-os/pkg/domain/entities"
 )
 
-// TMCH data (ADR 0024 §4, roadmap 9a): four typed tables (ADR 0018). One
+// TMCH data (ADR 0024 §4 and ADR 0026, roadmap 9a and 9b): five typed
+// tables (ADR 0018). One
 // row per set in tmch_sets says what is stored and how fresh it is; the
 // entries of each set are in their own table, keyed by what the EPP path
 // will look up (the SMD ID, the label). A set is replaced whole in one
@@ -33,6 +35,9 @@ type TMCHSetRecord struct {
 	Rejected    int
 	ExpiresAt   *time.Time
 	Fingerprint string `gorm:"size:64"`
+	// Issuer is set for the certificate revocation list only: the SHA-256
+	// fingerprint of the CA certificate that signed it.
+	Issuer string `gorm:"size:64"`
 }
 
 func (TMCHSetRecord) TableName() string { return "tmch_sets" }
@@ -47,6 +52,14 @@ type TMCHCertificateRecord struct {
 }
 
 func (TMCHCertificateRecord) TableName() string { return "tmch_certificates" }
+
+// TMCHCRLEntryRecord is one revoked certificate of the TMCH CA's
+// certificate revocation list, by serial number (lower-case hexadecimal).
+type TMCHCRLEntryRecord struct {
+	SerialNumber string `gorm:"primaryKey;size:128"`
+}
+
+func (TMCHCRLEntryRecord) TableName() string { return "tmch_crl_entries" }
 
 // TMCHSMDRevocationRecord is one revoked signed mark.
 type TMCHSMDRevocationRecord struct {
@@ -82,7 +95,9 @@ func NewTMCHRepository(db *gorm.DB) *TMCHRepository { return &TMCHRepository{db:
 // lock it re-reads the stored header: a fetched set that does not supersede
 // it (entities.TMCHSetStatus.Supersedes) only has its fetch time recorded,
 // and entities.ErrTMCHListStale is returned with nothing else written.
-func (r *TMCHRepository) replace(ctx context.Context, set TMCHSetRecord, events []entities.DomainEvent, fn func(tx *gorm.DB) error) error {
+// supersedes, when given, makes that decision in place of the set's
+// generation time; it runs under the lock, on the header as stored.
+func (r *TMCHRepository) replace(ctx context.Context, set TMCHSetRecord, events []entities.DomainEvent, supersedes func(tx *gorm.DB, stored TMCHSetRecord) (bool, error), fn func(tx *gorm.DB) error) error {
 	// stale is decided inside the transaction and reported after it: the
 	// fetch time it records has to commit, which an error returned from the
 	// callback would roll back.
@@ -94,11 +109,20 @@ func (r *TMCHRepository) replace(ctx context.Context, set TMCHSetRecord, events 
 			}
 		}
 		var stored TMCHSetRecord
-		switch err := tx.Where("name = ?", set.Name).First(&stored).Error; {
+		err := tx.Where("name = ?", set.Name).First(&stored).Error
+		replaces := true
+		switch {
 		case errors.Is(err, gorm.ErrRecordNotFound):
 		case err != nil:
 			return fmt.Errorf("read tmch set %s: %w", set.Name, err)
-		case !set.toStatus().Supersedes(stored.toStatus()):
+		case supersedes != nil:
+			if replaces, err = supersedes(tx, stored); err != nil {
+				return err
+			}
+		default:
+			replaces = set.toStatus().Supersedes(stored.toStatus())
+		}
+		if !replaces {
 			stale = true
 			if err := tx.Model(&TMCHSetRecord{}).Where("name = ?", set.Name).Update("fetched_at", set.FetchedAt).Error; err != nil {
 				return fmt.Errorf("mark tmch %s fetched: %w", set.Name, err)
@@ -163,7 +187,7 @@ func (r *TMCHRepository) ReplaceCertificates(ctx context.Context, bundle *entiti
 	for _, c := range bundle.Certificates {
 		records = append(records, TMCHCertificateRecord{SerialNumber: c.SerialNumber, Subject: c.Subject, NotBefore: c.NotBefore, NotAfter: c.NotAfter, PEM: c.PEM})
 	}
-	return r.replace(ctx, tmchSetRecord(bundle.Status(), 0), events, func(tx *gorm.DB) error {
+	return r.replace(ctx, tmchSetRecord(bundle.Status(), 0), events, nil, func(tx *gorm.DB) error {
 		if err := deleteAll(tx, &TMCHCertificateRecord{}); err != nil {
 			return fmt.Errorf("clear tmch certificates: %w", err)
 		}
@@ -177,15 +201,19 @@ func (r *TMCHRepository) ReplaceCertificates(ctx context.Context, bundle *entiti
 // GetCertificates returns the stored bundle, entities.ErrTMCHDataMissing if
 // none was fetched yet.
 func (r *TMCHRepository) GetCertificates(ctx context.Context) (*entities.TMCHCertificates, error) {
+	return storedCertificates(dbFrom(ctx, r.db))
+}
+
+func storedCertificates(db *gorm.DB) (*entities.TMCHCertificates, error) {
 	var set TMCHSetRecord
-	if err := dbFrom(ctx, r.db).Where("name = ?", entities.TMCHSetCertificates).First(&set).Error; err != nil {
+	if err := db.Where("name = ?", entities.TMCHSetCertificates).First(&set).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, fmt.Errorf("%w: %s", entities.ErrTMCHDataMissing, entities.TMCHSetCertificates)
 		}
 		return nil, err
 	}
 	var records []TMCHCertificateRecord
-	if err := dbFrom(ctx, r.db).Order("not_before").Find(&records).Error; err != nil {
+	if err := db.Order("not_before").Find(&records).Error; err != nil {
 		return nil, err
 	}
 	bundle := &entities.TMCHCertificates{FetchedAt: set.FetchedAt.UTC(), Source: set.Source}
@@ -195,13 +223,90 @@ func (r *TMCHRepository) GetCertificates(ctx context.Context) (*entities.TMCHCer
 	return bundle, nil
 }
 
+// ReplaceCRL stores the certificate revocation list in place of the one
+// stored. Whether it does is the list's own rule
+// (entities.TMVRevocationList.Supersedes), decided under the lock against
+// the CA bundle as stored at that moment: a list from another CA than the
+// stored one replaces it whatever its date, if the bundle holds that CA.
+func (r *TMCHRepository) ReplaceCRL(ctx context.Context, list *entities.TMVRevocationList, events []entities.DomainEvent) error {
+	records := make([]TMCHCRLEntryRecord, 0, len(list.Serials))
+	for _, serial := range list.Serials {
+		records = append(records, TMCHCRLEntryRecord{SerialNumber: serial})
+	}
+	set := tmchSetRecord(list.Status(), 0)
+	set.Issuer = list.Issuer
+	supersedes := func(tx *gorm.DB, stored TMCHSetRecord) (bool, error) {
+		var ca *entities.TMCHCertificates
+		if stored.Issuer != list.Issuer {
+			var err error
+			if ca, err = storedCertificates(tx); err != nil && !errors.Is(err, entities.ErrTMCHDataMissing) {
+				return false, fmt.Errorf("read the tmch ca bundle: %w", err)
+			}
+		}
+		return list.Supersedes(stored.toRevocationList(nil), ca)
+	}
+	return r.replace(ctx, set, events, supersedes, func(tx *gorm.DB) error {
+		if err := deleteAll(tx, &TMCHCRLEntryRecord{}); err != nil {
+			return fmt.Errorf("clear tmch crl: %w", err)
+		}
+		if len(records) == 0 {
+			return nil
+		}
+		return tx.CreateInBatches(&records, tmchBatch).Error
+	})
+}
+
+// toRevocationList is the certificate revocation list this header describes,
+// with the serial numbers given.
+func (r TMCHSetRecord) toRevocationList(serials []string) *entities.TMVRevocationList {
+	list := &entities.TMVRevocationList{Issuer: r.Issuer, Serials: serials, GeneratedAt: r.GeneratedAt.UTC(), FetchedAt: r.FetchedAt.UTC(), Source: r.Source}
+	if r.ExpiresAt != nil {
+		list.NextUpdate = r.ExpiresAt.UTC()
+	}
+	return list
+}
+
+// GetCRL returns the stored certificate revocation list,
+// entities.ErrTMCHDataMissing if none was fetched yet. Header and serial
+// numbers are read in one statement, which sees one snapshot at any
+// isolation level and inside a caller's transaction as well as outside one:
+// a replace between two reads could otherwise pair one list's issuer and
+// validity with another's serial numbers.
+func (r *TMCHRepository) GetCRL(ctx context.Context) (*entities.TMVRevocationList, error) {
+	var rows []struct {
+		TMCHSetRecord
+		SerialNumber *string
+	}
+	err := dbFrom(ctx, r.db).Table("tmch_sets AS s").
+		Select("s.*, e.serial_number").
+		Joins("LEFT JOIN tmch_crl_entries AS e ON 1 = 1").
+		Where("s.name = ?", entities.TMCHSetCRL).
+		Scan(&rows).Error
+	if err != nil {
+		return nil, err
+	}
+	if len(rows) == 0 {
+		return nil, fmt.Errorf("%w: %s", entities.ErrTMCHDataMissing, entities.TMCHSetCRL)
+	}
+	var serials []string
+	for _, row := range rows {
+		if row.SerialNumber != nil {
+			serials = append(serials, *row.SerialNumber)
+		}
+	}
+	// In byte order, as the list looks a serial number up; the database's
+	// collation need not agree.
+	sort.Strings(serials)
+	return rows[0].toRevocationList(serials), nil
+}
+
 // ReplaceSMDRL stores the revocation list in place of the one stored.
 func (r *TMCHRepository) ReplaceSMDRL(ctx context.Context, list *entities.SMDRevocationList, events []entities.DomainEvent) error {
 	records := make([]TMCHSMDRevocationRecord, 0, len(list.Entries))
 	for _, e := range list.Entries {
 		records = append(records, TMCHSMDRevocationRecord{SMDID: e.SMDID, RevokedAt: e.RevokedAt})
 	}
-	return r.replace(ctx, tmchSetRecord(list.Status(), list.Version), events, func(tx *gorm.DB) error {
+	return r.replace(ctx, tmchSetRecord(list.Status(), list.Version), events, nil, func(tx *gorm.DB) error {
 		if err := deleteAll(tx, &TMCHSMDRevocationRecord{}); err != nil {
 			return fmt.Errorf("clear tmch smdrl: %w", err)
 		}
@@ -227,7 +332,7 @@ func (r *TMCHRepository) ReplaceDNL(ctx context.Context, list *entities.DNLList,
 	for _, e := range list.Entries {
 		records = append(records, TMCHDNLLabelRecord{Label: e.Label, LookupKey: e.LookupKey, InsertedAt: e.InsertedAt})
 	}
-	return r.replace(ctx, tmchSetRecord(list.Status(), list.Version), events, func(tx *gorm.DB) error {
+	return r.replace(ctx, tmchSetRecord(list.Status(), list.Version), events, nil, func(tx *gorm.DB) error {
 		if err := deleteAll(tx, &TMCHDNLLabelRecord{}); err != nil {
 			return fmt.Errorf("clear tmch dnl: %w", err)
 		}
@@ -266,6 +371,8 @@ func (r *TMCHRepository) Status(ctx context.Context) (*entities.TMCHStatus, erro
 			status.SMDRL = s.toStatus()
 		case entities.TMCHSetDNL:
 			status.DNL = s.toStatus()
+		case entities.TMCHSetCRL:
+			status.CRL = s.toStatus()
 		}
 	}
 	return status, nil

@@ -5,8 +5,10 @@ import (
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
+	"crypto/sha256"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"encoding/hex"
 	"encoding/pem"
 	"math/big"
 	"testing"
@@ -52,7 +54,10 @@ func TestTMCHRepository(t *testing.T) {
 		assert.Nil(t, status.Certificates)
 		assert.Nil(t, status.SMDRL)
 		assert.Nil(t, status.DNL)
+		assert.Nil(t, status.CRL)
 		_, err = repo.GetCertificates(ctx)
+		assert.ErrorIs(t, err, entities.ErrTMCHDataMissing)
+		_, err = repo.GetCRL(ctx)
 		assert.ErrorIs(t, err, entities.ErrTMCHDataMissing)
 		revoked, err := repo.IsSMDRevoked(ctx, "0000001751373633628125-65535")
 		require.NoError(t, err)
@@ -193,4 +198,88 @@ func TestTMCHRepository(t *testing.T) {
 		assert.Equal(t, "https://ry.example/dnl-latest.csv", status.DNL.Source)
 		assert.Equal(t, int64(4), eventsBefore())
 	})
+
+	t.Run("crl", func(t *testing.T) {
+		next := gen.AddDate(0, 6, 0)
+		// Serials in an order a locale-aware collation would not keep: the
+		// list looks a serial up by byte order.
+		list := &entities.TMVRevocationList{Issuer: "0f3a", Serials: []string{"1b", "2a", "a0", "ff01"}, GeneratedAt: gen, NextUpdate: next, FetchedAt: now, Source: "http://crl.example/tmch.crl"}
+		require.NoError(t, repo.ReplaceCRL(ctx, list, event(entities.TMCHSetCRL)))
+		stored, err := repo.GetCRL(ctx)
+		require.NoError(t, err)
+		assert.Equal(t, list, stored, "the list reads back as stored: issuer, validity and serials")
+		assert.True(t, stored.Revoked("FF01"))
+		assert.False(t, stored.Revoked("ff02"))
+		assert.True(t, stored.ValidAt(now))
+		assert.False(t, stored.ValidAt(next))
+
+		status, err := repo.Status(ctx)
+		require.NoError(t, err)
+		require.NotNil(t, status.CRL)
+		assert.Equal(t, 4, status.CRL.Entries)
+		require.NotNil(t, status.CRL.ExpiresAt)
+		assert.Equal(t, next, *status.CRL.ExpiresAt)
+		assert.Equal(t, int64(5), eventsBefore())
+
+		// The same list fetched again: only the fetch time moves.
+		again := *list
+		again.FetchedAt = now.Add(time.Minute)
+		assert.ErrorIs(t, repo.ReplaceCRL(ctx, &again, event(entities.TMCHSetCRL)), entities.ErrTMCHListStale)
+		stored, err = repo.GetCRL(ctx)
+		require.NoError(t, err)
+		assert.Equal(t, now.Add(time.Minute), stored.FetchedAt)
+		assert.Len(t, stored.Serials, 4)
+		assert.Equal(t, int64(5), eventsBefore())
+
+		// A later list from the same CA replaces it whole, down to an empty
+		// one.
+		later := &entities.TMVRevocationList{Issuer: "0f3a", GeneratedAt: gen.Add(24 * time.Hour), NextUpdate: next.Add(24 * time.Hour), FetchedAt: now.Add(2 * time.Minute), Source: list.Source}
+		require.NoError(t, repo.ReplaceCRL(ctx, later, event(entities.TMCHSetCRL)))
+		stored, err = repo.GetCRL(ctx)
+		require.NoError(t, err)
+		assert.Empty(t, stored.Serials)
+		assert.False(t, stored.Revoked("2a"))
+		assert.Equal(t, int64(6), eventsBefore())
+
+		// A list from a CA the stored bundle does not hold is refused, and
+		// the stored list stays.
+		stranger := &entities.TMVRevocationList{Issuer: "9c1d", Serials: []string{"01"}, GeneratedAt: gen.Add(48 * time.Hour), NextUpdate: next, FetchedAt: now.Add(3 * time.Minute), Source: list.Source}
+		assert.ErrorIs(t, repo.ReplaceCRL(ctx, stranger, event(entities.TMCHSetCRL)), entities.ErrTMVRevocationListInvalid)
+		stored, err = repo.GetCRL(ctx)
+		require.NoError(t, err)
+		assert.Equal(t, "0f3a", stored.Issuer)
+		assert.Empty(t, stored.Serials)
+
+		// After a CA rollover the new CA's list replaces the old CA's even
+		// though it is dated earlier: the two CAs' dates do not order, and
+		// the old list would refuse every mark the new CA's validators sign.
+		ca, err := repo.GetCertificates(ctx)
+		require.NoError(t, err)
+		block, _ := pem.Decode([]byte(ca.Certificates[0].PEM))
+		require.NotNil(t, block)
+		sum := sha256.Sum256(block.Bytes)
+		rolled := &entities.TMVRevocationList{Issuer: hex.EncodeToString(sum[:]), Serials: []string{"0a"}, GeneratedAt: gen.Add(-24 * time.Hour), NextUpdate: next, FetchedAt: now.Add(4 * time.Minute), Source: list.Source}
+		require.NoError(t, repo.ReplaceCRL(ctx, rolled, event(entities.TMCHSetCRL)))
+		stored, err = repo.GetCRL(ctx)
+		require.NoError(t, err)
+		assert.Equal(t, rolled, stored)
+		assert.Equal(t, int64(7), eventsBefore())
+
+		// From that CA an older list is still a mirror behind.
+		older := *rolled
+		older.GeneratedAt = rolled.GeneratedAt.Add(-time.Hour)
+		assert.ErrorIs(t, repo.ReplaceCRL(ctx, &older, event(entities.TMCHSetCRL)), entities.ErrTMCHListStale)
+	})
+}
+
+// TestTMCHRepository_GetCRLOnItsOwn reads the list outside any caller's
+// transaction, which is how the EPP path will read it. Inside one, as
+// TestTMCHRepository reads it, it is the same single statement.
+func TestTMCHRepository_GetCRLOnItsOwn(t *testing.T) {
+	list, err := NewTMCHRepository(getTestDB()).GetCRL(context.Background())
+	if err != nil {
+		assert.ErrorIs(t, err, entities.ErrTMCHDataMissing)
+		return
+	}
+	assert.NotNil(t, list)
 }

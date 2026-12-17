@@ -14,16 +14,21 @@ import (
 )
 
 // Config is where the Clearinghouse publishes each set and the registry's
-// credentials for the two lists (the CA bundle is public). The values are
+// credentials for the two lists (the CA bundle and its certificate
+// revocation list are public). The values are
 // deployment settings (ADR 0018: environment, read at the composition
 // root); the pilot and production Clearinghouses have different URLs and
 // credentials.
 type Config struct {
 	CertificatesURL string
-	SMDRLURL        string
-	DNLURL          string
-	Username        string
-	Password        string
+	// CRLURL is the TMCH CA's certificate revocation list. ICANN publishes it
+	// over plain HTTP, as CRLs are: the list is signed, and it is kept only
+	// if the CA bundle's signature on it verifies.
+	CRLURL   string
+	SMDRLURL string
+	DNLURL   string
+	Username string
+	Password string
 	// Timeout bounds one download; zero means DefaultTimeout.
 	Timeout time.Duration
 	// MaxBytes bounds one download; zero means DefaultMaxBytes. The DNL list
@@ -45,7 +50,7 @@ var (
 	ErrTooLarge      = entities.ErrTMCHResponseLarge
 )
 
-// Feed downloads the three sets over HTTPS. It implements the application
+// Feed downloads the four sets. It implements the application
 // layer's TMCH fetcher port.
 type Feed struct {
 	cfg  Config
@@ -86,7 +91,7 @@ func sameOrigin(req *http.Request, via []*http.Request) error {
 // defaults, so credentials are what makes an installation a TMCH client; a
 // deployment without them runs no refresh.
 func (f *Feed) Configured() bool {
-	return f.cfg.CertificatesURL != "" && f.cfg.SMDRLURL != "" && f.cfg.DNLURL != "" && f.cfg.Username != "" && f.cfg.Password != ""
+	return f.cfg.CertificatesURL != "" && f.cfg.CRLURL != "" && f.cfg.SMDRLURL != "" && f.cfg.DNLURL != "" && f.cfg.Username != "" && f.cfg.Password != ""
 }
 
 // redacted is a URL as the status, the events and the errors show it:
@@ -111,6 +116,16 @@ func (f *Feed) FetchCertificates(ctx context.Context) (*entities.TMCHCertificate
 		return nil, err
 	}
 	return entities.NewTMCHCertificates(body, redacted(f.cfg.CertificatesURL), f.now())
+}
+
+// FetchCRL downloads the TMCH CA's certificate revocation list and keeps it
+// only if a certificate of ca signed it and it is within its validity.
+func (f *Feed) FetchCRL(ctx context.Context, ca *entities.TMCHCertificates) (*entities.TMVRevocationList, error) {
+	body, err := f.get(ctx, f.cfg.CRLURL, false)
+	if err != nil {
+		return nil, err
+	}
+	return entities.NewTMVRevocationList(body, ca, redacted(f.cfg.CRLURL), f.now())
 }
 
 // FetchSMDRL downloads and parses the SMD revocation list.
@@ -142,7 +157,7 @@ func (f *Feed) get(ctx context.Context, target string, authenticated bool) ([]by
 	if authenticated && f.cfg.Username != "" {
 		req.SetBasicAuth(f.cfg.Username, f.cfg.Password)
 	}
-	req.Header.Set("Accept", "text/csv, application/x-pem-file, */*")
+	req.Header.Set("Accept", "text/csv, application/x-pem-file, application/pkix-crl, */*")
 	resp, err := f.http.Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrFetch, err)

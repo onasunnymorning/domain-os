@@ -81,6 +81,7 @@ func AutoMigrate(db *gorm.DB) error {
 		&InstallationSetting{},
 		&TMCHSetRecord{},
 		&TMCHCertificateRecord{},
+		&TMCHCRLEntryRecord{},
 		&TMCHSMDRevocationRecord{},
 		&TMCHDNLLabelRecord{},
 	)

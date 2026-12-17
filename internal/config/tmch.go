@@ -10,11 +10,13 @@ import (
 // TMCH is the Trademark Clearinghouse feed (ADR 0024 §4, roadmap 9a), read
 // once at start (INV-17). The URLs default to the production Clearinghouse;
 // the pilot environment publishes the same files at other URLs, so a test
-// deployment sets all three. The lists need the registry's TMDB
-// credentials; the CA bundle is public. Without credentials the feed is
-// not configured and the refresh schedule finds nothing to do.
+// deployment sets all four. The lists need the registry's TMDB
+// credentials; the CA bundle and its certificate revocation list are
+// public. Without credentials the feed is not configured and the refresh
+// schedule finds nothing to do.
 type TMCH struct {
 	CertificatesURL string
+	CRLURL          string
 	SMDRLURL        string
 	DNLURL          string
 	Username        string
@@ -24,8 +26,12 @@ type TMCH struct {
 
 const (
 	DefaultTMCHCertificatesURL = "https://ca.icann.org/tmch.crt"
-	DefaultTMCHSMDRLURL        = "https://ry.marksdb.org/smdrl/smdrl-latest.csv"
-	DefaultTMCHDNLURL          = "https://ry.marksdb.org/dnl/dnl-latest.csv"
+	// DefaultTMCHCRLURL is plain HTTP, as ICANN publishes it and as CRLs
+	// are: the list is signed by the CA and is stored only if that
+	// signature verifies against the bundle.
+	DefaultTMCHCRLURL   = "http://crl.icann.org/tmch.crl"
+	DefaultTMCHSMDRLURL = "https://ry.marksdb.org/smdrl/smdrl-latest.csv"
+	DefaultTMCHDNLURL   = "https://ry.marksdb.org/dnl/dnl-latest.csv"
 	// DefaultTMCHRefreshInterval is how often the lists are fetched when
 	// TMCH_REFRESH_INTERVAL is unset or invalid. The Clearinghouse
 	// regenerates both lists at least daily; fetching every six hours keeps
@@ -36,13 +42,14 @@ const (
 	MinTMCHRefreshInterval = time.Hour
 )
 
-// LoadTMCH reads TMCH_CA_URL, TMCH_SMDRL_URL, TMCH_DNL_URL, TMCH_USERNAME,
+// LoadTMCH reads TMCH_CA_URL, TMCH_CRL_URL, TMCH_SMDRL_URL, TMCH_DNL_URL, TMCH_USERNAME,
 // TMCH_PASSWORD and TMCH_REFRESH_INTERVAL. The error, if any, says why a set
 // interval was not used as written; the returned configuration is always
 // usable.
 func LoadTMCH() (TMCH, error) {
 	cfg := TMCH{
 		CertificatesURL: envOr("TMCH_CA_URL", DefaultTMCHCertificatesURL),
+		CRLURL:          envOr("TMCH_CRL_URL", DefaultTMCHCRLURL),
 		SMDRLURL:        envOr("TMCH_SMDRL_URL", DefaultTMCHSMDRLURL),
 		DNLURL:          envOr("TMCH_DNL_URL", DefaultTMCHDNLURL),
 		Username:        strings.TrimSpace(os.Getenv("TMCH_USERNAME")),
@@ -56,7 +63,7 @@ func LoadTMCH() (TMCH, error) {
 // Configured reports whether the lists can be fetched: the Clearinghouse
 // answers them only with credentials.
 func (c TMCH) Configured() bool {
-	return c.CertificatesURL != "" && c.SMDRLURL != "" && c.DNLURL != "" && c.Username != "" && c.Password != ""
+	return c.CertificatesURL != "" && c.CRLURL != "" && c.SMDRLURL != "" && c.DNLURL != "" && c.Username != "" && c.Password != ""
 }
 
 func envOr(name, def string) string {

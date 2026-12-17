@@ -300,7 +300,7 @@ func main() {
 		logger.Warn("TMCH configuration", zap.Error(err))
 	}
 	tmchService := appservices.NewTMCHService(postgres.NewTMCHRepository(gormDB), tmch.NewFeed(tmch.Config{
-		CertificatesURL: tmchCfg.CertificatesURL, SMDRLURL: tmchCfg.SMDRLURL, DNLURL: tmchCfg.DNLURL,
+		CertificatesURL: tmchCfg.CertificatesURL, CRLURL: tmchCfg.CRLURL, SMDRLURL: tmchCfg.SMDRLURL, DNLURL: tmchCfg.DNLURL,
 		Username: tmchCfg.Username, Password: tmchCfg.Password,
 	}, nil), "domain-os/api")
 	prometheus.MustRegister(rest.NewTMCHCollector(tmchService))

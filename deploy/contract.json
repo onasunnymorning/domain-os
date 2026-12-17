@@ -1,6 +1,6 @@
 {
   "schema_version": "4",
-  "generated": "2026-11-04T17:41:31Z",
+  "generated": "2026-12-16T16:01:01Z",
   "services": {
     "admin-api": {
       "image": "gprins/domain-os-api",
@@ -279,6 +279,11 @@
             "name": "TMCH_CA_URL",
             "default": "https://ca.icann.org/tmch.crt",
             "description": "Where the TMCH CA certificate bundle (PEM) is published; the pilot Clearinghouse publishes its own"
+          },
+          {
+            "name": "TMCH_CRL_URL",
+            "default": "http://crl.icann.org/tmch.crl",
+            "description": "Where the TMCH CA's certificate revocation list is published (PEM or DER, public); the pilot Clearinghouse publishes its own. Plain HTTP is fine: the list is stored only if the CA bundle's signature on it verifies"
           },
           {
             "name": "TMCH_SMDRL_URL",
@@ -1166,6 +1171,11 @@
             "name": "TMCH_CA_URL",
             "default": "https://ca.icann.org/tmch.crt",
             "description": "Where the TMCH CA certificate bundle (PEM) is published; the pilot Clearinghouse publishes its own"
+          },
+          {
+            "name": "TMCH_CRL_URL",
+            "default": "http://crl.icann.org/tmch.crl",
+            "description": "Where the TMCH CA's certificate revocation list is published (PEM or DER, public); the pilot Clearinghouse publishes its own. Plain HTTP is fine: the list is stored only if the CA bundle's signature on it verifies"
           },
           {
             "name": "TMCH_SMDRL_URL",

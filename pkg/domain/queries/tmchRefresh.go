@@ -21,8 +21,8 @@ type TMCHSetRefresh struct {
 	Status  *entities.TMCHSetStatus `json:"status,omitempty"`
 }
 
-// TMCHRefreshResult is a refresh run over the three sets (ADR 0024 §4,
-// roadmap 9a): what each one did, with the status now stored.
+// TMCHRefreshResult is a refresh run over the four sets (ADR 0024 §4 and
+// ADR 0026, roadmap 9a and 9b): what each one did, with the status now stored.
 type TMCHRefreshResult struct {
 	StartedAt   time.Time        `json:"startedAt"`
 	CompletedAt time.Time        `json:"completedAt"`

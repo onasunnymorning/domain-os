@@ -7,12 +7,15 @@ import (
 	"github.com/onasunnymorning/domain-os/pkg/domain/queries"
 )
 
-// TMCHFetcher downloads the Clearinghouse's three data sets (ADR 0024 §4,
-// roadmap 9a). *tmch.Feed satisfies it; tests use a fake. A fetcher that is
+// TMCHFetcher downloads the Clearinghouse's four data sets (ADR 0024 §4 and
+// ADR 0026, roadmap 9a and 9b). *tmch.Feed satisfies it; tests use a fake. A fetcher that is
 // not Configured has no URLs or credentials, and a refresh does nothing.
 type TMCHFetcher interface {
 	Configured() bool
 	FetchCertificates(ctx context.Context) (*entities.TMCHCertificates, error)
+	// FetchCRL downloads the TMCH CA's certificate revocation list and
+	// keeps it only if a certificate of ca signed it.
+	FetchCRL(ctx context.Context, ca *entities.TMCHCertificates) (*entities.TMVRevocationList, error)
 	FetchSMDRL(ctx context.Context) (*entities.SMDRevocationList, error)
 	FetchDNL(ctx context.Context) (*entities.DNLList, error)
 }

@@ -251,6 +251,39 @@ func NewTMVRevocationList(crl []byte, ca *TMCHCertificates, source string, now t
 	return &TMVRevocationList{Issuer: certificateFingerprint(issuers[i]), Serials: slices.Compact(serials), GeneratedAt: list.ThisUpdate.UTC(), NextUpdate: list.NextUpdate.UTC(), FetchedAt: now.UTC(), Source: source}, nil
 }
 
+// Holds reports whether the bundle has the CA certificate with this SHA-256
+// fingerprint (hexadecimal), which is how a revocation list names its
+// issuer.
+func (c *TMCHCertificates) Holds(fingerprint string) bool {
+	certs, err := c.parsed()
+	if err != nil {
+		return false
+	}
+	return slices.ContainsFunc(certs, func(cert *x509.Certificate) bool { return certificateFingerprint(cert) == fingerprint })
+}
+
+// Supersedes reports whether the list should replace the stored one, given
+// the CA bundle as stored now. From the same CA it is the later list that
+// counts, so a mirror behind the one last read never brings back
+// certificates since revoked. From another CA the dates say nothing (each CA
+// dates its own lists), and the list replaces the stored one whenever the
+// bundle holds its issuer: after a CA rollover the old CA's list would
+// refuse every mark the new CA's validators sign. A list whose issuer the
+// bundle does not hold is ErrTMVRevocationListInvalid.
+func (l *TMVRevocationList) Supersedes(stored *TMVRevocationList, ca *TMCHCertificates) (bool, error) {
+	if stored == nil {
+		return true, nil
+	}
+	if stored.Issuer == l.Issuer {
+		status, was := l.Status(), stored.Status()
+		return status.Supersedes(&was), nil
+	}
+	if ca == nil || !ca.Holds(l.Issuer) {
+		return false, fmt.Errorf("%w: its issuer is not in the TMCH CA bundle", ErrTMVRevocationListInvalid)
+	}
+	return true, nil
+}
+
 // ValidAt reports whether now is within the list's validity: from its
 // thisUpdate until its nextUpdate.
 func (l *TMVRevocationList) ValidAt(now time.Time) bool {

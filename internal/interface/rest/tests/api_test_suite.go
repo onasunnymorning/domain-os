@@ -185,7 +185,7 @@ func NewTestAPI() (*TestAPI, error) {
 	// endpoint can be exercised without the Clearinghouse.
 	tmchFeedServer = newTMCHFeedServer()
 	rest.NewTMCHController(router, services.NewTMCHService(postgres.NewTMCHRepository(db), tmch.NewFeed(tmch.Config{
-		CertificatesURL: tmchFeedServer.URL + "/tmch.crt", SMDRLURL: tmchFeedServer.URL + "/smdrl/smdrl-latest.csv", DNLURL: tmchFeedServer.URL + "/dnl/dnl-latest.csv",
+		CertificatesURL: tmchFeedServer.URL + "/tmch.crt", CRLURL: tmchFeedServer.URL + "/tmch.crl", SMDRLURL: tmchFeedServer.URL + "/smdrl/smdrl-latest.csv", DNLURL: tmchFeedServer.URL + "/dnl/dnl-latest.csv",
 		Username: "registry", Password: "test-feed",
 	}, nil), "domain-os/api"), auth)
 	rest.NewNNDNController(router, nndnService, auth)
