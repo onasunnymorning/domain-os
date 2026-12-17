@@ -21,7 +21,8 @@ import (
 // Neither is a foreign key: the record is the audit trail of a
 // registration and stays when the domain or the application is gone.
 type TrademarkRecordRecord struct {
-	ID        int64  `gorm:"primaryKey"`
+	// ID is also the second column of idx_trademark_records_reporting.
+	ID        int64  `gorm:"primaryKey;index:idx_trademark_records_reporting,priority:2"`
 	Kind      string `gorm:"size:16;not null"`
 	Name      string `gorm:"not null;index"`
 	TLDName   string `gorm:"not null;index"`
@@ -40,8 +41,9 @@ type TrademarkRecordRecord struct {
 
 	VerifiedAt   time.Time `gorm:"not null"`
 	RegisteredAt *time.Time
-	// Reporting is indexed with the ID: the upload reads the pending
-	// records in the order they were stored.
+	// Reporting is indexed with the ID (reporting, id): the upload reads
+	// the pending records in the order they were stored, a page at a time,
+	// as one ordered range of that index.
 	Reporting  string `gorm:"size:16;not null;index:idx_trademark_records_reporting,priority:1"`
 	ReportedAt *time.Time
 	CreatedAt  time.Time
@@ -63,6 +65,39 @@ func NewTrademarkRecordRepository(db *gorm.DB, repository entities.RepositoryID)
 	return &TrademarkRecordRepository{db: db, repository: repository}
 }
 
+// roidNumber is the number of id, which has to be an identifier of this
+// kind issued by this installation. Only the number is stored, and the kind
+// and the repository are put back on read: another kind's or another
+// installation's identifier stored by its number would read back as a
+// different object's, and attach the evidence to it.
+func (r *TrademarkRecordRepository) roidNumber(id entities.RoidType, kind, what string) (*int64, error) {
+	n, err := id.Int64()
+	if err != nil || id.ObjectIdentifier() != kind || id.SystemIdentifier() != r.repository.String() {
+		return nil, fmt.Errorf("%w: %s %q is not one of this registry's", entities.ErrInvalidTrademarkRecord, what, id)
+	}
+	return &n, nil
+}
+
+func (r *TrademarkRecordRepository) toRecord(record *entities.TrademarkRecord) (*TrademarkRecordRecord, error) {
+	rec, err := toTrademarkRecordRecord(record)
+	if err != nil {
+		return nil, err
+	}
+	if record.ApplicationID != "" {
+		if rec.ApplicationID, err = r.roidNumber(record.ApplicationID, entities.APPLICATION_ROID_ID, "application ID"); err != nil {
+			return nil, err
+		}
+	}
+	if record.DomainRoID != "" {
+		if rec.DomainRoID, err = r.roidNumber(record.DomainRoID, entities.DOMAIN_ROID_ID, "domain ROID"); err != nil {
+			return nil, err
+		}
+	}
+	return rec, nil
+}
+
+// toTrademarkRecordRecord maps everything but the two identifiers, which
+// toRecord checks against the installation.
 func toTrademarkRecordRecord(r *entities.TrademarkRecord) (*TrademarkRecordRecord, error) {
 	if err := r.Validate(); err != nil {
 		return nil, err
@@ -72,20 +107,6 @@ func toTrademarkRecordRecord(r *entities.TrademarkRecord) (*TrademarkRecordRecor
 		SMDID: r.SMDID, SMDNotBefore: utcPtr(r.SMDNotBefore), SMDNotAfter: utcPtr(r.SMDNotAfter),
 		NoticeID: r.NoticeID, NoticeNotAfter: utcPtr(r.NoticeNotAfter), NoticeAcceptedAt: utcPtr(r.NoticeAcceptedAt),
 		VerifiedAt: r.VerifiedAt.UTC(), RegisteredAt: utcPtr(r.RegisteredAt), Reporting: string(r.Reporting), ReportedAt: utcPtr(r.ReportedAt),
-	}
-	if r.ApplicationID != "" {
-		n, err := r.ApplicationID.Int64()
-		if err != nil {
-			return nil, fmt.Errorf("%w: application ID: %w", entities.ErrInvalidTrademarkRecord, err)
-		}
-		rec.ApplicationID = &n
-	}
-	if r.DomainRoID != "" {
-		n, err := r.DomainRoID.Int64()
-		if err != nil {
-			return nil, fmt.Errorf("%w: domain ROID: %w", entities.ErrInvalidTrademarkRecord, err)
-		}
-		rec.DomainRoID = &n
 	}
 	return rec, nil
 }
@@ -108,7 +129,7 @@ func (r *TrademarkRecordRepository) fromRecord(rec *TrademarkRecordRecord) *enti
 
 // CreateTrademarkRecord implements repositories.TrademarkRecordRepository.
 func (r *TrademarkRecordRepository) CreateTrademarkRecord(ctx context.Context, record *entities.TrademarkRecord) (*entities.TrademarkRecord, error) {
-	rec, err := toTrademarkRecordRecord(record)
+	rec, err := r.toRecord(record)
 	if err != nil {
 		return nil, err
 	}
@@ -128,12 +149,12 @@ func (r *TrademarkRecordRepository) CreateTrademarkRecord(ctx context.Context, r
 // number alone would also match another kind's or another repository's
 // identifier, and hand its evidence to a caller that named neither.
 func (r *TrademarkRecordRepository) getBy(ctx context.Context, column, kind string, id entities.RoidType) (*entities.TrademarkRecord, error) {
-	n, err := id.Int64()
-	if err != nil || id.ObjectIdentifier() != kind || id.SystemIdentifier() != r.repository.String() {
+	n, err := r.roidNumber(id, kind, column)
+	if err != nil {
 		return nil, entities.ErrTrademarkRecordNotFound
 	}
 	var rec TrademarkRecordRecord
-	if err := dbFrom(ctx, r.db).Where(clause.Eq{Column: clause.Column{Name: column}, Value: n}).First(&rec).Error; err != nil {
+	if err := dbFrom(ctx, r.db).Where(clause.Eq{Column: clause.Column{Name: column}, Value: *n}).First(&rec).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, entities.ErrTrademarkRecordNotFound
 		}
@@ -157,7 +178,7 @@ func (r *TrademarkRecordRepository) GetTrademarkRecordByDomain(ctx context.Conte
 // UpdateTrademarkRecord implements repositories.TrademarkRecordRepository.
 // Every column is written, the NULLs too: a record is whole.
 func (r *TrademarkRecordRepository) UpdateTrademarkRecord(ctx context.Context, record *entities.TrademarkRecord) (*entities.TrademarkRecord, error) {
-	rec, err := toTrademarkRecordRecord(record)
+	rec, err := r.toRecord(record)
 	if err != nil {
 		return nil, err
 	}

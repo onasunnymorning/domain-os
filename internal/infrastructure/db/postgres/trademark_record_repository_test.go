@@ -133,6 +133,32 @@ func TestTrademarkRecordRepository(t *testing.T) {
 		_, err := repo.CreateTrademarkRecord(ctx, &entities.TrademarkRecord{Kind: entities.TrademarkRecordSunrise, Name: "half.tmrtest", ClID: "rar-one", VerifiedAt: now, Reporting: entities.TrademarkReportingWaiting})
 		assert.ErrorIs(t, err, entities.ErrInvalidTrademarkRecord, "a record without its evidence is not stored")
 
+		// An identifier of another kind or another installation is not
+		// stored by its number, on create or on update: read back, it would
+		// name a different domain or application.
+		host, err := entities.NewRoidType(base+30, entities.RoidTypeHost, "TEST")
+		require.NoError(t, err)
+		for name, set := range map[string]func(r *entities.TrademarkRecord){
+			"another kind as the domain": func(r *entities.TrademarkRecord) { r.DomainRoID = host },
+			"another repository's domain": func(r *entities.TrademarkRecord) {
+				r.DomainRoID, _ = entities.NewRoidType(base+30, entities.RoidTypeDomain, "OTHER")
+			},
+			"a domain's ROID as the application": func(r *entities.TrademarkRecord) { r.ApplicationID = roid(30, entities.RoidTypeDomain) },
+			"another repository's application": func(r *entities.TrademarkRecord) {
+				r.ApplicationID, _ = entities.NewRoidType(base+30, entities.RoidTypeApplication, "OTHER")
+			},
+		} {
+			r, err := entities.NewClaimsTrademarkRecord(notice, "wrong.tmrtest", "rar-two", nil, now)
+			require.NoError(t, err)
+			require.NoError(t, r.Registered(roid(30, entities.RoidTypeDomain), now))
+			set(r)
+			_, err = repo.CreateTrademarkRecord(ctx, r)
+			assert.ErrorIs(t, err, entities.ErrInvalidTrademarkRecord, name)
+			r.ID = 1
+			_, err = repo.UpdateTrademarkRecord(ctx, r)
+			assert.ErrorIs(t, err, entities.ErrInvalidTrademarkRecord, name)
+		}
+
 		gone, err := entities.NewClaimsTrademarkRecord(notice, "gone.tmrtest", "rar-two", nil, now)
 		require.NoError(t, err)
 		gone.ID = 1 << 60

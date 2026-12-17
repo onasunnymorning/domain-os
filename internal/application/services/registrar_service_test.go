@@ -420,6 +420,12 @@ func TestRegistrarService_SetTMCHTested(t *testing.T) {
 		t.Fatalf("the same date again: err %v, writes %d, events %d", err, repo.TMCHTestedAtSet, pub.published)
 	}
 
+	// Nor is the same date written more finely than it is kept.
+	finer := tested.Add(123456789 * time.Nanosecond)
+	if _, err = service.SetTMCHTested(ctx, clid, &finer); err != nil || repo.TMCHTestedAtSet != 1 || pub.published != 1 {
+		t.Fatalf("the same date with nanoseconds: err %v, writes %d, events %d", err, repo.TMCHTestedAtSet, pub.published)
+	}
+
 	// A date still to come is refused and leaves the stored one.
 	future := time.Now().Add(time.Hour)
 	if _, err = service.SetTMCHTested(ctx, clid, &future); !errors.Is(err, entities.ErrInvalidTMCHTestedAt) {

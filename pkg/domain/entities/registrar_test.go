@@ -709,6 +709,11 @@ func TestRegistrar_TMCHTested(t *testing.T) {
 	require.Equal(t, time.UTC, r.TMCHTestedAt.Location())
 	require.NoError(t, r.MarkTMCHTested(now, now), "now has passed")
 
+	// Finer than a second is dropped, so a date sent again equals itself
+	// however finely it was written.
+	require.NoError(t, r.MarkTMCHTested(tested.Add(123456789*time.Nanosecond), now))
+	require.True(t, r.TMCHTestedAt.Equal(tested))
+
 	r.ClearTMCHTested()
 	require.False(t, r.TMCHTested())
 }

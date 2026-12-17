@@ -103,12 +103,14 @@ var ErrInvalidTMCHTestedAt = errors.New("invalid TMCH test date: it must be a ti
 // testing at testedAt, in place of any date it had. The date is the
 // operator's word for what the Clearinghouse confirmed, so it may lie in
 // the past; it may not lie in the future, since a registrar is tested or it
-// is not.
+// is not. It is kept to the second: it is a date someone confirmed, not a
+// measurement, and the same date sent again has to compare equal to the
+// one stored, which a store keeps less finely than a clock reads.
 func (r *Registrar) MarkTMCHTested(testedAt, now time.Time) error {
 	if testedAt.IsZero() || testedAt.After(now) {
 		return ErrInvalidTMCHTestedAt
 	}
-	at := testedAt.UTC()
+	at := testedAt.UTC().Truncate(time.Second)
 	r.TMCHTestedAt = &at
 	return nil
 }
