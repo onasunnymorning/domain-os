@@ -74,6 +74,15 @@ func malformed(format string, args ...any) error {
 	return fmt.Errorf("%w: %s", entities.ErrSMDMalformed, fmt.Sprintf(format, args...))
 }
 
+// SignedMarkReader reads signed marks for the application layer: its
+// port is the services' SignedMarkReader.
+type SignedMarkReader struct{}
+
+// ParseEncodedSignedMark is the package's ParseEncodedSignedMark.
+func (SignedMarkReader) ParseEncodedSignedMark(encoded string) (*entities.SignedMark, error) {
+	return ParseEncodedSignedMark(encoded)
+}
+
 // ParseEncodedSignedMark reads the content of an <smd:encodedSignedMark>:
 // the base64 of a signed mark document, with any white space the XML
 // carried. Anything that is not a signed mark is entities.ErrSMDMalformed.

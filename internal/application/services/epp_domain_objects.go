@@ -94,6 +94,9 @@ type createAdmission struct {
 	phase *entities.Phase
 	c     eppCreate
 	ds    []entities.DSRecord
+	// evidence is the verified signed mark a sunrise registration rests
+	// on, as the record kept of it; nil in any other phase.
+	evidence *entities.TrademarkRecord
 }
 
 // Create registers a domain for the session's registrar (RFC 5731 §3.2.1),
@@ -102,8 +105,9 @@ type createAdmission struct {
 // §3). It applies every rule in one order, so that of several problems
 // with a command the first in this order is the one reported: the name;
 // its TLD and phase; the registrar's accreditation for the TLD (ADR 0006);
-// what the phase admits (a registration or an application, with no
-// trademark evidence); the period; the phase's label rules; that the name
+// what the phase admits (a registration or an application; in a sunrise
+// one signed mark, verified for the name by the eight steps of RFC 9361
+// §5.2.2; anywhere else no trademark evidence); the period; the phase's label rules; that the name
 // is neither registered nor reserved; the contacts (each typed, at most
 // one of each type, the phase's contact policy, each existing and the
 // registrar's own); the nameservers (host objects, not attributes; no
@@ -171,6 +175,11 @@ func (s *EPPDomainService) admitCreate(ctx context.Context, scope entities.Regis
 		return nil, err
 	}
 	adm := &createAdmission{name: dn, phase: t.phase, c: eppCreate{registrant: cmd.RegistrantID}}
+	if t.phase.Launch.RequiresVerification() {
+		if adm.evidence, err = s.verifySignedMark(ctx, scope, dn, t.phase, cmd.Launch.EncodedSignedMarks[0]); err != nil {
+			return nil, err
+		}
+	}
 	if adm.c.years, err = createYears(cmd, t.phase.Lifecycle().MaxHorizonYears()); err != nil {
 		return nil, err
 	}
@@ -220,11 +229,18 @@ func (s *EPPDomainService) registerAdmitted(ctx context.Context, scope entities.
 	if adm.phase.Type == entities.PhaseTypeLaunch {
 		phaseName = adm.phase.Name.String()
 	}
-	dom, err := s.register.RegisterDomain(ctx, &commands.RegisterDomainCommand{
+	register := &commands.RegisterDomainCommand{
 		Name: adm.name.String(), ClID: scope.String(), AuthInfo: cmd.AuthInfo,
 		RegistrantID: adm.c.registrant, AdminID: adm.c.admin, TechID: adm.c.tech, BillingID: adm.c.billing,
 		Years: adm.c.years, HostNames: cmd.HostNames, DSRecords: adm.ds, PhaseName: phaseName,
-	})
+	}
+	var dom *entities.Domain
+	var err error
+	if adm.evidence != nil {
+		dom, err = s.register.RegisterDomainOnMark(ctx, register, adm.evidence)
+	} else {
+		dom, err = s.register.RegisterDomain(ctx, register)
+	}
 	if err != nil {
 		// Another registrar may have registered the name since it was
 		// checked; that is "exists", whatever the registration path said.
@@ -237,20 +253,26 @@ func (s *EPPDomainService) registerAdmitted(ctx context.Context, scope entities.
 }
 
 // admitLaunchCreate applies what a create may do under phase (ADR 0024
-// §2). Without a <launch:create> the phase is the GA phase, whose zero
-// settings admit a registration. With one: the phase must not need
-// trademark evidence verified (sunrise, claims: ErrLaunchModeUnsupported,
-// until roadmap 9a-9c); the type attribute, if given, must be what the
-// phase makes (RFC 8334 §3.3: type="application" in a first-come phase,
-// or type="registration" in an application phase, is
-// ErrLaunchCreateTypeMismatch); and the create must carry no trademark
-// evidence, which nothing verifies yet (ErrLaunchEvidenceUnsupported).
+// §2, ADR 0026). Without a <launch:create> the phase is the GA phase,
+// whose zero settings admit a registration. With one, the type attribute,
+// if given, must be what the phase makes (RFC 8334 §3.3: type="application"
+// in a first-come phase, or type="registration" in an application phase,
+// is ErrLaunchCreateTypeMismatch). Then the evidence. A sunrise that
+// registers at once takes exactly one signed mark, as an
+// <smd:encodedSignedMark> (ErrSignedMarkRequired), and no code mark or
+// notice (ErrLaunchEvidenceUnsupported); a sunrise that collects
+// applications or takes code marks only is ErrLaunchModeUnsupported until
+// those are served. Any other phase takes no evidence at all
+// (ErrLaunchEvidenceUnsupported).
 func admitLaunchCreate(phase *entities.Phase, launch *commands.EPPLaunchCreate) error {
 	if launch == nil {
 		return phase.Launch.AdmitsRegistration()
 	}
-	if phase.Launch.RequiresVerification() {
-		return fmt.Errorf("%w: %s", entities.ErrLaunchModeUnsupported, phase.Name)
+	sunrise := phase.Launch.RequiresVerification()
+	if sunrise {
+		if err := phase.Launch.AdmitsRegistrationOnMark(); err != nil {
+			return fmt.Errorf("%w: %s", err, phase.Name)
+		}
 	}
 	applications := phase.Launch.Model == entities.RegistrationModelApplication
 	switch {
@@ -259,10 +281,74 @@ func admitLaunchCreate(phase *entities.Phase, launch *commands.EPPLaunchCreate) 
 	case launch.Type == "registration" && applications:
 		return fmt.Errorf("%w: %s collects applications", entities.ErrLaunchCreateTypeMismatch, phase.Name)
 	}
-	if launch.Marks+launch.Notices > 0 {
+	signed := len(launch.EncodedSignedMarks)
+	switch {
+	case launch.Notices > 0, launch.Marks > signed, !sunrise && signed > 0:
 		return entities.ErrLaunchEvidenceUnsupported
+	case sunrise && signed != 1:
+		return fmt.Errorf("%w: %d given", entities.ErrSignedMarkRequired, signed)
 	}
 	return nil
+}
+
+// verifySignedMark reads the signed mark a sunrise create carries and runs
+// the eight steps of RFC 9361 §5.2.2 on it for the name's label, against
+// the Clearinghouse data as stored now. It returns the record of what the
+// registration rests on. A registry not set up for sunrise refuses
+// (ErrLaunchModeUnsupported); one whose Clearinghouse data was never
+// fetched, or has expired in storage, cannot verify and admits nothing
+// (ErrTMCHDataMissing and the like, which are the registry's failure, not
+// the registrar's).
+func (s *EPPDomainService) verifySignedMark(ctx context.Context, scope entities.RegistrarClID, name *entities.DomainName, phase *entities.Phase, encoded string) (*entities.TrademarkRecord, error) {
+	if s.marks == nil || s.trust == nil {
+		return nil, fmt.Errorf("%w: %s", entities.ErrLaunchModeUnsupported, phase.Name)
+	}
+	mark, err := s.marks.ParseEncodedSignedMark(encoded)
+	if err != nil {
+		return nil, err
+	}
+	trust, err := s.smdTrust(ctx, mark.ID)
+	if err != nil {
+		return nil, err
+	}
+	now := s.now().UTC()
+	if err := mark.Verify(trust, name.Label(), now); err != nil {
+		return nil, err
+	}
+	return entities.NewSunriseTrademarkRecord(mark, name.String(), scope.String(), phase, now)
+}
+
+// smdTrust reads the Clearinghouse data the signed mark with this ID is
+// verified against. The SMD revocation list is large and only one answer
+// of it is needed, so it is asked for that ID and handed to the domain as
+// a list of that one entry, or of none; a list never fetched is
+// ErrTMCHDataMissing, since "not on the list" would then mean nothing.
+func (s *EPPDomainService) smdTrust(ctx context.Context, smdID string) (entities.SMDTrust, error) {
+	var trust entities.SMDTrust
+	var err error
+	if trust.Certificates, err = s.trust.GetCertificates(ctx); err != nil {
+		return trust, fmt.Errorf("read the TMCH CA bundle: %w", err)
+	}
+	if trust.Revoked, err = s.trust.GetCRL(ctx); err != nil {
+		return trust, fmt.Errorf("read the TMCH certificate revocation list: %w", err)
+	}
+	status, err := s.trust.Status(ctx)
+	if err != nil {
+		return trust, fmt.Errorf("read the TMCH data status: %w", err)
+	}
+	fetched, err := status.Set(entities.TMCHSetSMDRL)
+	if err != nil {
+		return trust, fmt.Errorf("the SMD revocation list: %w", err)
+	}
+	revoked, err := s.trust.IsSMDRevoked(ctx, smdID)
+	if err != nil {
+		return trust, fmt.Errorf("read the SMD revocation list: %w", err)
+	}
+	trust.SMDRL = &entities.SMDRevocationList{GeneratedAt: fetched.GeneratedAt, FetchedAt: fetched.FetchedAt, Source: fetched.Source}
+	if revoked {
+		trust.SMDRL.Entries = []entities.SMDRevocation{{SMDID: strings.TrimSpace(smdID)}}
+	}
+	return trust, nil
 }
 
 // dsRecords applies the registry's DNSSEC policy to the DS data given, in

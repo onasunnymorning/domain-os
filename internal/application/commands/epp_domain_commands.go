@@ -43,14 +43,17 @@ type EPPLaunchPhase struct {
 }
 
 // EPPLaunchCreate is a <launch:create>: the phase, the type attribute
-// (application, registration or empty), and how much trademark evidence it
-// carried, which the registry does not yet verify.
+// (application, registration or empty), and the trademark evidence it
+// carried.
 type EPPLaunchCreate struct {
 	Phase EPPLaunchPhase
 	Type  string
 	// Marks counts the <launch:codeMark> and <smd:encodedSignedMark>
 	// elements; Notices the <launch:notice> elements.
 	Marks, Notices int
+	// EncodedSignedMarks is the content of each <smd:encodedSignedMark>,
+	// as sent: the base64 of a signed mark file.
+	EncodedSignedMarks []string
 }
 
 // EPPLaunchRef is a <launch:info>, <launch:update> or <launch:delete>

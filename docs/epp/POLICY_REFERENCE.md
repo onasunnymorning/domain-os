@@ -141,13 +141,30 @@ The greeting offers the domain, contact and host object services. It offers four
 | `<launch:check>` of the claims form (the default) or the trademark form | 2102: the registry does not serve claims yet (roadmap 9d) |
 | `<domain:create>` with `<launch:create>` in an open, landrush or custom phase that registers at once | Registered under that phase's prices, fees, policy and horizon, answered as a GA create is (`<launch:creData>` is for applications only); the domain records its phase. `type="application"` is 2306 |
 | `<domain:create>` with `<launch:create>` in a phase that collects applications | An application is filed after every rule of a create has passed: 1001, `<domain:creData>` with the name and filing date, and `<launch:creData>` with the phase and the server-assigned `applicationID`. `type="registration"` is 2306. A second open application by the same registrar for the name in the phase is 2302; other registrars may apply for the same name. Nothing is charged at filing; the quote is kept for allocation |
-| A create in a sunrise phase, or carrying `<launch:codeMark>`, `<smd:encodedSignedMark>` or `<launch:notice>` | 2306: trademark evidence is not verified yet (roadmap 9c–9d; the TMCH data it is verified against is already refreshed, 9a) |
-| A decoded `<smd:signedMark>` or inline `<mark:mark>` | 2001: not modelled until sunrise lands |
+| `<domain:create>` with `<launch:create>` in a sunrise phase that registers at once | Carries exactly one `<smd:encodedSignedMark>`: the base64 of the signed mark file, as the Clearinghouse issued it. The registry runs the eight steps of RFC 9361 §5.2.2 on it for the name's label (table below) and registers the domain under the sunrise's prices and policy, answered as a GA create is. The registration leaves a trademark record (the mark's ID and validity, the registrar, the phase) from which its report to the Clearinghouse is drawn (roadmap 9e). No mark, or more than one, is 2306 |
+| A create in a sunrise phase that collects applications, or one that accepts code marks only | 2306: not served yet (roadmap 9c) |
+| A create carrying `<launch:codeMark>` or `<launch:notice>`, or an `<smd:encodedSignedMark>` outside a sunrise | 2306: a signed mark belongs in a sunrise; code marks and claims notices are not verified yet (roadmap 9d) |
+| A decoded `<smd:signedMark>` or inline `<mark:mark>` | 2001: not modelled; send the mark as `<smd:encodedSignedMark>` |
 | `<domain:info>` with `<launch:info>` | The registrar's own application, by `applicationID` (2306 without one, 2303 for an unknown one, 2201 for another registrar's, 2306 when the name or phase given is not the application's): `<domain:infData>` with the application's ID as the ROID, `pendingCreate` while it is not final, its contacts, nameservers, sponsor and dates, and an empty `<domain:pw/>` when a code is set; plus `<launch:infData>` with the phase, the ID and the application's status (`pendingValidation`, `pendingAllocation`, `allocated`, `rejected`, `invalid`). `includeMark` is ignored: no marks are kept yet |
 | `<domain:update>` with `<launch:update>` | Changes the registrar's own application as a domain update would (contacts, nameservers, DS records, the code), 1000 with no data; statuses and `<rgp:update>` are 2306; a final application is 2304; the phase may have ended |
 | `<domain:delete>` with `<launch:delete>` | Withdraws the registrar's own application, 1000, removing it; a final one is 2304. The registrar may then apply again |
 
 The `<launch:phase>` the server sends back carries the phase's mode as its value and the phase's name as its `name` attribute.
+
+**What a signed mark is refused for.** The steps run in this order and the first that fails is the one reported, in the message of a 2306:
+
+| Step | Refusal |
+|---|---|
+| 1. The content is a signed mark: base64 of one `<smd:signedMark>` document of at most 256 KiB, with its ID, validity, at least one label and one enveloped signature (RSA with SHA-256 or SHA-512) covering the signed mark itself | `the signed mark is malformed` |
+| 2. Its certificate was issued by the TMCH CA | `the signed mark's certificate was not issued by the TMCH CA` |
+| 3. The certificate is within its validity | `the signed mark's certificate is not valid now` |
+| 4. The certificate is not on the CA's revocation list | `the signed mark's certificate has been revoked` |
+| 5. The signature verifies, and what it covers has not changed | `the signed mark's signature is not valid` |
+| 6. The signed mark is within its own validity | `the signed mark is not valid yet`, `the signed mark has expired` |
+| 7. The signed mark is not on the SMD revocation list | `the signed mark has been revoked` |
+| 8. The name's label is one of the mark's labels | `the signed mark does not cover this label` |
+
+The Clearinghouse data the steps use (the CA bundle, its certificate revocation list, the SMD revocation list) is the registry's stored copy, refreshed by the `refresh-tmch` schedule. When a set was never fetched, or the bundle or the certificate revocation list has expired in storage, the registry cannot verify and admits nothing: the create is 2400, the registry's failure and not the registrar's, and the cause is in the server's log ([runbook](RUNBOOK.md#tmch-data-is-stale)).
 
 **Allocation** is the operator's, through the admin API, not a registrar's command. When the operator validates, allocates or rejects an application, the applicant gets a poll message (`Application validated|invalid|allocated|rejected for <name>`, with the reason for an invalid or rejected one) whose `<extension>` carries `<launch:infData>` with the phase, the `applicationID` and the new status; there is no `<resData>`. An allocated name is registered to the applicant in the application's phase, with the application's contacts, nameservers, DS records and code, at the price quoted when it was filed; a plain `<domain:info>` then shows the domain. The other open applications for the name are rejected in the same transaction.
 
@@ -173,7 +190,8 @@ Availability is the same for every registrar. A command costs two lookups howeve
 | Not a valid domain name | 2005 |
 | TLD not served, or not open (no GA phase in force); or the launch phase named cannot be registered in | 2306 |
 | Registrar not accredited for the TLD | 2201 |
-| The launch phase needs trademark evidence verified; the `type` attribute is not what the phase makes (`application` in a first-come phase, `registration` in an application phase); marks or notices given | 2306 |
+| A sunrise that collects applications or accepts code marks only; the `type` attribute is not what the phase makes (`application` in a first-come phase, `registration` in an application phase); trademark evidence the phase does not take; in a sunrise, not exactly one signed mark, or one that fails verification for the name's label | 2306 |
+| In a sunrise, Clearinghouse data the registry never fetched or let expire | 2400 |
 | A period in months that is not whole years | 2306 |
 | Period outside 1 year to the phase's maximum horizon (10 by default); no period is 1 year | 2004 |
 | The phase's label rules exclude the name | 2306 |

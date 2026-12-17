@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestNewLaunchSettings(t *testing.T) {
@@ -90,4 +91,28 @@ func TestLaunchMode_IsValid(t *testing.T) {
 	assert.False(t, LaunchMode("GA").IsValid())
 	assert.True(t, RegistrationModelApplication.IsValid())
 	assert.False(t, RegistrationModel("").IsValid())
+}
+
+// A registration on a signed mark is made in a sunrise that registers at
+// once and accepts signed marks, and nowhere else.
+func TestLaunchSettingsAdmitsRegistrationOnMark(t *testing.T) {
+	sunrise := LaunchSettings{Mode: LaunchModeSunrise, Model: RegistrationModelFirstCome, AcceptSignedMarks: true}
+	require.NoError(t, sunrise.AdmitsRegistrationOnMark())
+	require.ErrorIs(t, sunrise.AdmitsRegistration(), ErrLaunchModeUnsupported, "and not without one")
+
+	byApplication, codesOnly := sunrise, sunrise
+	byApplication.Model = RegistrationModelApplication
+	codesOnly.AcceptSignedMarks, codesOnly.AcceptCodeMarks = false, true
+	for name, tc := range map[string]struct {
+		settings LaunchSettings
+		want     error
+	}{
+		"a sunrise that collects applications": {byApplication, ErrLaunchModeUnsupported},
+		"a sunrise that takes code marks only": {codesOnly, ErrLaunchModeUnsupported},
+		"a phase stored with the retired mode": {LaunchSettings{Mode: LaunchModeClaims, Model: RegistrationModelFirstCome, AcceptSignedMarks: true}, ErrLaunchModeUnsupported},
+		"a landrush":                           {LaunchSettings{Mode: LaunchModeLandrush, Model: RegistrationModelFirstCome, AcceptSignedMarks: true}, ErrLaunchEvidenceUnsupported},
+		"a GA phase":                           {LaunchSettings{}, ErrLaunchEvidenceUnsupported},
+	} {
+		require.ErrorIs(t, tc.settings.AdmitsRegistrationOnMark(), tc.want, name)
+	}
 }

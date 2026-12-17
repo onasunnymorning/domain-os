@@ -91,6 +91,8 @@ A stale SMDRL may accept a revoked signed mark in a sunrise; a stale DNL list ma
 3. Once the cause is fixed, `POST $API/tmch/refresh` (needs `registry:policy:admin`) fetches at once rather than waiting for the schedule.
 4. On an installation that runs no sunrise or claims phase, the feed may stay unconfigured; the alerts do not fire while `tmch_feed_configured` is 0.
 
+**Sunrise creates answer 2400.** A `<domain:create>` in a sunrise is verified against this stored data, and a registry that cannot verify admits nothing. The EPP server's log has the cause on the `EPP command failed` line: `TMCH data has not been fetched yet` (a set was never fetched: configure its URL and refresh by hand, below), `every certificate in the TMCH CA bundle has expired`, or `the TMCH certificate revocation list is outside its validity` (refresh by hand; if the refresh fails, the sections below). A 2306 on a sunrise create is the registrar's mark, not this: the message names the step it failed ([policy reference](POLICY_REFERENCE.md)).
+
 ### The TMCH CA bundle is expiring
 
 `TMCHCertificateExpiresIn30Days`: the last certificate of the stored TMCH CA bundle expires within 30 days. ICANN publishes a new bundle well before the old one expires, so either the refresh has not run (see above) or the new bundle is not at `TMCH_CA_URL`. Check [ICANN's TMCH pages](https://www.icann.org/resources/pages/tmch-2012-02-25-en) for the current bundle URL and `POST $API/tmch/refresh` once it is right. A signed mark verified against an expired bundle is refused in a sunrise, so this becomes critical at expiry.

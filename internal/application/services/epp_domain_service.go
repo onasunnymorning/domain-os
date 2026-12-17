@@ -51,7 +51,28 @@ type EPPDomainService struct {
 	applications repositories.LaunchApplicationRepository
 	roids        roidMinter
 	register     EPPDomainRegistrar
-	now          func() time.Time
+	// marks and trust serve sunrise phases (ADR 0026): the reader of the
+	// signed mark a create carries, and the Clearinghouse data it is
+	// verified against.
+	marks SignedMarkReader
+	trust SMDTrustSource
+	now   func() time.Time
+}
+
+// SignedMarkReader reads the content of an <smd:encodedSignedMark> into
+// the signed mark the domain verifies, with its signature ready to check;
+// anything that is not a signed mark is entities.ErrSMDMalformed.
+type SignedMarkReader interface {
+	ParseEncodedSignedMark(encoded string) (*entities.SignedMark, error)
+}
+
+// SMDTrustSource is the stored Clearinghouse data a signed mark is
+// verified against: the part of repositories.TMCHRepository that reads it.
+type SMDTrustSource interface {
+	GetCertificates(ctx context.Context) (*entities.TMCHCertificates, error)
+	GetCRL(ctx context.Context) (*entities.TMVRevocationList, error)
+	IsSMDRevoked(ctx context.Context, smdID string) (bool, error)
+	Status(ctx context.Context) (*entities.TMCHStatus, error)
 }
 
 // roidMinter mints ROIDs and application IDs: RoidService.
@@ -66,6 +87,10 @@ type roidMinter interface {
 // command changed it since.
 type EPPDomainRegistrar interface {
 	RegisterDomain(ctx context.Context, cmd *commands.RegisterDomainCommand) (*entities.Domain, error)
+	// RegisterDomainOnMark registers a domain in a sunrise phase on the
+	// verified signed mark that evidence records, and stores the record
+	// with the domain.
+	RegisterDomainOnMark(ctx context.Context, cmd *commands.RegisterDomainCommand, evidence *entities.TrademarkRecord) (*entities.Domain, error)
 	SaveDomainUpdate(ctx context.Context, before, after *entities.Domain, command interface{}) (*entities.Domain, error)
 	RenewDomainAsRead(ctx context.Context, dom *entities.Domain, years int) (*entities.Domain, error)
 	MarkDomainForDeletionAsRead(ctx context.Context, dom *entities.Domain) (*entities.Domain, error)
@@ -107,6 +132,11 @@ type EPPDomainServiceDeps struct {
 	// no such phase; a create in one is then refused.
 	Applications repositories.LaunchApplicationRepository
 	Roids        roidMinter
+	// SignedMarks reads the signed mark of a sunrise create and Trust is
+	// the Clearinghouse data it is verified against. Both may be left
+	// unset by a registry with no sunrise; a create in one is then refused.
+	SignedMarks SignedMarkReader
+	Trust       SMDTrustSource
 }
 
 // NewEPPDomainService returns the service.
@@ -115,6 +145,7 @@ func NewEPPDomainService(d EPPDomainServiceDeps) *EPPDomainService {
 		domains: d.Domains, nndns: d.NNDNs, tlds: d.TLDs, phases: d.Phases,
 		contacts: d.Contacts, hosts: d.Hosts, registrars: d.Registrars, transfers: d.Transfers, register: d.Register,
 		applications: d.Applications, roids: d.Roids,
+		marks: d.SignedMarks, trust: d.Trust,
 		now: time.Now,
 	}
 }

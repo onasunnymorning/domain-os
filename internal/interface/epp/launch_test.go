@@ -13,7 +13,8 @@ import (
 
 // The launch phase extension (RFC 8334, ADR 0024) for first-come phases:
 // <launch:check type="avail"> and <launch:create> in an open or landrush
-// phase. Applications, sunrise and claims are refused until they land.
+// phase, and for a sunrise that registers at once on a signed mark (ADR
+// 0026). Claims are refused until they land.
 
 // launchPhaseXML is a <launch:phase>, with a name attribute when name is
 // not empty.
@@ -134,11 +135,13 @@ func TestLaunchCreateRefusals(t *testing.T) {
 		{"a mode with two phases open", launchCreateXML("open", "", "", ""), "2306", "name the phase"},
 		{"a name whose mode is not the value", launchCreateXML("open", "landrush", "", ""), "2306", "not of the mode"},
 		{"type=registration in a phase that collects applications", launchCreateXML("custom", "auction", "registration", ""), "2306", "collects applications"},
-		{"a sunrise phase", launchCreateXML("sunrise", "sunrise-open", "", ""), "2306", "not yet supported"},
+		{"a sunrise phase without a signed mark", launchCreateXML("sunrise", "sunrise-open", "", ""), "2306", "carries one signed mark"},
+		{"a sunrise phase with what is no signed mark", launchCreateXML("sunrise", "sunrise-open", "", smd), "2306", "malformed"},
+		{"a sunrise phase with a code mark", launchCreateXML("sunrise", "sunrise-open", "", `<launch:codeMark><launch:code>49FD46E6</launch:code></launch:codeMark>`), "2306", "not taken here"},
 		{"type=application in a first-come phase", launchCreateXML("landrush", "", "application", ""), "2306", "registers at once"},
-		{"a claims notice", launchCreateXML("landrush", "", "registration", notice), "2306", "not yet verified"},
-		{"an encoded signed mark", launchCreateXML("landrush", "", "", smd), "2306", "not yet verified"},
-		{"a code mark", launchCreateXML("landrush", "", "", `<launch:codeMark><launch:code>49FD46E6</launch:code></launch:codeMark>`), "2306", "not yet verified"},
+		{"a claims notice", launchCreateXML("landrush", "", "registration", notice), "2306", "not taken here"},
+		{"an encoded signed mark", launchCreateXML("landrush", "", "", smd), "2306", "not taken here"},
+		{"a code mark", launchCreateXML("landrush", "", "", `<launch:codeMark><launch:code>49FD46E6</launch:code></launch:codeMark>`), "2306", "not taken here"},
 		{"a decoded signed mark is not modelled", launchCreateXML("landrush", "", "", `<smd:signedMark xmlns:smd="urn:ietf:params:xml:ns:signedMark-1.0" id="x"/>`), "2001", "signedMark"},
 	}
 	for _, tc := range cases {
@@ -462,4 +465,83 @@ func TestLaunchApplicationPollMessage(t *testing.T) {
 	id := resp.FindElement("//response/msgQ").SelectAttrValue("id", "")
 	requireCode(t, c.roundTrip(pollAckXML(id)), "1000")
 	requireCode(t, c.roundTrip(pollReqXML()), "1300")
+}
+
+// TestLaunchCreateInSunrise: a sunrise that registers at once (ADR 0026,
+// RFC 8334 §3.3.1 with §2.6.3). The create carries one
+// <smd:encodedSignedMark>; the registry runs the eight steps of RFC 9361
+// §5.2.2 on it for the name's label, registers the domain and keeps the
+// record of the mark it rests on.
+func TestLaunchCreateInSunrise(t *testing.T) {
+	creds := newTestCredentials(t)
+	launchRegistry(t, creds)
+	ts := startServerWith(t, testConfig(), listenLoopback(t), creds)
+	c := dial(t, ts.addr)
+	requireCode(t, c.roundTrip(loginWithServices([]string{nsDomain}, []string{nsLaunch})), "1000")
+	reg, tmch := creds.domains.registry, creds.domains.clearinghouse
+
+	encoded := func(id string, labels ...string) string {
+		return `<smd:encodedSignedMark xmlns:smd="urn:ietf:params:xml:ns:signedMark-1.0">` + tmch.Sign(t, id, labels...) + `</smd:encodedSignedMark>`
+	}
+	sunrise := func(name, more string) string {
+		return createXML(name, createOpts{ext: launchCreateXML("sunrise", "sunrise-open", "", more)})
+	}
+
+	t.Run("registered on a signed mark for the label", func(t *testing.T) {
+		resp := c.roundTrip(sunrise("example.test", encoded("0000001-65535", "example", "ex-ample")))
+		requireCode(t, resp, "1000")
+		assert.Equal(t, "example.test", text(resp, "//creData/name"))
+		assert.Nil(t, resp.FindElement("//response/extension"), "a registration answers without <launch:creData>")
+		d := reg.Domain("example.test")
+		require.NotNil(t, d)
+		assert.Equal(t, entities.ClIDType("sunrise-open"), d.RegistrationPhaseName)
+
+		require.Len(t, reg.TrademarkRecords, 1)
+		rec := reg.TrademarkRecords[0]
+		assert.Equal(t, entities.TrademarkRecordSunrise, rec.Kind)
+		assert.Equal(t, "0000001-65535", rec.SMDID)
+		assert.Equal(t, d.RoID, rec.DomainRoID)
+		assert.Equal(t, entities.ClIDType(testRegistrar), rec.ClID)
+		assert.Equal(t, entities.TrademarkReportingPending, rec.Reporting, "its report to the Clearinghouse is due")
+	})
+
+	refused := []struct {
+		name, frame, msgPart string
+		before               func()
+	}{
+		{"a mark for another label", sunrise("other.test", encoded("0000002-65535", "example")), "does not cover this label", nil},
+		{"a revoked mark", sunrise("revoked.test", encoded("0000003-65535", "revoked")), "has been revoked", func() { tmch.Revoked["0000003-65535"] = true }},
+		{"two marks", sunrise("two.test", encoded("0000004-65535", "two")+encoded("0000005-65535", "two")), "carries one signed mark", nil},
+		{"a mark and a notice", sunrise("both.test", encoded("0000006-65535", "both")+
+			`<launch:notice><launch:noticeID validatorID="tmch">370d0b7c9223372036854775807</launch:noticeID><launch:notAfter>2026-11-22T09:30:47Z</launch:notAfter><launch:acceptedDate>2026-11-19T09:01:30Z</launch:acceptedDate></launch:notice>`), "not taken here", nil},
+		{"type=application, in a sunrise that registers at once", createXML("typed.test", createOpts{ext: launchCreateXML("sunrise", "sunrise-open", "application", encoded("0000007-65535", "typed"))}), "registers at once", nil},
+	}
+	for _, tc := range refused {
+		t.Run(tc.name, func(t *testing.T) {
+			if tc.before != nil {
+				tc.before()
+			}
+			resp := c.roundTrip(tc.frame)
+			requireCode(t, resp, "2306")
+			assert.Contains(t, msg(resp), tc.msgPart)
+		})
+	}
+	assert.Equal(t, []string{"example.test"}, reg.Registered, "the refused creates registered nothing")
+	assert.Len(t, reg.TrademarkRecords, 1)
+
+	t.Run("a registry that never fetched the revocation list admits nothing, and says it failed", func(t *testing.T) {
+		tmch.NeverFetched = true
+		defer func() { tmch.NeverFetched = false }()
+		requireCode(t, c.roundTrip(sunrise("blind.test", encoded("0000008-65535", "blind"))), "2400")
+		assert.Nil(t, reg.Domain("blind.test"))
+	})
+
+	t.Run("a plain create in a GA phase open beside it needs no mark and leaves no record", func(t *testing.T) {
+		// GA is open beside the sunrise in this fixture. That a sunrise
+		// settles before anything else is registered is the launch
+		// plan's rule (ADR 0026 decision 4), not this command's.
+		requireCode(t, c.roundTrip(createXML("plain.test", createOpts{})), "1000")
+		assert.Empty(t, reg.Domain("plain.test").RegistrationPhaseName)
+		assert.Len(t, reg.TrademarkRecords, 1, "and it leaves no trademark record")
+	})
 }

@@ -59,6 +59,19 @@ var refusals = []struct {
 	{entities.ErrApplicationUpdateUnsupported, epplib.StatusParameterPolicyError},
 	{entities.ErrLaunchCreateTypeMismatch, epplib.StatusParameterPolicyError},
 	{entities.ErrLaunchEvidenceUnsupported, epplib.StatusParameterPolicyError},
+	// Sunrise (RFC 9361 §5.2.2, ADR 0026): the signed mark a registration
+	// rests on, and each step it can fail. Trust data the registry lacks
+	// or has let expire is not here: that is the registry's failure (2400).
+	{entities.ErrSignedMarkRequired, epplib.StatusParameterPolicyError},
+	{entities.ErrSMDMalformed, epplib.StatusParameterPolicyError},
+	{entities.ErrSMDCertificateUntrusted, epplib.StatusParameterPolicyError},
+	{entities.ErrSMDCertificateNotValid, epplib.StatusParameterPolicyError},
+	{entities.ErrSMDCertificateRevoked, epplib.StatusParameterPolicyError},
+	{entities.ErrSMDSignatureInvalid, epplib.StatusParameterPolicyError},
+	{entities.ErrSMDNotValidYet, epplib.StatusParameterPolicyError},
+	{entities.ErrSMDExpired, epplib.StatusParameterPolicyError},
+	{entities.ErrSMDRevoked, epplib.StatusParameterPolicyError},
+	{entities.ErrSMDLabelMismatch, epplib.StatusParameterPolicyError},
 	{entities.ErrLaunchCheckFormUnsupported, epplib.StatusUnimplementedOption},
 	{entities.ErrMaxHostsPerDomainExceeded, epplib.StatusParameterPolicyError},
 	{entities.ErrDuplicateHost, epplib.StatusParameterPolicyError},
@@ -644,9 +657,9 @@ func readLaunchRef(el *etree.Element) commands.EPPLaunchRef {
 }
 
 // readLaunchCreate reads a <launch:create> extension (RFC 8334 §3.3) into
-// c: the phase, the type, and how much trademark evidence it carries. The
-// evidence itself is not read: nothing verifies it yet, and a create
-// carrying any is refused.
+// c: the phase, the type, and the trademark evidence it carries. Of the
+// evidence only an encoded signed mark's content is read; the registry
+// verifies it. Code marks and notices are counted, and refused.
 func readLaunchCreate(doc *etree.Document, c *commands.EPPCreateDomainCommand) {
 	el := launchExtension(doc, "create")
 	if el == nil {
@@ -658,6 +671,9 @@ func readLaunchCreate(doc *etree.Document, c *commands.EPPCreateDomainCommand) {
 	}
 	for _, kid := range el.ChildElements() {
 		switch {
+		case kid.Tag == "encodedSignedMark" && kid.NamespaceURI() == nsSignedMark:
+			l.Marks++
+			l.EncodedSignedMarks = append(l.EncodedSignedMarks, schema.Text(kid))
 		case kid.Tag == "codeMark", kid.Tag == "encodedSignedMark", kid.Tag == "signedMark":
 			l.Marks++
 		case kid.Tag == "notice":
