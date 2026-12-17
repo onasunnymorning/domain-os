@@ -237,8 +237,11 @@ func coverageKey(name string) string { return strings.ToLower(strings.TrimSpace(
 
 // SaveNameClaimsCoverage implements repositories.NameClaimsCoverageRepository.
 func (r *NameClaimsCoverageRepository) SaveNameClaimsCoverage(ctx context.Context, c *entities.NameClaimsCoverage) error {
-	if c == nil || c.Name.ParentDomain() == "" || c.ReleasedAt.IsZero() || !c.ReleasedAt.Before(c.CoveredUntil) {
-		return entities.ErrInvalidNameClaimsCoverage
+	// The coverage's own rule, the 90 days included: what is stored is
+	// what the create path reads, and a window cut short would end the
+	// name's claims early.
+	if err := c.Validate(); err != nil {
+		return err
 	}
 	rec := NameClaimsCoverageRecord{Name: coverageKey(c.Name.String()), TLDName: c.Name.ParentDomain(), ReleasedAt: c.ReleasedAt.UTC(), CoveredUntil: c.CoveredUntil.UTC()}
 	if err := dbFrom(ctx, r.db).Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "name"}}, UpdateAll: true}).Create(&rec).Error; err != nil {

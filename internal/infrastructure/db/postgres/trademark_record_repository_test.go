@@ -197,7 +197,13 @@ func TestNameClaimsCoverageRepository(t *testing.T) {
 	assert.Equal(t, later, got)
 
 	assert.ErrorIs(t, repo.SaveNameClaimsCoverage(ctx, nil), entities.ErrInvalidNameClaimsCoverage)
-	assert.ErrorIs(t, repo.SaveNameClaimsCoverage(ctx, &entities.NameClaimsCoverage{Name: "released.tmrtest", ReleasedAt: released, CoveredUntil: released}), entities.ErrInvalidNameClaimsCoverage)
+	// A window shorter than the 90 days is not stored, and what was stored
+	// stays.
+	short := &entities.NameClaimsCoverage{Name: "released.tmrtest", ReleasedAt: later.ReleasedAt, CoveredUntil: later.CoveredUntil.Add(-time.Second)}
+	assert.ErrorIs(t, repo.SaveNameClaimsCoverage(ctx, short), entities.ErrInvalidNameClaimsCoverage)
+	got, err = repo.GetNameClaimsCoverage(ctx, "released.tmrtest")
+	require.NoError(t, err)
+	assert.Equal(t, later, got)
 
 	require.NoError(t, repo.DeleteNameClaimsCoverage(ctx, "released.tmrtest"))
 	require.NoError(t, repo.DeleteNameClaimsCoverage(ctx, "released.tmrtest"))

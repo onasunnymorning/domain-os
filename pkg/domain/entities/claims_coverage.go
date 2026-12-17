@@ -40,6 +40,29 @@ func NewNameClaimsCoverage(name string, releasedAt time.Time) (*NameClaimsCovera
 	return &NameClaimsCoverage{Name: *dn, ReleasedAt: releasedAt, CoveredUntil: releasedAt.AddDate(0, 0, ClaimsPeriodDays)}, nil
 }
 
+// Validate checks the coverage holds together: a name under a TLD, a
+// release time, and a window that runs at least ClaimsPeriodDays from the
+// release (TMCH Requirements §2.4.3). A shorter one would end the name's
+// claims early; a longer one is the operator's to give.
+func (c *NameClaimsCoverage) Validate() error {
+	if c == nil {
+		return fmt.Errorf("%w: none given", ErrInvalidNameClaimsCoverage)
+	}
+	if err := c.Name.Validate(); err != nil {
+		return fmt.Errorf("%w: %w", ErrInvalidNameClaimsCoverage, err)
+	}
+	if c.Name.ParentDomain() == "" {
+		return fmt.Errorf("%w: %w", ErrInvalidNameClaimsCoverage, ErrTLDAsDomain)
+	}
+	if c.ReleasedAt.IsZero() {
+		return fmt.Errorf("%w: no release time", ErrInvalidNameClaimsCoverage)
+	}
+	if c.CoveredUntil.Before(c.ReleasedAt.AddDate(0, 0, ClaimsPeriodDays)) {
+		return fmt.Errorf("%w: covered for less than %d days from its release", ErrInvalidNameClaimsCoverage, ClaimsPeriodDays)
+	}
+	return nil
+}
+
 // Covers reports whether the name is under claims at the instant:
 // [ReleasedAt, CoveredUntil).
 func (c *NameClaimsCoverage) Covers(at time.Time) bool {
