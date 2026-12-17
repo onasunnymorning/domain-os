@@ -53,6 +53,15 @@ const (
 	nsExcC14N     = algExcC14N
 	maxSMDBytes   = 256 << 10
 	maxSMDEncoded = maxSMDBytes/3*4 + 4096 // the base64 of maxSMDBytes, with room for line breaks
+
+	// A signed mark is a flat document: ICANN's test marks are 7 elements
+	// deep and under a hundred elements, and a mark with every label a
+	// holder may have stays in the hundreds. The canonicalizers copy each
+	// subtree at every level, so the work they do grows with depth times
+	// size; these bounds keep a file that is only shaped to be expensive
+	// from being canonicalized at all.
+	maxSMDDepth    = 32
+	maxSMDElements = 4096
 )
 
 // malformed wraps what was wrong with the file in the domain's refusal for
@@ -95,14 +104,34 @@ func ParseSignedMark(document []byte) (*entities.SignedMark, error) {
 	// A signed mark declares no document type. One that does could define
 	// entities, and what an entity expands to is not what the validator
 	// saw.
+	//
+	// An XML document is one element. The reader takes several and hands
+	// back the first, so a second one, or text beside it, is refused here:
+	// what follows a signed mark is not signed.
+	elements := 0
 	for _, tok := range doc.Child {
-		if d, ok := tok.(*etree.Directive); ok && strings.HasPrefix(strings.ToUpper(strings.TrimSpace(d.Data)), "DOCTYPE") {
-			return nil, malformed("a document type declaration")
+		switch tok := tok.(type) {
+		case *etree.Directive:
+			if strings.HasPrefix(strings.ToUpper(strings.TrimSpace(tok.Data)), "DOCTYPE") {
+				return nil, malformed("a document type declaration")
+			}
+		case *etree.Element:
+			elements++
+		case *etree.CharData:
+			if strings.TrimSpace(tok.Data) != "" {
+				return nil, malformed("text outside the <signedMark>")
+			}
 		}
+	}
+	if elements != 1 {
+		return nil, malformed("%d top-level elements, expected the one <signedMark>", elements)
 	}
 	root := doc.Root()
 	if root == nil || root.Tag != "signedMark" || root.NamespaceURI() != nsSignedMark {
 		return nil, malformed("the document is not a <signedMark> of %s", nsSignedMark)
+	}
+	if count := 0; !withinBounds(root, 1, &count) {
+		return nil, malformed("nested deeper than %d elements or holding more than %d", maxSMDDepth, maxSMDElements)
 	}
 	id := root.SelectAttrValue("id", "")
 	if id == "" {
@@ -149,6 +178,20 @@ func ParseSignedMark(document []byte) (*entities.SignedMark, error) {
 	}
 	mark.Certificate, mark.Signature = sig.certificate, sig
 	return mark, nil
+}
+
+// withinBounds reports whether el, at this depth, and everything under it
+// stay within maxSMDDepth and maxSMDElements. It stops at the first excess.
+func withinBounds(el *etree.Element, depth int, count *int) bool {
+	if *count++; depth > maxSMDDepth || *count > maxSMDElements {
+		return false
+	}
+	for _, child := range el.ChildElements() {
+		if !withinBounds(child, depth+1, count) {
+			return false
+		}
+	}
+	return true
 }
 
 // text is an element's character data, whole: every run of it, across any
@@ -286,7 +329,7 @@ func readSignature(root *etree.Element, id string) (*smdSignature, error) {
 	if err != nil {
 		return nil, err
 	}
-	covered := false
+	covered, keyInfoCovered := false, false
 	for _, ref := range children(signedInfo, nsDSig, "Reference") {
 		uri := ref.SelectAttrValue("URI", "")
 		var content *etree.Element
@@ -299,7 +342,8 @@ func readSignature(root *etree.Element, id string) (*smdSignature, error) {
 			for _, s := range children(content, nsDSig, "Signature") {
 				content.RemoveChild(s)
 			}
-		case uri != "#"+id && uri == "#"+keyInfo.SelectAttrValue("Id", "\x00"):
+		case uri != "#"+id && uri == "#"+keyInfo.SelectAttrValue("Id", "\x00") && !keyInfoCovered:
+			keyInfoCovered = true
 			nsCtx, err := etreeutils.NSBuildParentContext(keyInfo)
 			if err != nil {
 				return nil, malformed("namespaces of the key info: %v", err)
@@ -308,7 +352,9 @@ func readSignature(root *etree.Element, id string) (*smdSignature, error) {
 				return nil, malformed("namespaces of the key info: %v", err)
 			}
 		default:
-			return nil, malformed("the signature covers %q, which is neither the signed mark %q nor its own key info", uri, "#"+id)
+			// A repeated reference among them: each one is canonicalized
+			// and hashed, so repeats are work for nothing.
+			return nil, malformed("the signature covers %q, which is neither the signed mark %q nor its own key info, or is covered twice", uri, "#"+id)
 		}
 		ok, err := referenceDigestMatches(ref, content, uri == "#"+id)
 		if err != nil {
@@ -347,13 +393,19 @@ func readSignature(root *etree.Element, id string) (*smdSignature, error) {
 
 // referenceDigestMatches applies a <Reference>'s transforms to content and
 // reports whether the result has the digest the reference states. The
-// content is canonicalized as the last canonicalization transform says, by
+// content is canonicalized as the one canonicalization transform says, by
 // default as Canonical XML 1.0 without comments (XML Signature §4.4.3.2).
 // The reference to the signed mark must name the enveloped-signature
 // transform, which the caller has applied; no other reference may.
+//
+// The chain accepted is the one the Clearinghouse writes: the enveloped
+// transform if any, then at most one canonicalization. A longer chain would
+// have to be applied step by step, each to the octets of the one before;
+// rather than apply only its last step and get a digest the signer did not,
+// it is refused.
 func referenceDigestMatches(ref, content *etree.Element, enveloped bool) (bool, error) {
 	canonical := dsig.MakeC14N10RecCanonicalizer()
-	sawEnveloped := false
+	sawEnveloped, sawCanonical := false, false
 	transforms := children(ref, nsDSig, "Transforms")
 	if len(transforms) > 1 {
 		return false, malformed("%d <Transforms> in a <Reference>", len(transforms))
@@ -361,9 +413,16 @@ func referenceDigestMatches(ref, content *etree.Element, enveloped bool) (bool, 
 	for _, list := range transforms {
 		for _, tr := range children(list, nsDSig, "Transform") {
 			if tr.SelectAttrValue("Algorithm", "") == algEnveloped {
+				if sawEnveloped || sawCanonical {
+					return false, malformed("the enveloped-signature transform is not the one first transform")
+				}
 				sawEnveloped = true
 				continue
 			}
+			if sawCanonical {
+				return false, malformed("more than one canonicalization transform in a <Reference>")
+			}
+			sawCanonical = true
 			var err error
 			if canonical, err = canonicalizer(tr); err != nil {
 				return false, err

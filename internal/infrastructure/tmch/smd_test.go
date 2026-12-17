@@ -1,6 +1,7 @@
 package tmch
 
 import (
+	"bytes"
 	"crypto"
 	"crypto/rand"
 	"crypto/rsa"
@@ -294,6 +295,29 @@ func TestParseSignedMark(t *testing.T) {
 				r.CreateAttr("URI", "#elsewhere")
 				find(root, "SignedInfo").AddChild(r)
 			}},
+			"the key info referenced twice": {signKeyInfo: true, afterSign: func(root *etree.Element) {
+				r := find(root, "Reference[2]")
+				r.Parent().AddChild(r.Copy())
+			}},
+			"two canonicalization transforms": {afterSign: func(root *etree.Element) {
+				find(root, "Transforms").CreateElement("Transform").CreateAttr("Algorithm", algExcC14N)
+				find(root, "Transforms").CreateElement("Transform").CreateAttr("Algorithm", algC14N10)
+			}},
+			"the enveloped transform after the canonicalization": {afterSign: func(root *etree.Element) {
+				find(root, "Transforms").CreateElement("Transform").CreateAttr("Algorithm", algEnveloped)
+			}},
+			"nested too deep": {afterSign: func(root *etree.Element) {
+				el := find(root, "mark:trademark")
+				for i := 0; i < maxSMDDepth; i++ {
+					el = el.CreateElement("mark:wrapper")
+				}
+			}},
+			"too many elements": {afterSign: func(root *etree.Element) {
+				el := find(root, "mark:trademark")
+				for i := 0; i < maxSMDElements; i++ {
+					el.CreateElement("mark:filler")
+				}
+			}},
 			"an enveloped transform on the key info": {signKeyInfo: true, afterSign: func(root *etree.Element) {
 				find(root, "Reference[2]/Transforms").CreateElement("Transform").CreateAttr("Algorithm", algEnveloped)
 			}},
@@ -484,4 +508,27 @@ func TestParseSignedMark_ICANNTestRepository(t *testing.T) {
 			assert.ErrorIs(t, err, tt.want)
 		})
 	}
+}
+
+// TestParseSignedMark_OneDocumentElement: what stands beside the signed
+// mark at the top of the file is not signed, and the reader would hand back
+// the first element and say nothing of the rest.
+func TestParseSignedMark_OneDocumentElement(t *testing.T) {
+	s := newSMDSigner(t)
+	good := s.sign(t, smdOptions{})
+	_, err := ParseSignedMark(good)
+	require.NoError(t, err)
+
+	start := bytes.Index(good, []byte("<smd:signedMark"))
+	require.GreaterOrEqual(t, start, 0)
+	for name, document := range map[string][]byte{
+		"a second element after it": append(append([]byte{}, good...), "<extra/>"...),
+		"the signed mark twice":     append(append([]byte{}, good...), good[start:]...),
+		"text after it":             append(append([]byte{}, good...), "trailing"...),
+	} {
+		_, err := ParseSignedMark(document)
+		assert.ErrorIs(t, err, entities.ErrSMDMalformed, name)
+	}
+	_, err = ParseSignedMark(append(append([]byte{}, good...), " \n<!-- a note -->\n"...))
+	assert.NoError(t, err, "white space and a comment after it are no content")
 }
