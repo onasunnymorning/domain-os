@@ -10,6 +10,7 @@ import (
 	"crypto/x509/pkix"
 	"encoding/base64"
 	"encoding/pem"
+	"fmt"
 	"math/big"
 	"os"
 	"strings"
@@ -246,8 +247,14 @@ func TestParseSignedMark(t *testing.T) {
 
 	t.Run("the forms a validator may write", func(t *testing.T) {
 		for name, o := range map[string]smdOptions{
-			"exclusive canonicalization of the content":  {contentC14N: algExcC14N},
-			"canonical XML 1.0 named as a transform":     {contentC14N: algC14N10},
+			"exclusive canonicalization of the content": {contentC14N: algExcC14N},
+			"canonical XML 1.0 named as a transform":    {contentC14N: algC14N10},
+			// Not the id: the lookup is of the attribute in no namespace.
+			// Exclusive canonicalization leaves an unused declaration out,
+			// so it may even be added after signing.
+			"a namespace declared with the prefix id": {contentC14N: algExcC14N, afterSign: func(root *etree.Element) {
+				root.Attr = append([]etree.Attr{{Space: "xmlns", Key: "id", Value: "urn:unused"}}, root.Attr...)
+			}},
 			"the issuer's certificate sent along":        {withIssuerCert: true},
 			"the key info signed too, as ICANN's are":    {signKeyInfo: true},
 			"labels in upper case are read in lower":     {labels: []string{"Test-Validate", " TESTVALIDATE "}},
@@ -529,6 +536,21 @@ func TestParseSignedMark_OneDocumentElement(t *testing.T) {
 		_, err := ParseSignedMark(document)
 		assert.ErrorIs(t, err, entities.ErrSMDMalformed, name)
 	}
+	// Not XML either: an attribute given twice, which the reader would
+	// quietly reduce to one.
+	open := []byte("<smd:signedMark ")
+	twice := bytes.Replace(good, open, []byte(`<smd:signedMark id="_again" `), 1)
+	require.NotEqual(t, good, twice)
+	_, err = ParseSignedMark(twice)
+	assert.ErrorIs(t, err, entities.ErrSMDMalformed, "the id attribute twice")
+
+	var many strings.Builder
+	for i := 0; i <= maxSMDAttributes; i++ {
+		fmt.Fprintf(&many, `a%d="" `, i)
+	}
+	_, err = ParseSignedMark(bytes.Replace(good, open, []byte("<smd:signedMark "+many.String()), 1))
+	assert.ErrorIs(t, err, entities.ErrSMDMalformed, "more attributes than a signed mark has")
+
 	_, err = ParseSignedMark(append(append([]byte{}, good...), " \n<!-- a note -->\n"...))
 	assert.NoError(t, err, "white space and a comment after it are no content")
 }

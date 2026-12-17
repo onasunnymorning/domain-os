@@ -62,6 +62,10 @@ const (
 	// from being canonicalized at all.
 	maxSMDDepth    = 32
 	maxSMDElements = 4096
+	// Attributes and namespace declarations on one element. ICANN's test
+	// marks have at most two; sorting them for canonicalization is
+	// quadratic in their number.
+	maxSMDAttributes = 16
 )
 
 // malformed wraps what was wrong with the file in the domain's refusal for
@@ -98,6 +102,9 @@ func ParseSignedMark(document []byte) (*entities.SignedMark, error) {
 		return nil, malformed("larger than %d bytes", maxSMDBytes)
 	}
 	doc := etree.NewDocument()
+	// The reader would drop a repeated attribute and keep the last; kept,
+	// it is found and refused below, as the XML it is not.
+	doc.ReadSettings.PreserveDuplicateAttrs = true
 	if err := doc.ReadFromBytes(document); err != nil {
 		return nil, malformed("not XML: %v", err)
 	}
@@ -131,9 +138,10 @@ func ParseSignedMark(document []byte) (*entities.SignedMark, error) {
 		return nil, malformed("the document is not a <signedMark> of %s", nsSignedMark)
 	}
 	if count := 0; !withinBounds(root, 1, &count) {
-		return nil, malformed("nested deeper than %d elements or holding more than %d", maxSMDDepth, maxSMDElements)
+		return nil, malformed("nested deeper than %d elements, holding more than %d, or an element with more than %d attributes or one given twice",
+			maxSMDDepth, maxSMDElements, maxSMDAttributes)
 	}
-	id := root.SelectAttrValue("id", "")
+	id := attr(root, "id", "")
 	if id == "" {
 		return nil, malformed("the <signedMark> has no id for its signature to name")
 	}
@@ -181,10 +189,20 @@ func ParseSignedMark(document []byte) (*entities.SignedMark, error) {
 }
 
 // withinBounds reports whether el, at this depth, and everything under it
-// stay within maxSMDDepth and maxSMDElements. It stops at the first excess.
+// stay within maxSMDDepth, maxSMDElements and maxSMDAttributes, and no
+// element carries an attribute twice: the same name in the same namespace,
+// whatever the prefixes, or the same namespace declaration. It stops at the
+// first excess.
 func withinBounds(el *etree.Element, depth int, count *int) bool {
-	if *count++; depth > maxSMDDepth || *count > maxSMDElements {
+	if *count++; depth > maxSMDDepth || *count > maxSMDElements || len(el.Attr) > maxSMDAttributes {
 		return false
+	}
+	for i := range el.Attr {
+		for j := range el.Attr[:i] {
+			if sameAttribute(&el.Attr[i], &el.Attr[j]) {
+				return false
+			}
+		}
 	}
 	for _, child := range el.ChildElements() {
 		if !withinBounds(child, depth+1, count) {
@@ -192,6 +210,33 @@ func withinBounds(el *etree.Element, depth int, count *int) bool {
 		}
 	}
 	return true
+}
+
+// sameAttribute reports whether two attributes of one element are the same
+// attribute to XML: one expanded name. Namespace declarations are compared
+// as written, since xmlns:a and xmlns:b may both name one namespace.
+func sameAttribute(a, b *etree.Attr) bool {
+	if a.Key != b.Key {
+		return false
+	}
+	aDecl, bDecl := a.Space == "xmlns" || a.FullKey() == "xmlns", b.Space == "xmlns" || b.FullKey() == "xmlns"
+	if aDecl || bDecl {
+		return aDecl && bDecl && a.Space == b.Space
+	}
+	return a.Space == b.Space || a.NamespaceURI() == b.NamespaceURI()
+}
+
+// attr is the value of an element's attribute of this name in no namespace,
+// which is where every attribute of a signed mark and its signature is.
+// etree's own lookup by bare name takes the first of that local name in any
+// namespace, xmlns:id before id.
+func attr(el *etree.Element, name, dflt string) string {
+	for _, a := range el.Attr {
+		if a.Space == "" && a.Key == name {
+			return a.Value
+		}
+	}
+	return dflt
 }
 
 // text is an element's character data, whole: every run of it, across any
@@ -309,7 +354,7 @@ func readSignature(root *etree.Element, id string) (*smdSignature, error) {
 	if err != nil {
 		return nil, err
 	}
-	switch alg := method.SelectAttrValue("Algorithm", ""); alg {
+	switch alg := attr(method, "Algorithm", ""); alg {
 	case algRSASHA256:
 		sig.hash = crypto.SHA256
 	case algRSASHA512:
@@ -331,7 +376,7 @@ func readSignature(root *etree.Element, id string) (*smdSignature, error) {
 	}
 	covered, keyInfoCovered := false, false
 	for _, ref := range children(signedInfo, nsDSig, "Reference") {
-		uri := ref.SelectAttrValue("URI", "")
+		uri := attr(ref, "URI", "")
 		var content *etree.Element
 		switch {
 		case uri == "#"+id && !covered:
@@ -342,7 +387,7 @@ func readSignature(root *etree.Element, id string) (*smdSignature, error) {
 			for _, s := range children(content, nsDSig, "Signature") {
 				content.RemoveChild(s)
 			}
-		case uri != "#"+id && uri == "#"+keyInfo.SelectAttrValue("Id", "\x00") && !keyInfoCovered:
+		case uri != "#"+id && uri == "#"+attr(keyInfo, "Id", "\x00") && !keyInfoCovered:
 			keyInfoCovered = true
 			nsCtx, err := etreeutils.NSBuildParentContext(keyInfo)
 			if err != nil {
@@ -412,7 +457,7 @@ func referenceDigestMatches(ref, content *etree.Element, enveloped bool) (bool, 
 	}
 	for _, list := range transforms {
 		for _, tr := range children(list, nsDSig, "Transform") {
-			if tr.SelectAttrValue("Algorithm", "") == algEnveloped {
+			if attr(tr, "Algorithm", "") == algEnveloped {
 				if sawEnveloped || sawCanonical {
 					return false, malformed("the enveloped-signature transform is not the one first transform")
 				}
@@ -440,7 +485,7 @@ func referenceDigestMatches(ref, content *etree.Element, enveloped bool) (bool, 
 		return false, err
 	}
 	var digest hash.Hash
-	switch alg := digestMethod.SelectAttrValue("Algorithm", ""); alg {
+	switch alg := attr(digestMethod, "Algorithm", ""); alg {
 	case algSHA256:
 		digest = sha256.New()
 	case algSHA512:
@@ -464,11 +509,11 @@ func referenceDigestMatches(ref, content *etree.Element, enveloped bool) (bool, 
 // two a signed mark is written with (RFC 7848 §2.3 examples use exclusive
 // canonicalization; the default without one is Canonical XML 1.0).
 func canonicalizer(el *etree.Element) (dsig.Canonicalizer, error) {
-	switch alg := el.SelectAttrValue("Algorithm", ""); alg {
+	switch alg := attr(el, "Algorithm", ""); alg {
 	case algExcC14N:
 		prefixes := ""
 		for _, inc := range children(el, nsExcC14N, "InclusiveNamespaces") {
-			prefixes = inc.SelectAttrValue("PrefixList", "")
+			prefixes = attr(inc, "PrefixList", "")
 		}
 		return dsig.MakeC14N10ExclusiveCanonicalizerWithPrefixList(prefixes), nil
 	case algC14N10:
