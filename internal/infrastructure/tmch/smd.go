@@ -242,7 +242,7 @@ func (s *smdSignature) VerifySignature(cert *x509.Certificate) error {
 
 // readSignature reads the one <Signature> of the signed mark, which must be
 // its direct child and cover the element with this id, and checks the
-// content's digest.
+// digest of everything it covers.
 func readSignature(root *etree.Element, id string) (*smdSignature, error) {
 	sigEl, err := onlyChild(root, nsDSig, "Signature")
 	if err != nil {
@@ -276,63 +276,50 @@ func readSignature(root *etree.Element, id string) (*smdSignature, error) {
 		return nil, malformed("signature method %q is not accepted", alg)
 	}
 
-	// One reference, to the signed mark itself. A signature over some other
-	// element of the document says nothing about the mark read here.
-	ref, err := onlyChild(signedInfo, nsDSig, "Reference")
+	// The references say what the signature covers. One has to be the
+	// signed mark itself, by its id: a signature over some other element of
+	// the document says nothing about the mark read here. The Clearinghouse
+	// also signs the signature's own <KeyInfo>, by its Id, so the
+	// certificate cannot be swapped; that is the only other reference
+	// accepted, and it is checked like the first.
+	keyInfo, err := onlyChild(sigEl, nsDSig, "KeyInfo")
 	if err != nil {
 		return nil, err
 	}
-	if uri := ref.SelectAttrValue("URI", ""); uri != "#"+id {
-		return nil, malformed("the signature covers %q, not the signed mark %q", uri, "#"+id)
-	}
-	// The content as signed: the signed mark without its signature (the
-	// enveloped-signature transform, which must be there), canonicalized
-	// as the last transform says, by default without comments (XML
-	// Signature §4.4.3.2).
-	content := root.Copy()
-	for _, s := range children(content, nsDSig, "Signature") {
-		content.RemoveChild(s)
-	}
-	canonicalContent := dsig.MakeC14N10RecCanonicalizer()
-	enveloped := false
-	if transforms := children(ref, nsDSig, "Transforms"); len(transforms) == 1 {
-		for _, tr := range children(transforms[0], nsDSig, "Transform") {
-			if tr.SelectAttrValue("Algorithm", "") == algEnveloped {
-				enveloped = true
-				continue
+	covered := false
+	for _, ref := range children(signedInfo, nsDSig, "Reference") {
+		uri := ref.SelectAttrValue("URI", "")
+		var content *etree.Element
+		switch {
+		case uri == "#"+id && !covered:
+			covered = true
+			// The signed mark without its signature: the
+			// enveloped-signature transform, which must be there.
+			content = root.Copy()
+			for _, s := range children(content, nsDSig, "Signature") {
+				content.RemoveChild(s)
 			}
-			if canonicalContent, err = canonicalizer(tr); err != nil {
-				return nil, err
+		case uri != "#"+id && uri == "#"+keyInfo.SelectAttrValue("Id", "\x00"):
+			nsCtx, err := etreeutils.NSBuildParentContext(keyInfo)
+			if err != nil {
+				return nil, malformed("namespaces of the key info: %v", err)
 			}
+			if content, err = etreeutils.NSDetatch(nsCtx, keyInfo); err != nil {
+				return nil, malformed("namespaces of the key info: %v", err)
+			}
+		default:
+			return nil, malformed("the signature covers %q, which is neither the signed mark %q nor its own key info", uri, "#"+id)
+		}
+		ok, err := referenceDigestMatches(ref, content, uri == "#"+id)
+		if err != nil {
+			return nil, err
+		}
+		if !ok && sig.digestErr == nil {
+			sig.digestErr = fmt.Errorf("what the signature covers as %q does not have the digest it states", uri)
 		}
 	}
-	if !enveloped {
-		return nil, malformed("the signature is not an enveloped signature")
-	}
-	digestMethod, err := onlyChild(ref, nsDSig, "DigestMethod")
-	if err != nil {
-		return nil, err
-	}
-	var digest hash.Hash
-	switch alg := digestMethod.SelectAttrValue("Algorithm", ""); alg {
-	case algSHA256:
-		digest = sha256.New()
-	case algSHA512:
-		digest = sha512.New()
-	default:
-		return nil, malformed("digest method %q is not accepted", alg)
-	}
-	stated, err := base64Child(ref, "DigestValue")
-	if err != nil {
-		return nil, err
-	}
-	canonical, err := canonicalContent.Canonicalize(content)
-	if err != nil {
-		return nil, malformed("the signed mark does not canonicalize: %v", err)
-	}
-	digest.Write(canonical)
-	if subtle.ConstantTimeCompare(digest.Sum(nil), stated) != 1 {
-		sig.digestErr = errors.New("the signed mark's content does not have the digest its signature states")
+	if !covered {
+		return nil, malformed("the signature does not cover the signed mark %q", "#"+id)
 	}
 
 	// <SignedInfo> as signed: canonicalized on its own, with the namespaces
@@ -352,10 +339,66 @@ func readSignature(root *etree.Element, id string) (*smdSignature, error) {
 		return nil, err
 	}
 
-	if sig.certificate, err = signingCertificate(sigEl); err != nil {
+	if sig.certificate, err = signingCertificate(keyInfo); err != nil {
 		return nil, err
 	}
 	return sig, nil
+}
+
+// referenceDigestMatches applies a <Reference>'s transforms to content and
+// reports whether the result has the digest the reference states. The
+// content is canonicalized as the last canonicalization transform says, by
+// default as Canonical XML 1.0 without comments (XML Signature §4.4.3.2).
+// The reference to the signed mark must name the enveloped-signature
+// transform, which the caller has applied; no other reference may.
+func referenceDigestMatches(ref, content *etree.Element, enveloped bool) (bool, error) {
+	canonical := dsig.MakeC14N10RecCanonicalizer()
+	sawEnveloped := false
+	transforms := children(ref, nsDSig, "Transforms")
+	if len(transforms) > 1 {
+		return false, malformed("%d <Transforms> in a <Reference>", len(transforms))
+	}
+	for _, list := range transforms {
+		for _, tr := range children(list, nsDSig, "Transform") {
+			if tr.SelectAttrValue("Algorithm", "") == algEnveloped {
+				sawEnveloped = true
+				continue
+			}
+			var err error
+			if canonical, err = canonicalizer(tr); err != nil {
+				return false, err
+			}
+		}
+	}
+	if sawEnveloped != enveloped {
+		if enveloped {
+			return false, malformed("the signature is not an enveloped signature")
+		}
+		return false, malformed("an enveloped-signature transform on what does not hold the signature")
+	}
+	digestMethod, err := onlyChild(ref, nsDSig, "DigestMethod")
+	if err != nil {
+		return false, err
+	}
+	var digest hash.Hash
+	switch alg := digestMethod.SelectAttrValue("Algorithm", ""); alg {
+	case algSHA256:
+		digest = sha256.New()
+	case algSHA512:
+		digest = sha512.New()
+	default:
+		return false, malformed("digest method %q is not accepted", alg)
+	}
+	stated, err := base64Child(ref, "DigestValue")
+	if err != nil {
+		return false, err
+	}
+	bytes, err := canonical.Canonicalize(content)
+	if err != nil {
+		return false, malformed("what the signature covers does not canonicalize: %v", err)
+	}
+	digest.Write(bytes)
+	return subtle.ConstantTimeCompare(digest.Sum(nil), stated) == 1, nil
 }
 
 // canonicalizer is the canonicalization an element's Algorithm names: the
@@ -393,11 +436,7 @@ func base64Child(el *etree.Element, tag string) ([]byte, error) {
 // key info: the end-entity certificate among those given. A validator may
 // send its issuer along; the issuer the registry trusts is the one in its
 // own TMCH CA bundle, never one a file brought.
-func signingCertificate(sigEl *etree.Element) (*x509.Certificate, error) {
-	keyInfo, err := onlyChild(sigEl, nsDSig, "KeyInfo")
-	if err != nil {
-		return nil, err
-	}
+func signingCertificate(keyInfo *etree.Element) (*x509.Certificate, error) {
 	var leaf *x509.Certificate
 	for _, data := range children(keyInfo, nsDSig, "X509Data") {
 		for _, el := range children(data, nsDSig, "X509Certificate") {

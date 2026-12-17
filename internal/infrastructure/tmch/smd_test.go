@@ -83,6 +83,7 @@ type smdOptions struct {
 	referenceURI   string
 	noEnveloped    bool
 	withIssuerCert bool // the CA's certificate beside the validator's
+	signKeyInfo    bool // a second reference, to the signature\'s <KeyInfo>
 	signWith       *rsa.PrivateKey
 	// beforeSign changes the document before it is signed; afterSign
 	// after, which is tampering.
@@ -166,6 +167,31 @@ func (s *smdSigner) sign(t *testing.T, o smdOptions) []byte {
 	ref.CreateElement("DigestMethod").CreateAttr("Algorithm", o.digestAlg)
 	ref.CreateElement("DigestValue").SetText(base64.StdEncoding.EncodeToString(digest[:]))
 
+	// The rest of the signature, so that the key info can be signed too,
+	// as the Clearinghouse does: a second reference, to its Id.
+	valueEl := sig.CreateElement("SignatureValue")
+	keyInfo := sig.CreateElement("KeyInfo")
+	x509Data := keyInfo.CreateElement("X509Data")
+	if o.withIssuerCert {
+		x509Data.CreateElement("X509Certificate").SetText(base64.StdEncoding.EncodeToString(s.ca.Raw))
+	}
+	x509Data.CreateElement("X509Certificate").SetText(base64.StdEncoding.EncodeToString(s.validator.Raw))
+	if o.signKeyInfo {
+		keyInfo.CreateAttr("Id", "_key-1")
+		kiCtx, err := etreeutils.NSBuildParentContext(keyInfo)
+		require.NoError(t, err)
+		kiDetached, err := etreeutils.NSDetatch(kiCtx, keyInfo)
+		require.NoError(t, err)
+		kiCanonical, err := dsig.MakeC14N10ExclusiveCanonicalizerWithPrefixList("").Canonicalize(kiDetached)
+		require.NoError(t, err)
+		kiDigest := sha256.Sum256(kiCanonical)
+		kiRef := info.CreateElement("Reference")
+		kiRef.CreateAttr("URI", "#_key-1")
+		kiRef.CreateElement("Transforms").CreateElement("Transform").CreateAttr("Algorithm", algExcC14N)
+		kiRef.CreateElement("DigestMethod").CreateAttr("Algorithm", algSHA256)
+		kiRef.CreateElement("DigestValue").SetText(base64.StdEncoding.EncodeToString(kiDigest[:]))
+	}
+
 	nsCtx, err := etreeutils.NSBuildParentContext(info)
 	require.NoError(t, err)
 	detached, err := etreeutils.NSDetatch(nsCtx, info)
@@ -175,12 +201,7 @@ func (s *smdSigner) sign(t *testing.T, o smdOptions) []byte {
 	hashed := sha256.Sum256(signedInfo)
 	value, err := rsa.SignPKCS1v15(rand.Reader, o.signWith, crypto.SHA256, hashed[:])
 	require.NoError(t, err)
-	sig.CreateElement("SignatureValue").SetText(base64.StdEncoding.EncodeToString(value))
-	x509Data := sig.CreateElement("KeyInfo").CreateElement("X509Data")
-	if o.withIssuerCert {
-		x509Data.CreateElement("X509Certificate").SetText(base64.StdEncoding.EncodeToString(s.ca.Raw))
-	}
-	x509Data.CreateElement("X509Certificate").SetText(base64.StdEncoding.EncodeToString(s.validator.Raw))
+	valueEl.SetText(base64.StdEncoding.EncodeToString(value))
 
 	if o.afterSign != nil {
 		o.afterSign(root)
@@ -227,6 +248,7 @@ func TestParseSignedMark(t *testing.T) {
 			"exclusive canonicalization of the content":  {contentC14N: algExcC14N},
 			"canonical XML 1.0 named as a transform":     {contentC14N: algC14N10},
 			"the issuer's certificate sent along":        {withIssuerCert: true},
+			"the key info signed too, as ICANN's are":    {signKeyInfo: true},
 			"labels in upper case are read in lower":     {labels: []string{"Test-Validate", " TESTVALIDATE "}},
 			"a comment in the content, which is ignored": {beforeSign: func(root *etree.Element) { find(root, "mark:trademark").CreateComment("a note") }},
 		} {
@@ -246,6 +268,9 @@ func TestParseSignedMark(t *testing.T) {
 				find(root, "DigestValue").SetText(base64.StdEncoding.EncodeToString(make([]byte, 32)))
 			}},
 			"signed with another key": {signWith: s.caKey},
+			"a signed key info changed": {signKeyInfo: true, afterSign: func(root *etree.Element) {
+				find(root, "X509Data").CreateElement("X509Certificate").SetText(base64.StdEncoding.EncodeToString(s.ca.Raw))
+			}},
 		} {
 			mark, err := ParseSignedMark(s.sign(t, o))
 			require.NoError(t, err, name)
@@ -263,7 +288,15 @@ func TestParseSignedMark(t *testing.T) {
 			"SHA-1 digest":                                              {digestAlg: "http://www.w3.org/2000/09/xmldsig#sha1"},
 			"an unknown transform":                                      {contentC14N: "http://www.w3.org/TR/1999/REC-xslt-19991116"},
 			"a second signature":                                        {afterSign: func(root *etree.Element) { root.AddChild(find(root, "Signature").Copy()) }},
-			"a second reference":                                        {afterSign: func(root *etree.Element) { r := find(root, "Reference"); r.Parent().AddChild(r.Copy()) }},
+			"the signed mark referenced twice":                          {afterSign: func(root *etree.Element) { r := find(root, "Reference"); r.Parent().AddChild(r.Copy()) }},
+			"a reference to something else": {afterSign: func(root *etree.Element) {
+				r := find(root, "Reference").Copy()
+				r.CreateAttr("URI", "#elsewhere")
+				find(root, "SignedInfo").AddChild(r)
+			}},
+			"an enveloped transform on the key info": {signKeyInfo: true, afterSign: func(root *etree.Element) {
+				find(root, "Reference[2]/Transforms").CreateElement("Transform").CreateAttr("Algorithm", algEnveloped)
+			}},
 			"the signature moved inside": {afterSign: func(root *etree.Element) {
 				sig := find(root, "Signature")
 				root.RemoveChild(sig)
@@ -382,4 +415,73 @@ func TestParseSignedMark_RFC7848Example(t *testing.T) {
 	signedOnly := *sig
 	signedOnly.digestErr = nil
 	assert.NoError(t, signedOnly.VerifySignature(mark.Certificate), "ICANN's signature over <SignedInfo> verifies")
+}
+
+// TestParseSignedMark_ICANNTestRepository runs ICANN's own test signed
+// marks (testdata/icann, see PROVENANCE.md) through the parser and the
+// domain's eight steps, against the pilot Clearinghouse's CA certificate,
+// certificate revocation list and SMD revocation list as ICANN published
+// them. Each file is one outcome ICANN names: a good mark, a revoked mark, a
+// mark whose signature is invalid, and a mark whose validator certificate
+// was revoked. These are complete files this code did not write, so they
+// prove the whole of the signature check, content digest included.
+//
+// The clock is fixed inside the validity of every file: the marks run to
+// October 2027 and the revocation list to April 2027.
+func TestParseSignedMark_ICANNTestRepository(t *testing.T) {
+	now := time.Date(2026, 12, 17, 12, 0, 0, 0, time.UTC)
+	read := func(name string) []byte {
+		b, err := os.ReadFile("testdata/icann/" + name)
+		require.NoError(t, err)
+		return b
+	}
+	bundle, err := entities.NewTMCHCertificates(read("tmch_pilot.crt"), "testdata", now)
+	require.NoError(t, err)
+	crl, err := entities.NewTMVRevocationList(read("tmch_pilot.crl"), bundle, "testdata", now)
+	require.NoError(t, err)
+	require.Len(t, crl.Serials, 1, "the pilot CA has revoked one validator certificate")
+	smdrl, err := ParseSMDRL(strings.NewReader(string(read("smd-test-revocation-22nov22-en.csv"))), "testdata", now)
+	require.NoError(t, err)
+	trust := entities.SMDTrust{Certificates: bundle, Revoked: crl, SMDRL: smdrl}
+
+	// encoded is the base64 between the file's markers: what a registrar
+	// puts in <smd:encodedSignedMark>.
+	encoded := func(name string) string {
+		file := string(read(name))
+		_, rest, ok := strings.Cut(file, "-----BEGIN ENCODED SMD-----")
+		require.True(t, ok, name)
+		body, _, ok := strings.Cut(rest, "-----END ENCODED SMD-----")
+		require.True(t, ok, name)
+		return body
+	}
+
+	for _, tt := range []struct {
+		file, id string
+		want     error
+	}{
+		{"smd-active-22nov22-en.smd", "000000851669081693741-65535", nil},
+		{"smd-revoked-22nov22-en.smd", "000000541669081776937-65535", entities.ErrSMDRevoked},
+		{"smd-invalid-22nov22-en.smd", "000000871669081697634-65535", entities.ErrSMDSignatureInvalid},
+		{"tmv-cert-revoked-22nov22-en.smd", "000000881669080980446-65535", entities.ErrSMDCertificateRevoked},
+	} {
+		t.Run(tt.file, func(t *testing.T) {
+			mark, err := ParseEncodedSignedMark(encoded(tt.file))
+			require.NoError(t, err)
+			assert.Equal(t, tt.id, mark.ID, "the ID in the file's own header")
+			assert.Contains(t, mark.Labels, "test-validate")
+			assert.Equal(t, time.Date(2027, 10, 1, 0, 0, 0, 0, time.UTC).Year(), mark.NotAfter.Year())
+
+			err = mark.Verify(trust, "test-validate", now)
+			if tt.want == nil {
+				require.NoError(t, err)
+				assert.ErrorIs(t, mark.Verify(trust, "not-a-label", now), entities.ErrSMDLabelMismatch)
+				// Long before the mark runs out, the revocation list ICANN
+				// published does: a registry that stopped refreshing it
+				// admits nothing.
+				assert.ErrorIs(t, mark.Verify(trust, "test-validate", crl.NextUpdate), entities.ErrTMVRevocationListExpired)
+				return
+			}
+			assert.ErrorIs(t, err, tt.want)
+		})
+	}
 }
