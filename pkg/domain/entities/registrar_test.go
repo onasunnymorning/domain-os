@@ -691,3 +691,24 @@ func TestRegistrar_DeepCopy(t *testing.T) {
 		}
 	}
 }
+
+func TestRegistrar_TMCHTested(t *testing.T) {
+	now := time.Date(2027, 2, 1, 12, 0, 0, 0, time.UTC)
+	r := &Registrar{}
+	require.False(t, r.TMCHTested())
+
+	require.ErrorIs(t, r.MarkTMCHTested(time.Time{}, now), ErrInvalidTMCHTestedAt)
+	require.ErrorIs(t, r.MarkTMCHTested(now.Add(time.Second), now), ErrInvalidTMCHTestedAt)
+	require.False(t, r.TMCHTested(), "a refused date marks nothing")
+
+	// The date is the operator's word for a past fact, kept in UTC.
+	tested := time.Date(2026, 11, 3, 9, 0, 0, 0, time.FixedZone("CET", 3600))
+	require.NoError(t, r.MarkTMCHTested(tested, now))
+	require.True(t, r.TMCHTested())
+	require.True(t, r.TMCHTestedAt.Equal(tested))
+	require.Equal(t, time.UTC, r.TMCHTestedAt.Location())
+	require.NoError(t, r.MarkTMCHTested(now, now), "now has passed")
+
+	r.ClearTMCHTested()
+	require.False(t, r.TMCHTested())
+}

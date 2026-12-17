@@ -2,6 +2,7 @@ package interfaces
 
 import (
 	"context"
+	"time"
 
 	"github.com/onasunnymorning/domain-os/internal/application/commands"
 	"github.com/onasunnymorning/domain-os/pkg/domain/entities"
@@ -23,4 +24,9 @@ type RegistrarService interface {
 	Count(ctx context.Context) (int64, error)
 	SetStatus(ctx context.Context, clid string, status entities.RegistrarStatus) error
 	SetIANAStatus(ctx context.Context, clid string, status entities.IANARegistrarStatus) error
+	// SetTMCHTested records when the registrar completed TMCH integration
+	// testing (ADR 0026), or with nil that it has not, and returns the
+	// registrar as stored. A date still to come is
+	// entities.ErrInvalidTMCHTestedAt.
+	SetTMCHTested(ctx context.Context, clid string, testedAt *time.Time) (*entities.Registrar, error)
 }

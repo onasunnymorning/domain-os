@@ -84,6 +84,8 @@ func AutoMigrate(db *gorm.DB) error {
 		&TMCHCRLEntryRecord{},
 		&TMCHSMDRevocationRecord{},
 		&TMCHDNLLabelRecord{},
+		&TrademarkRecordRecord{},
+		&NameClaimsCoverageRecord{},
 	)
 	if err != nil {
 		return err

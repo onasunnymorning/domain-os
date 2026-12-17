@@ -1,6 +1,7 @@
 package services
 
 import (
+	"errors"
 	"context"
 	"testing"
 	"time"
@@ -372,5 +373,51 @@ func TestRegistrarService_Update_KeepsTMCHTestedAt(t *testing.T) {
 				t.Errorf("the update itself was lost: %s", updated.Name)
 			}
 		})
+	}
+}
+
+// TestRegistrarService_SetTMCHTested: the marker is set, moved and cleared
+// through its own command, each change is one write and one event, and
+// what is already stored is neither.
+func TestRegistrarService_SetTMCHTested(t *testing.T) {
+	ctx := context.Background()
+	clid := "test-registrar"
+	repo := &MockRegistrarRepository{Registrars: map[string]*entities.Registrar{clid: {ClID: entities.ClIDType(clid), Name: "Test Registrar"}}}
+	pub := &countingPublisher{}
+	service := NewRegistrarService(repo, pub)
+	tested := time.Now().Add(-48 * time.Hour).UTC().Truncate(time.Second)
+
+	// Clearing what is not set changes nothing.
+	rar, err := service.SetTMCHTested(ctx, clid, nil)
+	if err != nil || rar.TMCHTested() || repo.UpdateCalled || pub.published != 0 {
+		t.Fatalf("clearing an untested registrar: err %v, tested %v, written %v, events %d", err, rar.TMCHTested(), repo.UpdateCalled, pub.published)
+	}
+
+	rar, err = service.SetTMCHTested(ctx, clid, &tested)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if !rar.TMCHTested() || !rar.TMCHTestedAt.Equal(tested) || pub.published != 1 {
+		t.Fatalf("expected the date stored and one event, got %v and %d", rar.TMCHTestedAt, pub.published)
+	}
+
+	// The same date again is neither a write nor an event.
+	repo.UpdateCalled = false
+	if _, err = service.SetTMCHTested(ctx, clid, &tested); err != nil || repo.UpdateCalled || pub.published != 1 {
+		t.Fatalf("the same date again: err %v, written %v, events %d", err, repo.UpdateCalled, pub.published)
+	}
+
+	// A date still to come is refused and leaves the stored one.
+	future := time.Now().Add(time.Hour)
+	if _, err = service.SetTMCHTested(ctx, clid, &future); !errors.Is(err, entities.ErrInvalidTMCHTestedAt) {
+		t.Fatalf("expected ErrInvalidTMCHTestedAt, got %v", err)
+	}
+	if got := repo.Registrars[clid].TMCHTestedAt; got == nil || !got.Equal(tested) {
+		t.Fatalf("a refused date changed the stored one: %v", got)
+	}
+
+	rar, err = service.SetTMCHTested(ctx, clid, nil)
+	if err != nil || rar.TMCHTested() || pub.published != 2 {
+		t.Fatalf("clearing: err %v, tested %v, events %d", err, rar.TMCHTested(), pub.published)
 	}
 }
