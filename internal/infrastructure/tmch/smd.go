@@ -1,0 +1,425 @@
+package tmch
+
+import (
+	"bytes"
+	"crypto"
+	"crypto/rsa"
+	"crypto/sha256"
+	"crypto/sha512"
+	"crypto/subtle"
+	"crypto/x509"
+	"encoding/base64"
+	"errors"
+	"fmt"
+	"hash"
+	"strings"
+	"time"
+
+	"github.com/beevik/etree"
+	dsig "github.com/russellhaering/goxmldsig"
+	"github.com/russellhaering/goxmldsig/etreeutils"
+
+	"github.com/onasunnymorning/domain-os/pkg/domain/entities"
+)
+
+// Signed Mark Data files (RFC 7848 §2.3, ADR 0026 decision 7). A sunrise
+// registration carries one as <smd:encodedSignedMark>: a <smd:signedMark>
+// document, base64-encoded, whose enveloped XML signature a Trademark
+// Validator made with a certificate ICANN's TMCH CA issued.
+//
+// This file is the adapter half of RFC 9361 §5.2.2: it reads the document
+// (step 1) and holds what checking the signature needs (the mechanics of
+// step 5). Whether the certificate is trusted, valid and unrevoked, whether
+// the mark is in its validity and unrevoked, and whether it covers the
+// label are the domain's to decide, in entities.SignedMark.Verify.
+//
+// What is read is what was signed. The signature has to cover the
+// <smd:signedMark> element itself, by its id, and the ID, the validity and
+// the labels are taken from that element and from nowhere else in the
+// document, so content the validator did not sign cannot ride along.
+
+const (
+	nsSignedMark = "urn:ietf:params:xml:ns:signedMark-1.0"
+	nsMark       = "urn:ietf:params:xml:ns:mark-1.0"
+	nsDSig       = "http://www.w3.org/2000/09/xmldsig#"
+
+	algEnveloped  = "http://www.w3.org/2000/09/xmldsig#enveloped-signature"
+	algExcC14N    = "http://www.w3.org/2001/10/xml-exc-c14n#"
+	algC14N10     = "http://www.w3.org/TR/2001/REC-xml-c14n-20010315"
+	algRSASHA256  = "http://www.w3.org/2001/04/xmldsig-more#rsa-sha256"
+	algRSASHA512  = "http://www.w3.org/2001/04/xmldsig-more#rsa-sha512"
+	algSHA256     = "http://www.w3.org/2001/04/xmlenc#sha256"
+	algSHA512     = "http://www.w3.org/2001/04/xmlenc#sha512"
+	nsExcC14N     = algExcC14N
+	maxSMDBytes   = 256 << 10
+	maxSMDEncoded = maxSMDBytes/3*4 + 4096 // the base64 of maxSMDBytes, with room for line breaks
+)
+
+// malformed wraps what was wrong with the file in the domain's refusal for
+// step 1.
+func malformed(format string, args ...any) error {
+	return fmt.Errorf("%w: %s", entities.ErrSMDMalformed, fmt.Sprintf(format, args...))
+}
+
+// ParseEncodedSignedMark reads the content of an <smd:encodedSignedMark>:
+// the base64 of a signed mark document, with any white space the XML
+// carried. Anything that is not a signed mark is entities.ErrSMDMalformed.
+func ParseEncodedSignedMark(encoded string) (*entities.SignedMark, error) {
+	if len(encoded) > maxSMDEncoded {
+		return nil, malformed("larger than %d bytes", maxSMDBytes)
+	}
+	// base64 in XML is folded into lines; the decoder takes none of that.
+	compact := strings.Map(func(r rune) rune {
+		switch r {
+		case ' ', '\t', '\r', '\n':
+			return -1
+		}
+		return r
+	}, encoded)
+	doc, err := base64.StdEncoding.DecodeString(compact)
+	if err != nil {
+		return nil, malformed("not base64: %v", err)
+	}
+	return ParseSignedMark(doc)
+}
+
+// ParseSignedMark reads a <smd:signedMark> document.
+func ParseSignedMark(document []byte) (*entities.SignedMark, error) {
+	if len(document) > maxSMDBytes {
+		return nil, malformed("larger than %d bytes", maxSMDBytes)
+	}
+	doc := etree.NewDocument()
+	if err := doc.ReadFromBytes(document); err != nil {
+		return nil, malformed("not XML: %v", err)
+	}
+	// A signed mark declares no document type. One that does could define
+	// entities, and what an entity expands to is not what the validator
+	// saw.
+	for _, tok := range doc.Child {
+		if d, ok := tok.(*etree.Directive); ok && strings.HasPrefix(strings.ToUpper(strings.TrimSpace(d.Data)), "DOCTYPE") {
+			return nil, malformed("a document type declaration")
+		}
+	}
+	root := doc.Root()
+	if root == nil || root.Tag != "signedMark" || root.NamespaceURI() != nsSignedMark {
+		return nil, malformed("the document is not a <signedMark> of %s", nsSignedMark)
+	}
+	id := root.SelectAttrValue("id", "")
+	if id == "" {
+		return nil, malformed("the <signedMark> has no id for its signature to name")
+	}
+
+	mark := &entities.SignedMark{}
+	smdID, err := onlyChild(root, nsSignedMark, "id")
+	if err != nil {
+		return nil, err
+	}
+	if mark.ID = strings.TrimSpace(text(smdID)); mark.ID == "" {
+		return nil, malformed("an empty <id>")
+	}
+	if mark.NotBefore, err = childTime(root, "notBefore"); err != nil {
+		return nil, err
+	}
+	if mark.NotAfter, err = childTime(root, "notAfter"); err != nil {
+		return nil, err
+	}
+	markEl, err := onlyChild(root, nsMark, "mark")
+	if err != nil {
+		return nil, err
+	}
+	// The labels of every trademark, treaty or statute and court entry of
+	// the mark (RFC 7848 §2.2): each is a label the holder may register.
+	for _, entry := range markEl.ChildElements() {
+		if entry.NamespaceURI() != nsMark {
+			continue
+		}
+		for _, l := range children(entry, nsMark, "label") {
+			if label := strings.ToLower(strings.TrimSpace(text(l))); label != "" {
+				mark.Labels = append(mark.Labels, label)
+			}
+		}
+	}
+	if len(mark.Labels) == 0 {
+		return nil, malformed("the mark has no label")
+	}
+
+	sig, err := readSignature(root, id)
+	if err != nil {
+		return nil, err
+	}
+	mark.Certificate, mark.Signature = sig.certificate, sig
+	return mark, nil
+}
+
+// text is an element's character data, whole: every run of it, across any
+// comment that splits it. The signature is over the document without its
+// comments, where <label>ab<!-- -->cd</label> is "abcd"; a reader that
+// stopped at the comment would take "ab" from a mark signed for "abcd".
+func text(el *etree.Element) string {
+	var b strings.Builder
+	for _, tok := range el.Child {
+		if c, ok := tok.(*etree.CharData); ok {
+			b.WriteString(c.Data)
+		}
+	}
+	return b.String()
+}
+
+// children returns el's direct children named tag in namespace ns.
+func children(el *etree.Element, ns, tag string) []*etree.Element {
+	var out []*etree.Element
+	for _, c := range el.ChildElements() {
+		if c.Tag == tag && c.NamespaceURI() == ns {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+// onlyChild returns el's one direct child named tag in namespace ns.
+func onlyChild(el *etree.Element, ns, tag string) (*etree.Element, error) {
+	found := children(el, ns, tag)
+	if len(found) != 1 {
+		return nil, malformed("%d <%s> in <%s>, expected one", len(found), tag, el.Tag)
+	}
+	return found[0], nil
+}
+
+// childTime reads an xs:dateTime child of the signed mark. One without a
+// time zone is read as UTC, which is what the Clearinghouse writes.
+func childTime(root *etree.Element, tag string) (time.Time, error) {
+	el, err := onlyChild(root, nsSignedMark, tag)
+	if err != nil {
+		return time.Time{}, err
+	}
+	text := strings.TrimSpace(text(el))
+	for _, layout := range []string{time.RFC3339Nano, "2006-01-02T15:04:05.999999999"} {
+		if t, err := time.Parse(layout, text); err == nil {
+			return t.UTC(), nil
+		}
+	}
+	return time.Time{}, malformed("<%s> %q is not a date and time", tag, text)
+}
+
+// smdSignature is a signed mark's XML signature, read and half checked: the
+// digest of the signed content has been compared with the one the
+// signature states, and what remains is to check the signature over that
+// statement with a certificate's key. It is the entities.SignatureCheck of
+// the mark it was read from.
+type smdSignature struct {
+	certificate *x509.Certificate
+	// signedInfo is <SignedInfo> in canonical form: the bytes the
+	// validator signed.
+	signedInfo []byte
+	value      []byte
+	hash       crypto.Hash
+	// digestErr is set when the signed mark's content does not have the
+	// digest <SignedInfo> states: the content was changed after signing.
+	digestErr error
+}
+
+// VerifySignature implements entities.SignatureCheck: the content has the
+// digest the signature states, and the signature over that statement
+// verifies with the key of cert.
+func (s *smdSignature) VerifySignature(cert *x509.Certificate) error {
+	if s.digestErr != nil {
+		return s.digestErr
+	}
+	if cert == nil {
+		return errors.New("no certificate to verify with")
+	}
+	key, ok := cert.PublicKey.(*rsa.PublicKey)
+	if !ok {
+		return fmt.Errorf("the certificate's key is %T, and the signature is RSA", cert.PublicKey)
+	}
+	h := s.hash.New()
+	h.Write(s.signedInfo)
+	if err := rsa.VerifyPKCS1v15(key, s.hash, h.Sum(nil), s.value); err != nil {
+		return fmt.Errorf("the signature does not verify with the certificate's key: %w", err)
+	}
+	return nil
+}
+
+// readSignature reads the one <Signature> of the signed mark, which must be
+// its direct child and cover the element with this id, and checks the
+// content's digest.
+func readSignature(root *etree.Element, id string) (*smdSignature, error) {
+	sigEl, err := onlyChild(root, nsDSig, "Signature")
+	if err != nil {
+		return nil, err
+	}
+	signedInfo, err := onlyChild(sigEl, nsDSig, "SignedInfo")
+	if err != nil {
+		return nil, err
+	}
+	sig := &smdSignature{}
+
+	c14n, err := onlyChild(signedInfo, nsDSig, "CanonicalizationMethod")
+	if err != nil {
+		return nil, err
+	}
+	canonicalInfo, err := canonicalizer(c14n)
+	if err != nil {
+		return nil, err
+	}
+	method, err := onlyChild(signedInfo, nsDSig, "SignatureMethod")
+	if err != nil {
+		return nil, err
+	}
+	switch alg := method.SelectAttrValue("Algorithm", ""); alg {
+	case algRSASHA256:
+		sig.hash = crypto.SHA256
+	case algRSASHA512:
+		sig.hash = crypto.SHA512
+	default:
+		// SHA-1 among them: a signature a collision could forge is none.
+		return nil, malformed("signature method %q is not accepted", alg)
+	}
+
+	// One reference, to the signed mark itself. A signature over some other
+	// element of the document says nothing about the mark read here.
+	ref, err := onlyChild(signedInfo, nsDSig, "Reference")
+	if err != nil {
+		return nil, err
+	}
+	if uri := ref.SelectAttrValue("URI", ""); uri != "#"+id {
+		return nil, malformed("the signature covers %q, not the signed mark %q", uri, "#"+id)
+	}
+	// The content as signed: the signed mark without its signature (the
+	// enveloped-signature transform, which must be there), canonicalized
+	// as the last transform says, by default without comments (XML
+	// Signature §4.4.3.2).
+	content := root.Copy()
+	for _, s := range children(content, nsDSig, "Signature") {
+		content.RemoveChild(s)
+	}
+	canonicalContent := dsig.MakeC14N10RecCanonicalizer()
+	enveloped := false
+	if transforms := children(ref, nsDSig, "Transforms"); len(transforms) == 1 {
+		for _, tr := range children(transforms[0], nsDSig, "Transform") {
+			if tr.SelectAttrValue("Algorithm", "") == algEnveloped {
+				enveloped = true
+				continue
+			}
+			if canonicalContent, err = canonicalizer(tr); err != nil {
+				return nil, err
+			}
+		}
+	}
+	if !enveloped {
+		return nil, malformed("the signature is not an enveloped signature")
+	}
+	digestMethod, err := onlyChild(ref, nsDSig, "DigestMethod")
+	if err != nil {
+		return nil, err
+	}
+	var digest hash.Hash
+	switch alg := digestMethod.SelectAttrValue("Algorithm", ""); alg {
+	case algSHA256:
+		digest = sha256.New()
+	case algSHA512:
+		digest = sha512.New()
+	default:
+		return nil, malformed("digest method %q is not accepted", alg)
+	}
+	stated, err := base64Child(ref, "DigestValue")
+	if err != nil {
+		return nil, err
+	}
+	canonical, err := canonicalContent.Canonicalize(content)
+	if err != nil {
+		return nil, malformed("the signed mark does not canonicalize: %v", err)
+	}
+	digest.Write(canonical)
+	if subtle.ConstantTimeCompare(digest.Sum(nil), stated) != 1 {
+		sig.digestErr = errors.New("the signed mark's content does not have the digest its signature states")
+	}
+
+	// <SignedInfo> as signed: canonicalized on its own, with the namespaces
+	// in scope where it stands.
+	nsCtx, err := etreeutils.NSBuildParentContext(signedInfo)
+	if err != nil {
+		return nil, malformed("namespaces of the signature: %v", err)
+	}
+	detached, err := etreeutils.NSDetatch(nsCtx, signedInfo)
+	if err != nil {
+		return nil, malformed("namespaces of the signature: %v", err)
+	}
+	if sig.signedInfo, err = canonicalInfo.Canonicalize(detached); err != nil {
+		return nil, malformed("the signature does not canonicalize: %v", err)
+	}
+	if sig.value, err = base64Child(sigEl, "SignatureValue"); err != nil {
+		return nil, err
+	}
+
+	if sig.certificate, err = signingCertificate(sigEl); err != nil {
+		return nil, err
+	}
+	return sig, nil
+}
+
+// canonicalizer is the canonicalization an element's Algorithm names: the
+// two a signed mark is written with (RFC 7848 §2.3 examples use exclusive
+// canonicalization; the default without one is Canonical XML 1.0).
+func canonicalizer(el *etree.Element) (dsig.Canonicalizer, error) {
+	switch alg := el.SelectAttrValue("Algorithm", ""); alg {
+	case algExcC14N:
+		prefixes := ""
+		for _, inc := range children(el, nsExcC14N, "InclusiveNamespaces") {
+			prefixes = inc.SelectAttrValue("PrefixList", "")
+		}
+		return dsig.MakeC14N10ExclusiveCanonicalizerWithPrefixList(prefixes), nil
+	case algC14N10:
+		return dsig.MakeC14N10RecCanonicalizer(), nil
+	default:
+		return nil, malformed("canonicalization or transform %q is not accepted", alg)
+	}
+}
+
+// base64Child decodes the one <tag> child of el.
+func base64Child(el *etree.Element, tag string) ([]byte, error) {
+	child, err := onlyChild(el, nsDSig, tag)
+	if err != nil {
+		return nil, err
+	}
+	raw, err := base64.StdEncoding.DecodeString(string(bytes.Join(bytes.Fields([]byte(text(child))), nil)))
+	if err != nil || len(raw) == 0 {
+		return nil, malformed("<%s> is not base64", tag)
+	}
+	return raw, nil
+}
+
+// signingCertificate is the validator's certificate from the signature's
+// key info: the end-entity certificate among those given. A validator may
+// send its issuer along; the issuer the registry trusts is the one in its
+// own TMCH CA bundle, never one a file brought.
+func signingCertificate(sigEl *etree.Element) (*x509.Certificate, error) {
+	keyInfo, err := onlyChild(sigEl, nsDSig, "KeyInfo")
+	if err != nil {
+		return nil, err
+	}
+	var leaf *x509.Certificate
+	for _, data := range children(keyInfo, nsDSig, "X509Data") {
+		for _, el := range children(data, nsDSig, "X509Certificate") {
+			der, err := base64.StdEncoding.DecodeString(string(bytes.Join(bytes.Fields([]byte(text(el))), nil)))
+			if err != nil {
+				return nil, malformed("the certificate is not base64")
+			}
+			cert, err := x509.ParseCertificate(der)
+			if err != nil {
+				return nil, malformed("the certificate does not parse: %v", err)
+			}
+			if cert.IsCA {
+				continue
+			}
+			if leaf != nil {
+				return nil, malformed("more than one signing certificate")
+			}
+			leaf = cert
+		}
+	}
+	if leaf == nil {
+		return nil, malformed("no signing certificate")
+	}
+	return leaf, nil
+}
