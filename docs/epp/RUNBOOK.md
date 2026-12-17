@@ -109,6 +109,15 @@ When ICANN rolls the TMCH CA over, the new CA's list replaces the stored one as 
 
 ## Tasks
 
+### Mark a registrar as TMCH tested
+
+A registration under claims from a registrar that has not completed integration testing with the Trademark Clearinghouse is refused (TMCH Requirements §1.4). The registry records that it has, per registrar, platform-wide; both calls need `registry:policy:admin`.
+
+- **Tested.** `PUT $API/registrars/$CLID/tmch-tested` records it as of now; `{"testedAt": "2026-11-03T00:00:00Z"}` records the date the Clearinghouse confirmed. A date still to come is refused.
+- **Not tested.** `DELETE $API/registrars/$CLID/tmch-tested` removes the date.
+
+`GET $API/registrars/$CLID` shows it as `TMCHTestedAt`. A profile update (`PUT $API/registrars/$CLID`) never changes it. Every change is recorded as an outbox event.
+
 ### Rotate a registrar's credentials
 
 All under `$API/registrars/$CLID/epp` (`epp:credentials:admin`); the rules are in [§ Credentials](POLICY_REFERENCE.md#credentials-admin-api).

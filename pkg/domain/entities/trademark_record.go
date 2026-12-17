@@ -13,8 +13,15 @@ import (
 // drawn from, and the source for the UI and the metrics. The signed mark
 // itself is not kept here; where it is kept is the phase's RetainMarks.
 
-// ErrInvalidTrademarkRecord: a record that does not hold together.
-var ErrInvalidTrademarkRecord = errors.New("invalid trademark record")
+var (
+	// ErrInvalidTrademarkRecord: a record that does not hold together.
+	ErrInvalidTrademarkRecord = errors.New("invalid trademark record")
+	// ErrTrademarkRecordNotFound: no record for the domain or application.
+	ErrTrademarkRecordNotFound = errors.New("trademark record not found")
+	// ErrTrademarkRecordExists: the domain or application already has a
+	// record. A registration rests on one piece of evidence.
+	ErrTrademarkRecordExists = errors.New("the domain or application already has a trademark record")
+)
 
 // TrademarkReportDeadline is how long after a registration its report is
 // due at the Clearinghouse's database (RFC 9361 §5.2.3.3).

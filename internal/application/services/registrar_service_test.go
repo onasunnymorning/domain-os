@@ -2,6 +2,7 @@ package services
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -13,6 +14,8 @@ import (
 type MockRegistrarRepository struct {
 	Registrars   map[string]*entities.Registrar
 	UpdateCalled bool
+	// TMCHTestedAtSet counts the writes of the TMCH test date alone.
+	TMCHTestedAtSet int
 	// ConflictClIDs simulates rows the database skips on a unique constraint.
 	ConflictClIDs map[string]bool
 }
@@ -62,6 +65,18 @@ func (m *MockRegistrarRepository) Update(ctx context.Context, rar *entities.Regi
 	m.UpdateCalled = true
 	m.Registrars[rar.ClID.String()] = rar
 	return rar, nil
+}
+
+func (m *MockRegistrarRepository) SetTMCHTestedAt(ctx context.Context, clid string, testedAt *time.Time) (*entities.Registrar, error) {
+	rar, ok := m.Registrars[clid]
+	if !ok {
+		return nil, entities.ErrRegistrarNotFound
+	}
+	m.TMCHTestedAtSet++
+	stored := *rar
+	stored.TMCHTestedAt = testedAt
+	m.Registrars[clid] = &stored
+	return &stored, nil
 }
 
 func (m *MockRegistrarRepository) Delete(ctx context.Context, clid string) error {
@@ -372,5 +387,60 @@ func TestRegistrarService_Update_KeepsTMCHTestedAt(t *testing.T) {
 				t.Errorf("the update itself was lost: %s", updated.Name)
 			}
 		})
+	}
+}
+
+// TestRegistrarService_SetTMCHTested: the marker is set, moved and cleared
+// through its own command, each change is one write and one event, and
+// what is already stored is neither.
+func TestRegistrarService_SetTMCHTested(t *testing.T) {
+	ctx := context.Background()
+	clid := "test-registrar"
+	repo := &MockRegistrarRepository{Registrars: map[string]*entities.Registrar{clid: {ClID: entities.ClIDType(clid), Name: "Test Registrar"}}}
+	pub := &countingPublisher{}
+	service := NewRegistrarService(repo, pub)
+	tested := time.Now().Add(-48 * time.Hour).UTC().Truncate(time.Second)
+
+	// Clearing what is not set changes nothing.
+	rar, err := service.SetTMCHTested(ctx, clid, nil)
+	if err != nil || rar.TMCHTested() || repo.TMCHTestedAtSet != 0 || pub.published != 0 {
+		t.Fatalf("clearing an untested registrar: err %v, tested %v, writes %d, events %d", err, rar.TMCHTested(), repo.TMCHTestedAtSet, pub.published)
+	}
+
+	rar, err = service.SetTMCHTested(ctx, clid, &tested)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if !rar.TMCHTested() || !rar.TMCHTestedAt.Equal(tested) || pub.published != 1 {
+		t.Fatalf("expected the date stored and one event, got %v and %d", rar.TMCHTestedAt, pub.published)
+	}
+
+	// The same date again is neither a write nor an event.
+	if _, err = service.SetTMCHTested(ctx, clid, &tested); err != nil || repo.TMCHTestedAtSet != 1 || pub.published != 1 {
+		t.Fatalf("the same date again: err %v, writes %d, events %d", err, repo.TMCHTestedAtSet, pub.published)
+	}
+
+	// Nor is the same date written more finely than it is kept.
+	finer := tested.Add(123456789 * time.Nanosecond)
+	if _, err = service.SetTMCHTested(ctx, clid, &finer); err != nil || repo.TMCHTestedAtSet != 1 || pub.published != 1 {
+		t.Fatalf("the same date with nanoseconds: err %v, writes %d, events %d", err, repo.TMCHTestedAtSet, pub.published)
+	}
+
+	// A date still to come is refused and leaves the stored one.
+	future := time.Now().Add(time.Hour)
+	if _, err = service.SetTMCHTested(ctx, clid, &future); !errors.Is(err, entities.ErrInvalidTMCHTestedAt) {
+		t.Fatalf("expected ErrInvalidTMCHTestedAt, got %v", err)
+	}
+	if got := repo.Registrars[clid].TMCHTestedAt; got == nil || !got.Equal(tested) {
+		t.Fatalf("a refused date changed the stored one: %v", got)
+	}
+
+	rar, err = service.SetTMCHTested(ctx, clid, nil)
+	if err != nil || rar.TMCHTested() || pub.published != 2 {
+		t.Fatalf("clearing: err %v, tested %v, events %d", err, rar.TMCHTested(), pub.published)
+	}
+	// The date is written on its own, never with a whole-registrar save.
+	if repo.UpdateCalled || repo.TMCHTestedAtSet != 2 {
+		t.Fatalf("expected two writes of the date alone, got %d and a registrar save: %v", repo.TMCHTestedAtSet, repo.UpdateCalled)
 	}
 }

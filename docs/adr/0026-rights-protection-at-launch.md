@@ -1,6 +1,6 @@
 # ADR 0026 — Rights protection at launch: sunrise, claims and the trademark record
 
-- **Status:** Accepted (2026-12-14). Every decision is in the domain layer. Nothing calls the evidence half yet (decisions 4, 6, 7): sunrise and claims over EPP are roadmap 9c and 9d. The TMV certificate revocation list is fetched, stored and refreshed with the other TMCH data (`tmch_crl_entries`, `TMCH_CRL_URL`). Still to come in 9b: tables for the trademark record and a released name's coverage. The domain reads a signed mark that an adapter has parsed; parsing the XML and checking its signature arrive with 9c
+- **Status:** Accepted (2026-12-14). Every decision is in the domain layer. Nothing calls the evidence half yet (decisions 4, 6, 7): sunrise and claims over EPP are roadmap 9c and 9d. The TMV certificate revocation list is fetched, stored and refreshed with the other TMCH data (`tmch_crl_entries`, `TMCH_CRL_URL`). The trademark record and a released name's coverage have their tables (`trademark_records`, `name_claims_coverage`), and a registrar's TMCH test date is set under `PUT /registrars/{clid}/tmch-tested`: roadmap 9b is complete. The domain reads a signed mark that an adapter has parsed; parsing the XML and checking its signature arrive with 9c
 - **Date:** 2026-12-13
 - **Deciders:** Platform / Registry
 - **Amends:** [ADR 0024](0024-launch-phases-and-epp-launch-extension.md) §1 (`claims` is no longer a launch mode; the mark settings freeze when a sunrise starts) and §4.2 (what the `LaunchVerifier` port is)

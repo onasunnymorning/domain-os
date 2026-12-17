@@ -7091,6 +7091,94 @@ const docTemplate = `{
                 }
             }
         },
+        "/registrars/{clid}/tmch-tested": {
+            "put": {
+                "description": "Records when the registrar completed integration testing with the Trademark Clearinghouse (TMCH Requirements §1.4, ADR 0026). A registration under claims from a registrar without this date is refused. The body is optional: without testedAt the date is now. Needs the registry:policy:admin permission.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Registrars"
+                ],
+                "summary": "Record that a Registrar completed TMCH integration testing",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Registrar Client ID",
+                        "name": "clid",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "When testing was completed",
+                        "name": "body",
+                        "in": "body",
+                        "schema": {
+                            "$ref": "#/definitions/rest.setTMCHTestedRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/entities.Registrar"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request"
+                    },
+                    "403": {
+                        "description": "Forbidden"
+                    },
+                    "404": {
+                        "description": "Not Found"
+                    },
+                    "500": {
+                        "description": "Internal Server Error"
+                    }
+                }
+            },
+            "delete": {
+                "description": "Removes the date the registrar completed TMCH integration testing. Its registrations under claims are refused from then on. Needs the registry:policy:admin permission.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Registrars"
+                ],
+                "summary": "Record that a Registrar has not completed TMCH integration testing",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Registrar Client ID",
+                        "name": "clid",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/entities.Registrar"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden"
+                    },
+                    "404": {
+                        "description": "Not Found"
+                    },
+                    "500": {
+                        "description": "Internal Server Error"
+                    }
+                }
+            }
+        },
         "/registry-operators": {
             "get": {
                 "description": "List Registry Operators",
@@ -14843,6 +14931,16 @@ const docTemplate = `{
                 },
                 "workflowId": {
                     "type": "string"
+                }
+            }
+        },
+        "rest.setTMCHTestedRequest": {
+            "type": "object",
+            "properties": {
+                "testedAt": {
+                    "description": "TestedAt is when the registrar completed TMCH integration testing;\nnow when left out. It may not lie in the future.",
+                    "type": "string",
+                    "example": "2026-11-03T00:00:00Z"
                 }
             }
         },

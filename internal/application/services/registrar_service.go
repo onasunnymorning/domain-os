@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/onasunnymorning/domain-os/internal/appcontext"
 	"github.com/onasunnymorning/domain-os/internal/application/commands"
@@ -118,8 +119,8 @@ func (s *RegistrarService) Update(ctx context.Context, rar *entities.Registrar) 
 	rar.CreatedAt = previousRar.CreatedAt
 	// A profile update does not say whether the registrar passed TMCH
 	// testing: the marker stays as it was, whatever the update carries
-	// (ADR 0026). An update that left it out would otherwise clear it and
-	// turn a tested registrar's claims registrations away.
+	// (ADR 0026). The repository never writes it on an update either, so
+	// this only keeps the event's states true to what is stored.
 	rar.TMCHTestedAt = previousRar.TMCHTestedAt
 
 	// update the registrar
@@ -196,6 +197,41 @@ func (s *RegistrarService) SetStatus(ctx context.Context, clid string, status en
 	s.publishRegistrarEvent(ctx, "registrar.status_updated", fmt.Sprintf("registrar %s status set to %s", clid, status), event, registrar, updatedRar, previousRar)
 
 	return nil
+}
+
+// SetTMCHTested records when the registrar completed TMCH integration
+// testing, or with nil that it has not (ADR 0026): a registration under
+// claims from a registrar without the date is refused. Setting what is
+// already stored writes nothing and records no event.
+func (s *RegistrarService) SetTMCHTested(ctx context.Context, clid string, testedAt *time.Time) (*entities.Registrar, error) {
+	registrar, err := s.registrarRepository.GetByClID(ctx, clid, false)
+	if err != nil {
+		return nil, err
+	}
+	previousRar := registrar.DeepCopy()
+	if testedAt == nil {
+		registrar.ClearTMCHTested()
+	} else if err := registrar.MarkTMCHTested(*testedAt, time.Now()); err != nil {
+		return nil, err
+	}
+	was, is := previousRar.TMCHTestedAt, registrar.TMCHTestedAt
+	if (was == nil && is == nil) || (was != nil && is != nil && was.Equal(*is)) {
+		return registrar, nil
+	}
+	// The date alone is written: a whole-registrar save here could undo a
+	// profile or status change made since the read above, and one made
+	// elsewhere could put the old date back.
+	updatedRar, err := s.registrarRepository.SetTMCHTestedAt(ctx, clid, is)
+	if err != nil {
+		return nil, err
+	}
+	msg := fmt.Sprintf("registrar %s marked as not TMCH tested", clid)
+	if is != nil {
+		msg = fmt.Sprintf("registrar %s marked as TMCH tested on %s", clid, is.Format(time.RFC3339))
+	}
+	event := entities.NewRegistrarLifecycleEvent(clid, entities.RegistrarEventTypeUpdate)
+	s.publishRegistrarEvent(ctx, "registrar.tmch_tested_updated", msg, event, registrar, updatedRar, previousRar)
+	return updatedRar, nil
 }
 
 // SetIANAStatus sets the IANA status of a registrar

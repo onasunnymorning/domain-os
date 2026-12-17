@@ -160,6 +160,55 @@ func (s *RegistrarSuite) TestUpdateRegistrar() {
 	require.NoError(s.T(), err)
 }
 
+// TestSetTMCHTestedAt: the TMCH test date has one writer. A whole-registrar
+// save carrying a stale date does not put it back, and writing the date does
+// not undo a profile change made since the registrar was read.
+func (s *RegistrarSuite) TestSetTMCHTestedAt() {
+	tx := s.db.Begin()
+	defer tx.Rollback()
+	ctx := context.Background()
+	repo := NewGormRegistrarRepository(tx)
+
+	registrar, _ := entities.NewRegistrar("tmch-date-rar", "Gomamma TMCH Inc.",
+		"contact@gomamma.com", 12346, getValidRegistrarPostalInfoArr())
+	created, err := repo.Create(ctx, registrar)
+	require.NoError(s.T(), err)
+	require.Nil(s.T(), created.TMCHTestedAt)
+
+	tested := time.Now().Add(-48 * time.Hour).UTC().Truncate(time.Microsecond)
+	marked, err := repo.SetTMCHTestedAt(ctx, "tmch-date-rar", &tested)
+	require.NoError(s.T(), err)
+	require.NotNil(s.T(), marked.TMCHTestedAt)
+	require.True(s.T(), marked.TMCHTestedAt.Equal(tested))
+
+	// A profile save from a copy read before the date was set (no date)
+	// keeps the date, and one carrying another date does not move it.
+	created.Name = "Renamed TMCH Inc."
+	updated, err := repo.Update(ctx, created)
+	require.NoError(s.T(), err)
+	require.Equal(s.T(), "Renamed TMCH Inc.", updated.Name)
+	require.NotNil(s.T(), updated.TMCHTestedAt, "a stale save cleared the date")
+	require.True(s.T(), updated.TMCHTestedAt.Equal(tested))
+	other := tested.Add(time.Hour)
+	created.TMCHTestedAt = &other
+	updated, err = repo.Update(ctx, created)
+	require.NoError(s.T(), err)
+	require.True(s.T(), updated.TMCHTestedAt.Equal(tested))
+
+	// Clearing writes the date alone: the rename stays.
+	cleared, err := repo.SetTMCHTestedAt(ctx, "tmch-date-rar", nil)
+	require.NoError(s.T(), err)
+	require.Nil(s.T(), cleared.TMCHTestedAt)
+	require.Equal(s.T(), "Renamed TMCH Inc.", cleared.Name)
+	// And a save from a copy that still has the date does not restore it.
+	updated, err = repo.Update(ctx, marked)
+	require.NoError(s.T(), err)
+	require.Nil(s.T(), updated.TMCHTestedAt, "a stale save restored a cleared date")
+
+	_, err = repo.SetTMCHTestedAt(ctx, "no-such-registrar", &tested)
+	require.ErrorIs(s.T(), err, entities.ErrRegistrarNotFound)
+}
+
 func (s *RegistrarSuite) TestDeleteRegistrar() {
 	tx := s.db.Begin()
 	defer tx.Rollback()

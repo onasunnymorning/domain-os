@@ -3,6 +3,7 @@ package tests
 import (
 	"fmt"
 	"net/http"
+	"time"
 
 	"github.com/onasunnymorning/domain-os/internal/application/commands"
 	"github.com/onasunnymorning/domain-os/internal/interface/rest/response"
@@ -56,6 +57,41 @@ var _ = Describe("RegistrarController", Ordered, func() {
 		itemSlice, ok := res.Data.([]interface{})
 		Expect(ok).To(BeTrue())
 		Expect(len(itemSlice)).To(BeNumerically(">", 0))
+	})
+
+	It("records and clears the registrar's TMCH test date, under registry:policy:admin", func() {
+		path := fmt.Sprintf("/registrars/%s/tmch-tested", createdID)
+		Expect(api.PUT(path, nil).Code).To(Equal(http.StatusForbidden), "without the permission")
+		Expect(api.DELETE(path).Code).To(Equal(http.StatusForbidden), "without the permission")
+
+		tested := time.Now().Add(-72 * time.Hour).UTC().Truncate(time.Second)
+		resp := policyReq(http.MethodPut, path, map[string]any{"testedAt": tested})
+		Expect(resp.Code).To(Equal(http.StatusOK), resp.Body.String())
+		var rar entities.Registrar
+		Expect(DecodeJSON(resp, &rar)).To(Succeed())
+		Expect(rar.TMCHTestedAt).NotTo(BeNil())
+		Expect(rar.TMCHTestedAt.Equal(tested)).To(BeTrue())
+
+		// A profile read shows it, and a date still to come is refused.
+		Expect(DecodeJSON(api.GET("/registrars/"+createdID), &rar)).To(Succeed())
+		Expect(rar.TMCHTested()).To(BeTrue())
+		resp = policyReq(http.MethodPut, path, map[string]any{"testedAt": time.Now().Add(24 * time.Hour)})
+		Expect(resp.Code).To(Equal(http.StatusBadRequest), resp.Body.String())
+
+		// Without a body the date is now.
+		resp = policyReq(http.MethodPut, path, nil)
+		Expect(resp.Code).To(Equal(http.StatusOK), resp.Body.String())
+		rar = entities.Registrar{}
+		Expect(DecodeJSON(resp, &rar)).To(Succeed())
+		Expect(rar.TMCHTestedAt.After(tested)).To(BeTrue())
+
+		resp = policyReq(http.MethodDelete, path, nil)
+		Expect(resp.Code).To(Equal(http.StatusOK), resp.Body.String())
+		rar = entities.Registrar{}
+		Expect(DecodeJSON(resp, &rar)).To(Succeed())
+		Expect(rar.TMCHTested()).To(BeFalse())
+
+		Expect(policyReq(http.MethodPut, "/registrars/no-such-registrar/tmch-tested", nil).Code).To(Equal(http.StatusNotFound))
 	})
 
 	It("should delete the created registrar", func() {

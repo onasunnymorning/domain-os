@@ -538,4 +538,22 @@ func TestClaimsCoverage(t *testing.T) {
 		assert.ErrorIs(t, err, ErrInvalidNameClaimsCoverage)
 		assert.True(t, errors.Is(err, ErrInvalidNameClaimsCoverage))
 	})
+
+	t.Run("a released name's coverage runs at least the 90 days", func(t *testing.T) {
+		c, err := NewNameClaimsCoverage("a.example", planDay(150))
+		require.NoError(t, err)
+		assert.NoError(t, c.Validate(), "what the constructor returns holds")
+		longer := *c
+		longer.CoveredUntil = c.CoveredUntil.AddDate(0, 0, 30)
+		assert.NoError(t, longer.Validate(), "more than the minimum is the operator's to give")
+		short := *c
+		short.CoveredUntil = c.CoveredUntil.Add(-time.Second)
+		assert.ErrorIs(t, short.Validate(), ErrInvalidNameClaimsCoverage)
+		short.CoveredUntil = c.ReleasedAt.Add(time.Hour)
+		assert.ErrorIs(t, short.Validate(), ErrInvalidNameClaimsCoverage)
+		var none *NameClaimsCoverage
+		assert.ErrorIs(t, none.Validate(), ErrInvalidNameClaimsCoverage)
+		assert.ErrorIs(t, (&NameClaimsCoverage{Name: "example", ReleasedAt: c.ReleasedAt, CoveredUntil: c.CoveredUntil}).Validate(), ErrInvalidNameClaimsCoverage)
+		assert.ErrorIs(t, (&NameClaimsCoverage{Name: "a.example", CoveredUntil: c.CoveredUntil}).Validate(), ErrInvalidNameClaimsCoverage)
+	})
 }

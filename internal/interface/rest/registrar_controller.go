@@ -1,6 +1,7 @@
 package rest
 
 import (
+	"io"
 	"strconv"
 	"time"
 
@@ -40,6 +41,16 @@ func NewRegistrarController(e *gin.Engine, rarService interfaces.RegistrarServic
 		rarGroup.PUT(":clid/status/:status", controller.SetRegistrarStatus)
 		// Set IANA status for a registrar
 		rarGroup.PUT(":clid/iana_status/:status", controller.SetRegistrarIANAStatus)
+		// Whether the registrar passed TMCH integration testing decides
+		// whether its registrations under claims are accepted, on every
+		// TLD: a platform permission, the one that refreshes the TMCH data.
+		tmchAdmin := func(ctx *gin.Context) {
+			if requireAuthScope(ctx, ScopeRegistryPolicyAdmin) {
+				ctx.Next()
+			}
+		}
+		rarGroup.PUT(":clid/tmch-tested", tmchAdmin, controller.SetRegistrarTMCHTested)
+		rarGroup.DELETE(":clid/tmch-tested", tmchAdmin, controller.ClearRegistrarTMCHTested)
 		// REQUEST REMOVAL rarGroup.POST(":gurid", controller.CreateRegistrarByGurID)
 		rarGroup.DELETE(":clid", controller.DeleteRegistrarByClID)
 	}
@@ -380,6 +391,70 @@ func (ctrl *RegistrarController) SetRegistrarIANAStatus(ctx *gin.Context) {
 	}
 
 	ctx.JSON(204, nil)
+}
+
+// setTMCHTestedRequest is the body of PUT /registrars/{clid}/tmch-tested.
+type setTMCHTestedRequest struct {
+	// TestedAt is when the registrar completed TMCH integration testing;
+	// now when left out. It may not lie in the future.
+	TestedAt *time.Time `json:"testedAt" example:"2026-11-03T00:00:00Z"`
+}
+
+// SetRegistrarTMCHTested godoc
+// @Summary Record that a Registrar completed TMCH integration testing
+// @Description Records when the registrar completed integration testing with the Trademark Clearinghouse (TMCH Requirements §1.4, ADR 0026). A registration under claims from a registrar without this date is refused. The body is optional: without testedAt the date is now. Needs the registry:policy:admin permission.
+// @Tags Registrars
+// @Accept json
+// @Produce json
+// @Param clid path string true "Registrar Client ID"
+// @Param body body setTMCHTestedRequest false "When testing was completed"
+// @Success 200 {object} entities.Registrar
+// @Failure 400
+// @Failure 403
+// @Failure 404
+// @Failure 500
+// @Router /registrars/{clid}/tmch-tested [put]
+func (ctrl *RegistrarController) SetRegistrarTMCHTested(ctx *gin.Context) {
+	var req setTMCHTestedRequest
+	// An empty body means now; anything else has to be the request.
+	if err := ctx.ShouldBindJSON(&req); err != nil && !errors.Is(err, io.EOF) {
+		ctx.JSON(400, gin.H{"error": err.Error()})
+		return
+	}
+	testedAt := time.Now().UTC()
+	if req.TestedAt != nil {
+		testedAt = *req.TestedAt
+	}
+	ctrl.setTMCHTested(ctx, &testedAt)
+}
+
+// ClearRegistrarTMCHTested godoc
+// @Summary Record that a Registrar has not completed TMCH integration testing
+// @Description Removes the date the registrar completed TMCH integration testing. Its registrations under claims are refused from then on. Needs the registry:policy:admin permission.
+// @Tags Registrars
+// @Produce json
+// @Param clid path string true "Registrar Client ID"
+// @Success 200 {object} entities.Registrar
+// @Failure 403
+// @Failure 404
+// @Failure 500
+// @Router /registrars/{clid}/tmch-tested [delete]
+func (ctrl *RegistrarController) ClearRegistrarTMCHTested(ctx *gin.Context) {
+	ctrl.setTMCHTested(ctx, nil)
+}
+
+func (ctrl *RegistrarController) setTMCHTested(ctx *gin.Context, testedAt *time.Time) {
+	rar, err := ctrl.rarService.SetTMCHTested(ctx.Request.Context(), ctx.Param("clid"), testedAt)
+	switch {
+	case errors.Is(err, entities.ErrRegistrarNotFound):
+		ctx.JSON(404, gin.H{"error": err.Error()})
+	case errors.Is(err, entities.ErrInvalidTMCHTestedAt):
+		ctx.JSON(400, gin.H{"error": err.Error()})
+	case err != nil:
+		ctx.JSON(500, gin.H{"error": err.Error()})
+	default:
+		ctx.JSON(200, rar)
+	}
 }
 
 // GetRegistrarCount godoc
