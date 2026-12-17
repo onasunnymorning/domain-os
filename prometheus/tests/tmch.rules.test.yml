@@ -13,7 +13,7 @@ tests:
   - interval: 1m
     input_series:
       - series: 'tmch_feed_configured{instance="api-1"}'
-        values: '1+0x2300'
+        values: '1+0x2600'
       - series: 'tmch_set_generated_timestamp_seconds{instance="api-1", set="dnl"}'
         values: '60+0x2300'
       - series: 'tmch_set_generated_timestamp_seconds{instance="api-1", set="smdrl"}'
@@ -83,7 +83,9 @@ tests:
               summary: "The stored TMCH CA bundle expires in 11d 12h 0m 0s"
               runbook: "docs/epp/RUNBOOK.md#the-tmch-ca-bundle-is-expiring"
 
-  # No feed configured: a stale list and a set never fetched are not alerts.
+  # No feed configured: a stale list and a set never fetched are not alerts,
+  # nor is what a feed since switched off left stored (a certificate
+  # revocation list that ran out at 30h, a bundle that expires at 60h).
   - interval: 1m
     input_series:
       - series: 'tmch_feed_configured{instance="api-1"}'
@@ -93,13 +95,18 @@ tests:
       - series: 'tmch_set_fetched_timestamp_seconds{instance="api-1", set="dnl"}'
         values: '0+0x2300'
       - series: 'tmch_crl_next_update_timestamp_seconds{instance="api-1"}'
-        values: '0+0x2300' # never fetched
+        values: '108000+0x2300'
+      - series: 'tmch_certificates_not_after_timestamp_seconds{instance="api-1"}'
+        values: '216000+0x2300'
     alert_rule_test:
       - eval_time: 37h
         alertname: TMCHRevocationListExpired
         exp_alerts: []
-      - eval_time: 37h
+      - eval_time: 20h
         alertname: TMCHRevocationListExpiresIn14Days
+        exp_alerts: []
+      - eval_time: 37h
+        alertname: TMCHCertificateExpiresIn30Days
         exp_alerts: []
       - eval_time: 37h
         alertname: TMCHDataStale

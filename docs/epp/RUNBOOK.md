@@ -105,6 +105,8 @@ Past `nextUpdate` the list can no longer say a certificate is not revoked, so **
 2. Look at the last `refresh-tmch` runs in the Temporal UI. The failure message names the set `crl` and why: a 404 is the URL (the pilot and production Clearinghouses publish different lists), "not signed by the TMCH CA" means the list and the bundle at `TMCH_CA_URL` do not belong together (a pilot list beside the production bundle, or the other way round), "outside its validity" means ICANN's published list has itself expired, which is theirs to fix: tell ICANN's TMCH support.
 3. Once the cause is fixed, `POST $API/tmch/refresh` (needs `registry:policy:admin`) fetches at once.
 
+When ICANN rolls the TMCH CA over, the new CA's list replaces the stored one as soon as the stored bundle holds the new CA, whatever the two lists' dates. From the same CA only a later list replaces the stored one. Neither alert fires while `tmch_feed_configured` is 0.
+
 ## Tasks
 
 ### Rotate a registrar's credentials
