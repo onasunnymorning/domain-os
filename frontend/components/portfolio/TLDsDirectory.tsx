@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useMemo } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { Download, X } from 'lucide-react';
@@ -102,8 +102,28 @@ function facetOptions(all: string, options: FacetOption[], total: number) {
  */
 export function TLDsDirectory() {
   const directory = useTLDDirectory();
-  const { filter, setFilter, href } = useTLDFilter();
+  const { filter: urlFilter, setFilter, href } = useTLDFilter();
   const router = useRouter();
+
+  // What is typed is kept here and copied to the address, never read back
+  // from it while the field has focus: the address changes a moment after each
+  // keystroke, and a field fed from it would lose the letters typed meanwhile.
+  // The address still wins when it changes from elsewhere (Reset, a pin, the
+  // back button).
+  const [typed, setTyped] = useState(urlFilter.q);
+  const searchRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!searchRef.current?.contains(document.activeElement)) setTyped(urlFilter.q);
+  }, [urlFilter.q]);
+  const filter = useMemo(() => ({ ...urlFilter, q: typed }), [urlFilter, typed]);
+  const search = (q: string) => {
+    setTyped(q);
+    setFilter({ q });
+  };
+  const reset = () => {
+    setTyped('');
+    setFilter({ q: '', type: '', status: '', dns: '' });
+  };
 
   const { rows } = directory;
   const shown = useMemo(() => filterTLDRows(rows, filter), [rows, filter]);
@@ -204,7 +224,9 @@ export function TLDsDirectory() {
       </PageBar>
 
       <div className="flex flex-wrap items-center gap-x-6 gap-y-3 text-sm">
-        <InlineSearch label="TLDs" value={filter.q} onChange={(q) => setFilter({ q })} className="w-44" />
+        <div ref={searchRef}>
+          <InlineSearch label="TLDs" value={typed} onChange={search} className="w-44" />
+        </div>
         <InlineSelect
           label="Type"
           prefix="Type:"
@@ -229,7 +251,7 @@ export function TLDsDirectory() {
         {filtered && (
           <button
             type="button"
-            onClick={() => setFilter({ q: '', type: '', status: '', dns: '' })}
+            onClick={reset}
             className="inline-flex items-center gap-1 rounded-sm text-muted-foreground hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             <X aria-hidden="true" className="size-3.5" />

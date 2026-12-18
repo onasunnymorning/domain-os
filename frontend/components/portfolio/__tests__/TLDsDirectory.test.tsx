@@ -96,6 +96,17 @@ describe('TLDsDirectory', () => {
     expect(replace).toHaveBeenCalledWith('/portfolio/tlds', { scroll: false });
   });
 
+  it('keeps every letter typed, though the address lags behind', async () => {
+    // The address never changes in this test: the worst case of a slow one.
+    renderAt('');
+    const input = screen.getByRole('searchbox', { name: 'Search TLDs' });
+    await userEvent.type(input, 'club');
+    expect(input).toHaveValue('club');
+    expect(replace).toHaveBeenLastCalledWith('/portfolio/tlds?q=club', { scroll: false });
+    const table = screen.getByRole('table', { name: 'Configured TLDs' });
+    expect(within(table).getAllByRole('row')).toHaveLength(2);
+  });
+
   it('offers no Reset when nothing is filtered', () => {
     renderAt('');
     expect(screen.queryByRole('button', { name: 'Reset' })).not.toBeInTheDocument();
