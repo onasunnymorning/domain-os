@@ -147,8 +147,8 @@ function EmptyPhaseState({ tldName, onAddPhase }: { tldName: string; onAddPhase:
       <div className="max-w-lg mx-auto text-center space-y-5">
         {/* Icon cluster */}
         <div className="flex items-center justify-center gap-3">
-          <div className="rounded-full bg-orange-100 dark:bg-orange-900/30 p-3">
-            <Calendar className="h-6 w-6 text-orange-600" />
+          <div className="rounded-full bg-primary/10 p-3">
+            <Calendar className="h-6 w-6 text-primary" />
           </div>
           <div className="rounded-full bg-muted p-3">
             <Layers className="h-6 w-6 text-muted-foreground" />

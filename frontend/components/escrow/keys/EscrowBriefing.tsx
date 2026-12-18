@@ -19,7 +19,7 @@ const KEYS = [
     flow: 'comes to us',
     title: 'Their public verification key',
     body: 'They give it to us. It is not secret. We use it to prove a deposit really came from them.',
-    className: 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400',
+    className: 'border-success/30 bg-success/10 text-success',
   },
   {
     Icon: Lock,

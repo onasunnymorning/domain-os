@@ -49,7 +49,7 @@ export function DnsLookupModal({ domainName, trigger }: DnsLookupModalProps) {
           )}
 
           {error && (
-            <div className="p-6 text-sm text-red-500 bg-red-500/10">
+            <div className="p-6 text-sm text-destructive bg-destructive/10">
               Failed to resolve DNS records. Please try again.
             </div>
           )}

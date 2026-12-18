@@ -29,7 +29,7 @@ export function FamiliesTab() {
         {q.isLoading ? (
           <Skeleton className="h-24 w-full" />
         ) : q.error ? (
-          <div className="text-sm text-red-700 dark:text-red-400">{eppErrorMessage(q.error, "Could not read the families.")}</div>
+          <div className="text-sm text-destructive">{eppErrorMessage(q.error, "Could not read the families.")}</div>
         ) : (q.data ?? []).length === 0 ? (
           <div className="text-sm text-muted-foreground">No families yet.</div>
         ) : (

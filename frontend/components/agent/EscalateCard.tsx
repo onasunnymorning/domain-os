@@ -17,13 +17,13 @@ interface EscalateCardProps {
 
 export function EscalateCard({ reason }: EscalateCardProps) {
   return (
-    <Card className="overflow-hidden border-amber-500/30 bg-gradient-to-br from-amber-500/5 to-amber-600/10 shadow-md transition-shadow hover:shadow-lg">
+    <Card className="overflow-hidden border-warning/30 bg-gradient-to-br from-warning/5 to-warning/10 shadow-md transition-shadow hover:shadow-lg">
       <CardHeader className="pb-3">
         <div className="flex items-center gap-2">
-          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-amber-500/15 text-amber-600 dark:text-amber-400">
+          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-warning/15 text-warning">
             <AlertTriangle className="h-4 w-4" />
           </div>
-          <CardTitle className="text-base font-semibold tracking-tight text-amber-700 dark:text-amber-300">
+          <CardTitle className="text-base font-semibold tracking-tight text-warning">
             Escalated to Human Representative
           </CardTitle>
         </div>
@@ -34,7 +34,7 @@ export function EscalateCard({ reason }: EscalateCardProps) {
       </CardContent>
 
       <CardFooter>
-        <div className="flex items-center gap-1.5 text-xs text-amber-600/70 dark:text-amber-400/60">
+        <div className="flex items-center gap-1.5 text-xs text-warning/70 dark:text-warning/60">
           <UserCheck className="h-3 w-3 shrink-0" />
           <span>A team member will follow up on this request.</span>
         </div>

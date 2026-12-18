@@ -17,11 +17,11 @@ interface LaunchApplicationsSectionProps {
 }
 
 const statusStyle: Record<LaunchApplicationStatus, string> = {
-  pendingValidation: 'bg-amber-50 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400 border-amber-200 dark:border-amber-700/50',
-  pendingAllocation: 'bg-blue-50 text-blue-700 dark:bg-blue-900/30 dark:text-blue-400 border-blue-200 dark:border-blue-700/50',
-  allocated: 'bg-green-100 text-green-800 dark:bg-green-900/40 dark:text-green-400 border-green-200 dark:border-green-800/50',
-  rejected: 'bg-red-50 text-red-700 dark:bg-red-900/30 dark:text-red-400 border-red-200 dark:border-red-700/50',
-  invalid: 'bg-red-50 text-red-700 dark:bg-red-900/30 dark:text-red-400 border-red-200 dark:border-red-700/50',
+  pendingValidation: 'bg-warning/10 text-warning border-warning/30 dark:border-warning/50',
+  pendingAllocation: 'bg-info/10 text-info border-info/30 dark:border-info/50',
+  allocated: 'bg-success/10 text-success border-success/30',
+  rejected: 'bg-destructive/10 text-destructive border-destructive/30 dark:border-destructive/50',
+  invalid: 'bg-destructive/10 text-destructive border-destructive/30 dark:border-destructive/50',
 };
 
 // The quote is kept in the currency's minor unit (cents for USD, yen for JPY,
@@ -75,7 +75,7 @@ export function LaunchApplicationsSection({ phase, tldName }: LaunchApplications
     <div className="space-y-3">
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-2">
-          <FileStack className="h-4 w-4 text-orange-600" />
+          <FileStack className="h-4 w-4 text-primary" />
           <span className="text-sm font-semibold">Applications</span>
         </div>
         <select
@@ -90,7 +90,7 @@ export function LaunchApplicationsSection({ phase, tldName }: LaunchApplications
       </div>
 
       {page.isLoading && <p className="text-xs text-muted-foreground">Loading applications…</p>}
-      {page.error && <p className="text-xs text-red-700 dark:text-red-400">Could not read the applications.</p>}
+      {page.error && <p className="text-xs text-destructive">Could not read the applications.</p>}
       {!page.isLoading && !page.error && apps.length === 0 && (
         <p className="text-xs text-muted-foreground">No applications{status ? ` that are ${status}` : ''} in this phase.</p>
       )}

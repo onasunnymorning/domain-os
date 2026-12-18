@@ -40,7 +40,7 @@ export function ThemeSwitcher() {
           {/* Sol de Mayo for light mode — visible when light */}
           <SolDeMayo
             className={cn(
-              'h-5 w-5 text-orange-500 transition-all duration-500',
+              'h-5 w-5 text-primary transition-all duration-500',
               resolvedTheme === 'dark'
                 ? 'scale-0 rotate-90 opacity-0'
                 : 'scale-100 rotate-0 opacity-100',
@@ -50,7 +50,7 @@ export function ThemeSwitcher() {
           {/* Moon for dark mode — visible when dark */}
           <Moon
             className={cn(
-              'h-4 w-4 text-amber-300 transition-all duration-500',
+              'h-4 w-4 text-warning transition-all duration-500',
               resolvedTheme === 'dark'
                 ? 'scale-100 rotate-0 opacity-100'
                 : 'scale-0 -rotate-90 opacity-0',
@@ -64,7 +64,7 @@ export function ThemeSwitcher() {
           onClick={() => setTheme('light')}
           className={cn('gap-2', theme === 'light' && 'font-medium')}
         >
-          <SolDeMayo className="h-4 w-4 text-orange-500" />
+          <SolDeMayo className="h-4 w-4 text-primary" />
           Light
           {theme === 'light' && <span className="ml-auto text-xs text-muted-foreground">✓</span>}
         </DropdownMenuItem>

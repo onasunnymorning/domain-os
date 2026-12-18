@@ -97,7 +97,7 @@ export function LifecyclePolicyForm({ mode, initial, usedBy = [], builtIn = fals
       {/* noValidate: the bounds are zod's, with a message on the field; the browser's own tooltip would pre-empt it. */}
       <form onSubmit={submit} className="space-y-6" noValidate>
         {usedBy.length > 0 && (
-          <div className="flex items-start gap-3 rounded-md border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200" role="status">
+          <div className="flex items-start gap-3 rounded-md border border-warning/30 bg-warning/10 p-4 text-sm text-warning" role="status">
             <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
             <div className="space-y-1">
               <div className="font-medium">

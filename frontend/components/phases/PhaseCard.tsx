@@ -21,8 +21,8 @@ export function PhaseCard({ phase, status, isFocal = false, onClick }: PhaseCard
       showCheck: false,
     },
     current: {
-      bgColor: 'bg-gradient-to-br from-orange-50 to-orange-100/50',
-      borderColor: 'border-orange-300',
+      bgColor: 'bg-gradient-to-br from-primary/10 to-primary/10',
+      borderColor: 'border-primary/30',
       opacity: 'opacity-100',
       showCheck: true,
     },
@@ -41,8 +41,8 @@ export function PhaseCard({ phase, status, isFocal = false, onClick }: PhaseCard
     config.bgColor,
     config.borderColor,
     config.opacity,
-    isFocal && status === 'current' && 'shadow-xl shadow-orange-200/50 scale-105 border-orange-400',
-    status === 'current' && !isFocal && 'shadow-lg shadow-orange-200/40',
+    isFocal && status === 'current' && 'shadow-xl shadow-primary/50 scale-105 border-primary/60',
+    status === 'current' && !isFocal && 'shadow-lg shadow-primary/40',
     'hover:scale-105 hover:shadow-xl',
     'cursor-pointer',
     'relative overflow-hidden',
@@ -57,7 +57,7 @@ export function PhaseCard({ phase, status, isFocal = false, onClick }: PhaseCard
         <div className={cn(
           'flex-shrink-0 rounded-full flex items-center justify-center',
           isFocal ? 'h-12 w-12' : 'h-10 w-10',
-          status === 'current' ? 'bg-orange-500 text-white' : status === 'past' ? 'bg-muted text-muted-foreground' : 'bg-background border-2 border-dashed border-muted-foreground/40 text-muted-foreground'
+          status === 'current' ? 'bg-primary text-primary-foreground' : status === 'past' ? 'bg-muted text-muted-foreground' : 'bg-background border-2 border-dashed border-muted-foreground/40 text-muted-foreground'
         )}>
           {status === 'current' ? (
             <Check className={cn('stroke-[3]', isFocal ? 'h-7 w-7' : 'h-6 w-6')} />
@@ -72,7 +72,7 @@ export function PhaseCard({ phase, status, isFocal = false, onClick }: PhaseCard
           <div className={cn(
             'font-semibold truncate',
             isFocal ? 'text-xl' : 'text-lg',
-            status === 'current' && 'text-orange-900'
+            status === 'current' && 'text-primary'
           )}>
             {phase.name}
           </div>
@@ -102,8 +102,8 @@ export function PhaseCard({ phase, status, isFocal = false, onClick }: PhaseCard
           </div>
           
           {isFocal && status === 'current' && (
-            <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-orange-500 text-white text-xs font-medium mt-2">
-              <div className="h-1.5 w-1.5 rounded-full bg-white animate-pulse" />
+            <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-primary text-primary-foreground text-xs font-medium mt-2">
+              <div className="h-1.5 w-1.5 rounded-full bg-primary-foreground animate-pulse" />
               Active {formatRelativeDate(phase.starts)}
             </div>
           )}
@@ -112,7 +112,7 @@ export function PhaseCard({ phase, status, isFocal = false, onClick }: PhaseCard
       
       {/* Decorative corner accent for current phase */}
       {status === 'current' && (
-        <div className="absolute top-0 right-0 w-20 h-20 bg-gradient-to-br from-orange-400/20 to-transparent rounded-bl-full" />
+        <div className="absolute top-0 right-0 w-20 h-20 bg-gradient-to-br from-primary/20 to-transparent rounded-bl-full" />
       )}
     </div>
   );

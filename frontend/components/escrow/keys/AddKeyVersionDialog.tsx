@@ -213,7 +213,7 @@ export function AddKeyVersionDialog({ scope, partyId, purpose, open, onOpenChang
                   than after: a private key pasted into a public field cannot
                   be taken back off the clipboard. */}
               {mode === 'private' ? (
-                <p className="rounded-md border border-amber-500/30 bg-amber-500/10 p-2 text-xs text-amber-600 dark:text-amber-400">
+                <p className="rounded-md border border-warning/30 bg-warning/10 p-2 text-xs text-warning">
                   <strong className="font-medium">This is secret material.</strong> Paste only the private key of one
                   of our own identities. It is sent once to the key store, cleared from this form immediately, and
                   never shown again.

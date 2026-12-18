@@ -201,7 +201,7 @@ export default function EditRegistrarPage() {
           </CardHeader>
           <CardContent>
             {error ? (
-              <div className="text-red-600">Failed to load registrar.</div>
+              <div className="text-destructive">Failed to load registrar.</div>
             ) : (
               <Form {...form}>
                 <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-6">

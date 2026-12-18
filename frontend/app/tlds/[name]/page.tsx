@@ -522,7 +522,7 @@ export default function TLDDetailPage({ params }: Props) {
                           <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider">DNS</p>
                           <div>
                             {tld?.EnableDNS ? (
-                              <Badge variant="secondary" className="bg-green-100 text-green-800">
+                              <Badge variant="secondary" className="bg-success/10 text-success">
                                 <CheckCircle className="mr-1 h-3 w-3" /> Enabled
                               </Badge>
                             ) : (
@@ -537,7 +537,7 @@ export default function TLDDetailPage({ params }: Props) {
                           <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider">Escrow Import</p>
                           <div>
                             {tld?.AllowEscrowImport ? (
-                              <Badge variant="secondary" className="bg-green-100 text-green-800">
+                              <Badge variant="secondary" className="bg-success/10 text-success">
                                 <CheckCircle className="mr-1 h-3 w-3" /> Enabled
                               </Badge>
                             ) : (
@@ -582,7 +582,7 @@ export default function TLDDetailPage({ params }: Props) {
               <Input placeholder="Search registrars by name or ClID…" value={search} onChange={(e) => setSearch(e.target.value)} />
               <p className="text-xs text-muted-foreground">Only registrars with status <span className="font-medium">ok</span> can be accredited.</p>
               {addError && (
-                <div className="text-sm text-red-600">{addError}</div>
+                <div className="text-sm text-destructive">{addError}</div>
               )}
               <div className="rounded-md border max-h-80 overflow-y-auto overflow-x-auto">
                 {regSearchLoading ? (
@@ -666,7 +666,7 @@ export default function TLDDetailPage({ params }: Props) {
                 onChange={(e) => setConfirmText(e.target.value)}
               />
               {deaccError && (
-                <div className="text-sm text-red-600">{deaccError}</div>
+                <div className="text-sm text-destructive">{deaccError}</div>
               )}
               <div className="flex items-center justify-end gap-2 pt-2">
                 <Button variant="outline" onClick={() => setDeaccOpen(false)} disabled={deaccreditForTLD.isPending}>Cancel</Button>

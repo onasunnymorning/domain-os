@@ -135,12 +135,12 @@ function EscrowKeys() {
             <Section
               glyph={{
                 Icon: ArrowDownToLine,
-                className: 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400',
+                className: 'border-success/30 bg-success/10 text-success',
               }}
               title="Escrow sources"
               chip={{
                 label: 'deposits arrive here',
-                className: 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400',
+                className: 'border-success/30 bg-success/10 text-success',
               }}
               description="Organisations and systems that send deposits to us. We hold the public key each one signs with, so we can check that a deposit really came from them."
               action={{ label: 'Add source', onClick: () => setCreating('source') }}
@@ -336,12 +336,12 @@ const ROW_LOOK: Record<RowTone, { row: string; tile: string }> = {
     tile: 'bg-muted text-muted-foreground',
   },
   incomplete: {
-    row: 'border-amber-500/30 bg-amber-500/[0.06] hover:bg-amber-500/10',
-    tile: 'bg-amber-500/15 text-amber-700 dark:text-amber-400',
+    row: 'border-warning/30 bg-warning/[0.06] hover:bg-warning/10',
+    tile: 'bg-warning/15 text-warning',
   },
   broken: {
-    row: 'border-red-500/30 bg-red-500/[0.06] hover:bg-red-500/10',
-    tile: 'bg-red-500/15 text-red-700 dark:text-red-400',
+    row: 'border-destructive/30 bg-destructive/[0.06] hover:bg-destructive/10',
+    tile: 'bg-destructive/15 text-destructive',
   },
 };
 

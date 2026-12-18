@@ -23,8 +23,8 @@ export default function EventConsumerDocPage() {
 
           <div className="flex items-start justify-between">
             <div className="flex items-center gap-3">
-              <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-amber-500/10">
-                <Database className="h-5 w-5 text-amber-500" />
+              <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-warning/10">
+                <Database className="h-5 w-5 text-warning" />
               </div>
               <div>
                 <h1 className="text-2xl font-bold tracking-tight">Event Consumer Cloud</h1>
@@ -33,7 +33,7 @@ export default function EventConsumerDocPage() {
                 </p>
               </div>
             </div>
-            <Badge variant="outline" className="border-amber-500/30 text-amber-500 bg-amber-500/5">
+            <Badge variant="outline" className="border-warning/30 text-warning bg-warning/5">
               Reference Guide
             </Badge>
           </div>

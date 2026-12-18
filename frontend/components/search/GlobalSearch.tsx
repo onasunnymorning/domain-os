@@ -332,7 +332,7 @@ export function GlobalSearch({ open, onOpenChange }: GlobalSearchProps) {
                   <span className="flex-1 truncate">{t.name}</span>
                   <Badge
                     variant="secondary"
-                    className="ml-2 text-xs font-normal bg-amber-100 text-amber-800 dark:bg-amber-950/30 dark:text-amber-400"
+                    className="ml-2 text-xs font-normal bg-warning/10 text-warning"
                   >
                     Archived
                   </Badge>

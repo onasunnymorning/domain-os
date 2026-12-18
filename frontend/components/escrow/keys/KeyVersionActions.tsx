@@ -128,11 +128,11 @@ export function KeyVersionActions({ scope, version, replacesActive, manageable }
                 </DropdownMenuItem>
               )}
               <DropdownMenuSeparator />
-              <DropdownMenuItem className="text-red-600" onClick={() => setDialog('revoke')}>
+              <DropdownMenuItem className="text-destructive" onClick={() => setDialog('revoke')}>
                 Revoke…
               </DropdownMenuItem>
               {version.state !== 'ACTIVE' && (
-                <DropdownMenuItem className="text-red-600" onClick={() => setDialog('destroy')}>
+                <DropdownMenuItem className="text-destructive" onClick={() => setDialog('destroy')}>
                   Destroy…
                 </DropdownMenuItem>
               )}
@@ -140,7 +140,7 @@ export function KeyVersionActions({ scope, version, replacesActive, manageable }
           </DropdownMenu>
         )}
         {manageable && version.state === 'REVOKED' && (
-          <Button variant="ghost" size="sm" className="text-red-600" onClick={() => setDialog('destroy')}>
+          <Button variant="ghost" size="sm" className="text-destructive" onClick={() => setDialog('destroy')}>
             Destroy…
           </Button>
         )}

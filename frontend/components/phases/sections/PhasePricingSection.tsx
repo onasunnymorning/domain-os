@@ -71,7 +71,7 @@ export function PhasePricingSection({ phase, tldName, onRefetch }: PhasePricingS
       {/* Section Header */}
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-2">
-          <DollarSign className="h-4 w-4 text-orange-600" />
+          <DollarSign className="h-4 w-4 text-primary" />
           <span className="text-sm font-semibold">Pricing</span>
           {prices.length > 0 && (
             <Badge variant="secondary" className="text-xs">
@@ -107,7 +107,7 @@ export function PhasePricingSection({ phase, tldName, onRefetch }: PhasePricingS
               {prices.map((price) => (
                 <tr key={price.currency} className="hover:bg-muted/20 transition-colors">
                   <td className="px-3 py-2.5">
-                    <span className="font-semibold text-xs uppercase tracking-wide text-orange-700 dark:text-orange-400">
+                    <span className="font-semibold text-xs uppercase tracking-wide text-primary">
                       {price.currency}
                     </span>
                   </td>

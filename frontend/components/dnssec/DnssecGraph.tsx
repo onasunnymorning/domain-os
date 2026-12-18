@@ -22,7 +22,7 @@ export function DnssecGraph({ nodes: initialNodes, edges: initialEdges, onNodeCl
   }, [onNodeClick]);
 
   return (
-    <div className="w-full h-full bg-black rounded-lg overflow-hidden border border-gray-800">
+    <div className="w-full h-full bg-background rounded-lg overflow-hidden border border-border">
       <ReactFlow
         nodes={nodes}
         edges={edges}
@@ -33,8 +33,8 @@ export function DnssecGraph({ nodes: initialNodes, edges: initialEdges, onNodeCl
         fitView
         colorMode="dark"
       >
-        <Background variant={BackgroundVariant.Dots} gap={12} size={1} color="#333" />
-        <Controls className="!bg-gray-900 !text-white !border-gray-700" />
+        <Background variant={BackgroundVariant.Dots} gap={12} size={1} color="var(--outline-variant)" />
+        <Controls className="!bg-surface-low !text-foreground !border-border" />
       </ReactFlow>
     </div>
   );

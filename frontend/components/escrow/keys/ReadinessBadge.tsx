@@ -12,13 +12,13 @@ import type { Readiness, ReadinessStatus } from '@/lib/escrow/readiness';
  * as a problem would teach people to ignore the colour.
  */
 const LOOK: Record<Exclude<ReadinessStatus, 'unknown'>, { className: string; Icon: typeof Check }> = {
-  ready: { className: 'border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400', Icon: Check },
-  rotating: { className: 'border-sky-500/30 bg-sky-500/10 text-sky-600 dark:text-sky-400', Icon: RefreshCw },
-  'ready-to-activate': { className: 'border-sky-500/30 bg-sky-500/10 text-sky-600 dark:text-sky-400', Icon: PlayCircle },
-  testing: { className: 'border-slate-500/30 bg-slate-500/10 text-slate-600 dark:text-slate-300', Icon: Loader2 },
-  'setup-incomplete': { className: 'border-amber-500/30 bg-amber-500/10 text-amber-600 dark:text-amber-400', Icon: AlertTriangle },
-  'action-required': { className: 'border-red-500/30 bg-red-500/10 text-red-600 dark:text-red-400', Icon: AlertTriangle },
-  revoked: { className: 'border-red-500/30 bg-red-500/10 text-red-600 dark:text-red-400', Icon: CircleSlash },
+  ready: { className: 'border-success/30 bg-success/10 text-success', Icon: Check },
+  rotating: { className: 'border-info/30 bg-info/10 text-info', Icon: RefreshCw },
+  'ready-to-activate': { className: 'border-info/30 bg-info/10 text-info', Icon: PlayCircle },
+  testing: { className: 'border-border bg-muted text-muted-foreground', Icon: Loader2 },
+  'setup-incomplete': { className: 'border-warning/30 bg-warning/10 text-warning', Icon: AlertTriangle },
+  'action-required': { className: 'border-destructive/30 bg-destructive/10 text-destructive', Icon: AlertTriangle },
+  revoked: { className: 'border-destructive/30 bg-destructive/10 text-destructive', Icon: CircleSlash },
 };
 
 export function ReadinessBadge({ readiness, className }: { readiness: Readiness; className?: string }) {

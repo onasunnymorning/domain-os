@@ -74,7 +74,7 @@ export const CopyButton = React.forwardRef<HTMLButtonElement, CopyButtonProps>(
     const Icon = copied ? Check : Copy
     const computedIconClassName = cn(
       "transition-transform duration-200 shrink-0",
-      copied ? "text-emerald-500 scale-110" : "",
+      copied ? "text-success scale-110" : "",
       iconClassName
     )
 

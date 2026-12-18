@@ -111,7 +111,7 @@ export function SessionsTab({ active }: { active: boolean }) {
         {q.isLoading ? (
           <Skeleton className="h-24 w-full" />
         ) : q.error ? (
-          <div className="text-sm text-red-700 dark:text-red-400">{eppErrorMessage(q.error, "Could not read the sessions.")}</div>
+          <div className="text-sm text-destructive">{eppErrorMessage(q.error, "Could not read the sessions.")}</div>
         ) : rows.length === 0 ? (
           <div className="text-sm text-muted-foreground">{hasFilter ? "No session matches." : "No registrar is connected right now."}</div>
         ) : (

@@ -154,7 +154,7 @@ export function FamilyEditorPage({ name = "", creating = false }: { name?: strin
         {creating ? (
           <>
           {conflict && (
-            <div role="alert" className="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
+            <div role="alert" className="rounded-md border border-warning/30 bg-warning/10 p-3 text-sm text-warning">
               Family {savedName} was created, and then changed by someone else, so this save was not applied.{" "}
               <Link href={`/registrar-families/${encodeURIComponent(savedName)}`} className="font-medium underline">
                 Open the family
@@ -165,7 +165,7 @@ export function FamilyEditorPage({ name = "", creating = false }: { name?: strin
           <FamilyForm mode="create" initial={{ name: "", displayName: "", description: "", policy: "", members: [] }} saving={save.isPending || assign.isPending} memberError={memberError} nameLocked={savedVersion !== null} onSave={onSave} />
           </>
         ) : initialError ? (
-          <div className="rounded-md border border-red-300 bg-red-50 p-4 text-sm text-red-800 dark:border-red-900 dark:bg-red-950/40 dark:text-red-300">
+          <div className="rounded-md border border-destructive/30 bg-destructive/10 p-4 text-sm text-destructive">
             {eppErrorMessage(initialError, "Could not load the family.")}
           </div>
         ) : fetchedAt === null || !family.data ? (

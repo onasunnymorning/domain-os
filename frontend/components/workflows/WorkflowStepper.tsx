@@ -33,17 +33,17 @@ function getStepState(
 }
 
 const stepIcons: Record<StepState, React.ReactNode> = {
-  completed: <CheckCircle2 className="size-4 text-green-500" />,
-  current: <Loader2 className="size-4 animate-spin text-blue-500" />,
+  completed: <CheckCircle2 className="size-4 text-success" />,
+  current: <Loader2 className="size-4 animate-spin text-info" />,
   pending: <Circle className="text-muted-foreground/40 size-4" />,
-  failed: <XCircle className="size-4 text-red-500" />,
+  failed: <XCircle className="size-4 text-destructive" />,
 };
 
 const stepTextStyles: Record<StepState, string> = {
-  completed: 'text-green-600 dark:text-green-400',
-  current: 'text-blue-600 dark:text-blue-400 font-medium',
+  completed: 'text-success',
+  current: 'text-info font-medium',
   pending: 'text-muted-foreground',
-  failed: 'text-red-600 dark:text-red-400 font-medium',
+  failed: 'text-destructive font-medium',
 };
 
 export function WorkflowStepper({ steps, currentStep, completedSteps, failedStep, status }: WorkflowStepperProps) {
@@ -67,7 +67,7 @@ export function WorkflowStepper({ steps, currentStep, completedSteps, failedStep
                   className={cn(
                     'w-px flex-1 min-h-3',
                     state === 'completed'
-                      ? 'bg-green-300 dark:bg-green-700'
+                      ? 'bg-success/40 dark:bg-success'
                       : 'bg-border'
                   )}
                 />

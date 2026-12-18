@@ -153,7 +153,7 @@ function TLDsPageInner() {
     {
       header: 'DNS',
       cell: (tld) => tld.EnableDNS ? (
-        <Badge variant="secondary" className="bg-green-100 text-green-800">Enabled</Badge>
+        <Badge variant="secondary" className="bg-success/10 text-success">Enabled</Badge>
       ) : (
         <Badge variant="outline">Disabled</Badge>
       )
@@ -161,7 +161,7 @@ function TLDsPageInner() {
     {
       header: 'Escrow',
       cell: (tld) => tld.AllowEscrowImport ? (
-        <Badge variant="secondary" className="bg-green-100 text-green-800">Enabled</Badge>
+        <Badge variant="secondary" className="bg-success/10 text-success">Enabled</Badge>
       ) : (
         <Badge variant="outline">Disabled</Badge>
       )

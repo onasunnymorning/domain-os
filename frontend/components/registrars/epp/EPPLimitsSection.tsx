@@ -76,7 +76,7 @@ export function EPPLimitsSection({
       />
       <CardContent className="space-y-6">
         {error ? (
-          <div className="rounded-md border border-red-300 bg-red-50 p-3 text-sm text-red-800 dark:border-red-900 dark:bg-red-950/40 dark:text-red-300">
+          <div className="rounded-md border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">
             {eppQueryErrorText("the policy", error)}
           </div>
         ) : isLoading || !current || !limits ? (

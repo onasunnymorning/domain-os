@@ -12,14 +12,14 @@ import type { TLD } from '@/lib/api/tlds';
 // Color palette for TLD blocks — warm, earthy tones that fit the sunset theme
 // ---------------------------------------------------------------------------
 const BLOCK_COLORS = [
-  'bg-amber-500/15 hover:bg-amber-500/25 border-amber-500/20',
-  'bg-orange-500/15 hover:bg-orange-500/25 border-orange-500/20',
-  'bg-rose-500/15 hover:bg-rose-500/25 border-rose-500/20',
-  'bg-violet-500/15 hover:bg-violet-500/25 border-violet-500/20',
-  'bg-blue-500/15 hover:bg-blue-500/25 border-blue-500/20',
-  'bg-emerald-500/15 hover:bg-emerald-500/25 border-emerald-500/20',
-  'bg-teal-500/15 hover:bg-teal-500/25 border-teal-500/20',
-  'bg-cyan-500/15 hover:bg-cyan-500/25 border-cyan-500/20',
+  'bg-warning/15 hover:bg-warning/25 border-warning/20',
+  'bg-primary/15 hover:bg-primary/25 border-primary/20',
+  'bg-destructive/15 hover:bg-destructive/25 border-destructive/20',
+  'bg-primary/15 hover:bg-primary/25 border-primary/20',
+  'bg-info/15 hover:bg-info/25 border-info/20',
+  'bg-success/15 hover:bg-success/25 border-success/20',
+  'bg-success/15 hover:bg-success/25 border-success/20',
+  'bg-info/15 hover:bg-info/25 border-info/20',
 ];
 
 function getBlockColor(index: number) {

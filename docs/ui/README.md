@@ -22,6 +22,7 @@ All of it is in [`frontend/app/globals.css`](../../frontend/app/globals.css). Th
 | `success` | secondary (eucalyptus sage): growth |
 | `warning` | tertiary (warm sand): caution, demo data |
 | `destructive`, `error` | error (soft terracotta): decline |
+| `info` | primary-container / primary: neutral notices |
 | `background` | surface |
 | `card` | surface-container-lowest / -low, translucent over the backdrop |
 | `popover` | surface-container-lowest / -high, opaque |
@@ -31,6 +32,14 @@ All of it is in [`frontend/app/globals.css`](../../frontend/app/globals.css). Th
 | `surface-lowest` … `surface-highest` | the surface-container ladder |
 
 Note that `secondary` in the code is shadcn's quiet button surface, not the design's "secondary" colour. The design's secondary is `success`.
+
+## Colour in components
+
+Components take colour from these tokens and never from Tailwind's built-in palette (`text-orange-600`, `bg-emerald-50`). `frontend/lib/__tests__/noHardcodedPalette.test.ts` fails the build on one.
+
+A panel that has to stay dark in both themes, such as the DNSSEC visualizer or the raw diff in the state-diff dialog, puts the `dark` class on its container. Every token beneath it then resolves to its dark value, so the panel uses the same token names as everything else.
+
+Two places still carry literal colours, both because the consumer cannot read a CSS variable: the Mermaid theme in `WorkflowDocViewer.tsx` (dark-palette hex values) and the Solarized console in `WorkflowControlCenter.tsx` (its own scheme, to be replaced when the admin pages are ported).
 
 ## The Stitch project
 

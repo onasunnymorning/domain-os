@@ -64,7 +64,7 @@ export function PhaseFeeSection({ phase, tldName, onRefetch }: PhaseFeeSectionPr
       {/* Section Header */}
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-2">
-          <Tag className="h-4 w-4 text-orange-600" />
+          <Tag className="h-4 w-4 text-primary" />
           <span className="text-sm font-semibold">Fees</span>
           {fees.length > 0 && (
             <Badge variant="secondary" className="text-xs">{fees.length}</Badge>
@@ -90,7 +90,7 @@ export function PhaseFeeSection({ phase, tldName, onRefetch }: PhaseFeeSectionPr
                 <div className="flex items-center gap-2 text-xs text-muted-foreground">
                   <span>{fee.currency}</span>
                   {fee.refundable && (
-                    <Badge variant="outline" className="text-[10px] h-4 border-green-500/50 text-green-600">
+                    <Badge variant="outline" className="text-[10px] h-4 border-success/50 text-success">
                       Refundable
                     </Badge>
                   )}
@@ -183,7 +183,7 @@ export function PhaseFeeSection({ phase, tldName, onRefetch }: PhaseFeeSectionPr
                   type="checkbox"
                   checked={newFee.refundable}
                   onChange={(e) => setNewFee({ ...newFee, refundable: e.target.checked })}
-                  className="h-4 w-4 rounded border-gray-300"
+                  className="h-4 w-4 rounded border-border"
                 />
                 <span className="text-sm">Refundable</span>
               </label>

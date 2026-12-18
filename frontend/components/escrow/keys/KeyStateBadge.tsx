@@ -16,27 +16,27 @@ import type { EscrowKeyState } from '@/lib/api/escrow-keys';
 const STATES: Record<EscrowKeyState, { label: string; className: string; hint: string }> = {
   STAGED: {
     label: 'Added',
-    className: 'bg-slate-500/10 text-slate-600 dark:text-slate-300 border-slate-500/30',
+    className: 'bg-muted text-muted-foreground border-border',
     hint: 'STAGED — added but not in use. Activate it once it is ready.',
   },
   ACTIVE: {
     label: 'Active',
-    className: 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/30',
+    className: 'bg-success/10 text-success border-success/30',
     hint: 'ACTIVE — used for new deposits.',
   },
   HISTORICAL: {
     label: 'Retired',
-    className: 'bg-sky-500/10 text-sky-600 dark:text-sky-400 border-sky-500/30',
+    className: 'bg-info/10 text-info border-info/30',
     hint: 'HISTORICAL — no longer used for new deposits; still opens deposits received before it was retired.',
   },
   REVOKED: {
     label: 'Revoked',
-    className: 'bg-red-500/10 text-red-600 dark:text-red-400 border-red-500/30',
+    className: 'bg-destructive/10 text-destructive border-destructive/30',
     hint: 'REVOKED — withdrawn from every use, including runs already in progress.',
   },
   DESTROYED: {
     label: 'Destroyed',
-    className: 'bg-zinc-500/10 text-zinc-500 border-zinc-500/30 line-through',
+    className: 'bg-muted text-muted-foreground border-border line-through',
     hint: 'DESTROYED — the material has been deleted. The record is kept so earlier runs stay explainable.',
   },
 };
@@ -59,7 +59,7 @@ export function KeyStateBadge({
       </Badge>
       {exact && <span className="font-mono text-[10px] uppercase text-muted-foreground">{state}</span>}
       {compromised && (
-        <Badge variant="outline" className="border-red-500/40 text-red-600 dark:text-red-400 text-[11px]">
+        <Badge variant="outline" className="border-destructive/40 text-destructive text-[11px]">
           compromised
         </Badge>
       )}

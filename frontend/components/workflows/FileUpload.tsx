@@ -107,8 +107,8 @@ export function FileUpload({ workflowType, tld, onUploaded, onClear, disabled }:
   // ── Completed ──
   if (state.status === 'completed') {
     return (
-      <div className="flex items-center gap-3 rounded-lg border border-green-500/30 bg-green-500/5 px-4 py-3">
-        <CheckCircle2 className="size-5 shrink-0 text-green-500" />
+      <div className="flex items-center gap-3 rounded-lg border border-success/30 bg-success/5 px-4 py-3">
+        <CheckCircle2 className="size-5 shrink-0 text-success" />
         <div className="min-w-0 flex-1">
           <div className="truncate text-sm font-medium">{state.file.name}</div>
           <div className="text-muted-foreground text-xs">
@@ -130,18 +130,18 @@ export function FileUpload({ workflowType, tld, onUploaded, onClear, disabled }:
 
     return (
       <div className="space-y-2">
-        <div className="rounded-lg border border-red-500/30 bg-red-500/5 px-4 py-3">
+        <div className="rounded-lg border border-destructive/30 bg-destructive/5 px-4 py-3">
           <div className="flex items-start gap-3">
-            <AlertCircle className="mt-0.5 size-5 shrink-0 text-red-500" />
+            <AlertCircle className="mt-0.5 size-5 shrink-0 text-destructive" />
             <div className="min-w-0 flex-1">
-              <div className="text-sm font-medium text-red-600 dark:text-red-400">{summary}</div>
+              <div className="text-sm font-medium text-destructive">{summary}</div>
             </div>
             <Button variant="ghost" size="icon" className="size-7 shrink-0" onClick={handleClear}>
               <X className="size-3.5" />
             </Button>
           </div>
           {detail && (
-            <pre className="text-muted-foreground mt-2 whitespace-pre-wrap break-words border-t border-red-500/20 pt-2 font-mono text-[11px] leading-relaxed">
+            <pre className="text-muted-foreground mt-2 whitespace-pre-wrap break-words border-t border-destructive/20 pt-2 font-mono text-[11px] leading-relaxed">
               {detail}
             </pre>
           )}
@@ -161,7 +161,7 @@ export function FileUpload({ workflowType, tld, onUploaded, onClear, disabled }:
     return (
       <div className="space-y-2 rounded-lg border px-4 py-3">
         <div className="flex items-center gap-3">
-          <Loader2 className="size-5 shrink-0 animate-spin text-blue-500" />
+          <Loader2 className="size-5 shrink-0 animate-spin text-info" />
           <div className="min-w-0 flex-1">
             <div className="truncate text-sm font-medium">{file.name}</div>
             <div className="text-muted-foreground text-xs">
@@ -171,7 +171,7 @@ export function FileUpload({ workflowType, tld, onUploaded, onClear, disabled }:
               )}
             </div>
           </div>
-          <span className="shrink-0 text-sm font-medium tabular-nums text-blue-500">
+          <span className="shrink-0 text-sm font-medium tabular-nums text-info">
             {progress.percentage}%
           </span>
           <Button variant="ghost" size="icon" className="size-7" onClick={handleCancel}>
@@ -181,7 +181,7 @@ export function FileUpload({ workflowType, tld, onUploaded, onClear, disabled }:
         {/* Progress bar */}
         <div className="h-1.5 overflow-hidden rounded-full bg-muted">
           <div
-            className="h-full rounded-full bg-blue-500 transition-all duration-300"
+            className="h-full rounded-full bg-info transition-all duration-300"
             style={{ width: `${progress.percentage}%` }}
           />
         </div>

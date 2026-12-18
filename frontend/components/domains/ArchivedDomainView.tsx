@@ -83,19 +83,19 @@ function ArchiveBanner({
   const purged = formatDate(tombstone.purged_at);
 
   return (
-    <div className="rounded-lg border border-amber-300/40 dark:border-amber-700/40 bg-gradient-to-r from-amber-50/80 via-orange-50/50 to-amber-50/80 dark:from-amber-950/30 dark:via-orange-950/20 dark:to-amber-950/30 p-5">
+    <div className="rounded-lg border border-warning/40 bg-gradient-to-r from-warning/10 via-primary/10 to-warning/10 p-5">
       <div className="flex items-start gap-3">
-        <div className="rounded-full bg-amber-100 dark:bg-amber-900/50 p-2 shrink-0 mt-0.5">
-          <Archive className="h-5 w-5 text-amber-700 dark:text-amber-400" />
+        <div className="rounded-full bg-warning/10 p-2 shrink-0 mt-0.5">
+          <Archive className="h-5 w-5 text-warning" />
         </div>
         <div className="space-y-1 flex-1">
-          <p className="text-sm font-medium text-amber-900 dark:text-amber-200">
+          <p className="text-sm font-medium text-warning">
             This domain was purged{' '}
             <span title={purged.absolute}>{purged.relative}</span>.
             Showing archived data.
           </p>
           {totalIncarnations > 1 && (
-            <p className="text-xs text-amber-700/80 dark:text-amber-400/70">
+            <p className="text-xs text-warning/80 dark:text-warning/70">
               This domain has been registered {totalIncarnations} times.
             </p>
           )}
@@ -104,7 +104,7 @@ function ArchiveBanner({
           href={`/domains/${encodeURIComponent(domainName)}/history`}
           className="shrink-0"
         >
-          <Button variant="outline" size="sm" className="gap-1.5 text-amber-800 dark:text-amber-300 border-amber-300 dark:border-amber-700">
+          <Button variant="outline" size="sm" className="gap-1.5 text-warning border-warning/30">
             <History className="h-3.5 w-3.5" />
             View full history
           </Button>
@@ -384,7 +384,7 @@ function ArchivedEventsSection({ tombstone }: { tombstone: DomainTombstone }) {
                     </Badge>
                   )}
                   {event.actor && (
-                    <Badge variant="outline" className="font-mono bg-amber-50 dark:bg-amber-950/30 text-[11px]">
+                    <Badge variant="outline" className="font-mono bg-warning/10 text-[11px]">
                       {event.actor}
                     </Badge>
                   )}
@@ -423,7 +423,7 @@ function ArchivedEventsSection({ tombstone }: { tombstone: DomainTombstone }) {
 
                 {/* Structured payload / Raw JSON block */}
                 {isExpanded && (
-                  <div className="mt-2 text-xs border rounded-md bg-muted/65 dark:bg-zinc-950/50 p-3 max-h-[300px] overflow-auto font-mono scrollbar-thin space-y-3">
+                  <div className="mt-2 text-xs border rounded-md bg-muted/65 dark:bg-muted p-3 max-h-[300px] overflow-auto font-mono scrollbar-thin space-y-3">
                     {/* Show structured state diffs when available */}
                     {(event.command || event.before_state || event.after_state) && (
                       <div className="space-y-2 font-sans">
@@ -445,7 +445,7 @@ function ArchivedEventsSection({ tombstone }: { tombstone: DomainTombstone }) {
                           <details className="group relative group/code">
                             <summary className="cursor-pointer text-xs font-medium text-muted-foreground hover:text-foreground transition-colors">Before State</summary>
                             <div className="relative">
-                              <pre className="mt-1 pl-3 border-l-2 border-orange-400/30 overflow-x-auto pr-10"><code>{JSON.stringify(event.before_state, null, 2)}</code></pre>
+                              <pre className="mt-1 pl-3 border-l-2 border-primary/30 overflow-x-auto pr-10"><code>{JSON.stringify(event.before_state, null, 2)}</code></pre>
                               <CopyButton value={JSON.stringify(event.before_state, null, 2)} className="absolute right-2 top-2 opacity-0 group-hover/code:opacity-100 transition-opacity" />
                             </div>
                           </details>
@@ -454,7 +454,7 @@ function ArchivedEventsSection({ tombstone }: { tombstone: DomainTombstone }) {
                           <details className="group relative group/code">
                             <summary className="cursor-pointer text-xs font-medium text-muted-foreground hover:text-foreground transition-colors">After State</summary>
                             <div className="relative">
-                              <pre className="mt-1 pl-3 border-l-2 border-emerald-400/30 overflow-x-auto pr-10"><code>{JSON.stringify(event.after_state, null, 2)}</code></pre>
+                              <pre className="mt-1 pl-3 border-l-2 border-success/30 overflow-x-auto pr-10"><code>{JSON.stringify(event.after_state, null, 2)}</code></pre>
                               <CopyButton value={JSON.stringify(event.after_state, null, 2)} className="absolute right-2 top-2 opacity-0 group-hover/code:opacity-100 transition-opacity" />
                             </div>
                           </details>
@@ -533,7 +533,7 @@ function LastSnapshotSection({ snapshot }: { snapshot: any }) {
           )}
         </button>
         {isOpen && (
-          <div className="mt-4 rounded-md border bg-muted/65 dark:bg-zinc-950/50 p-4 max-h-[500px] overflow-auto scrollbar-thin">
+          <div className="mt-4 rounded-md border bg-muted/65 dark:bg-muted p-4 max-h-[500px] overflow-auto scrollbar-thin">
             <pre className="text-xs font-mono whitespace-pre-wrap break-all">
               <code>{JSON.stringify(snapshot, null, 2)}</code>
             </pre>
