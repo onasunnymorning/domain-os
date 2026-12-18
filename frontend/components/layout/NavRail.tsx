@@ -13,7 +13,8 @@ import { BrandMark } from './BrandMark';
 interface NavRailProps {
   /** Called after the user follows a link, so a sheet holding the rail can close. */
   onNavigate?: () => void;
-  onAskAlpaca: () => void;
+  /** Opens the assistant. Left out, the rail does not offer it. */
+  onAskAlpaca?: () => void;
   /**
    * Whether the rail may fold down to icons. The copy inside the mobile sheet
    * may not: there it is the whole menu.
@@ -147,18 +148,20 @@ export function NavRail({ onNavigate, onAskAlpaca, collapsible = true, className
       </div>
 
       <div className={cn('flex flex-col gap-2', collapsed && 'items-center')}>
-        <button
-          type="button"
-          onClick={onAskAlpaca}
-          title={collapsed ? 'Ask Alpaca' : undefined}
-          className={cn(
-            'group flex items-center gap-2.5 py-1.5 text-label-md text-muted-foreground transition-colors duration-(--duration-state-change) ease-state-change hover:text-foreground',
-            !collapsed && 'pl-3'
-          )}
-        >
-          <AlpacaLogo className="h-4 w-4 shrink-0" />
-          <span className={cn(collapsed && 'sr-only')}>Ask Alpaca</span>
-        </button>
+        {onAskAlpaca && (
+          <button
+            type="button"
+            onClick={onAskAlpaca}
+            title={collapsed ? 'Ask Alpaca' : undefined}
+            className={cn(
+              'group flex items-center gap-2.5 py-1.5 text-label-md text-muted-foreground transition-colors duration-(--duration-state-change) ease-state-change hover:text-foreground',
+              !collapsed && 'pl-3'
+            )}
+          >
+            <AlpacaLogo className="h-4 w-4 shrink-0" />
+            <span className={cn(collapsed && 'sr-only')}>Ask Alpaca</span>
+          </button>
+        )}
 
         {collapsible && (
           <button

@@ -19,10 +19,12 @@ const BOTTOM_NAV_MAX_VIEWS = 4;
 interface AppShellProps {
   children: React.ReactNode;
   /**
-   * The floating panel that tracks running workflows. Staff tooling: the
-   * operator workspace leaves it out.
+   * Everything in the frame that belongs to registry staff: search across the
+   * registry, the links to the operations consoles, the assistant, and the
+   * panel that tracks running workflows. All of it reaches staff pages or
+   * staff data, so a workspace for anyone else turns it off as one.
    */
-  workflowCenter?: boolean;
+  staffTools?: boolean;
 }
 
 /**
@@ -32,7 +34,7 @@ interface AppShellProps {
  * On small screens the rail is not on the page. It opens as a sheet from the
  * top bar, and a workspace with few views also gets bottom navigation.
  */
-export function AppShell({ children, workflowCenter = true }: AppShellProps) {
+export function AppShell({ children, staffTools = true }: AppShellProps) {
   const pathname = usePathname();
   const workspace = workspaceForPath(pathname);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -44,10 +46,12 @@ export function AppShell({ children, workflowCenter = true }: AppShellProps) {
   }, []);
 
   const bottomNav = workspace.views.length <= BOTTOM_NAV_MAX_VIEWS;
-  const askAlpaca = () => {
-    setMenuOpen(false);
-    setAgentPanelOpen(true);
-  };
+  const askAlpaca = staffTools
+    ? () => {
+        setMenuOpen(false);
+        setAgentPanelOpen(true);
+      }
+    : undefined;
 
   return (
     <ProtectedRoute>
@@ -64,7 +68,10 @@ export function AppShell({ children, workflowCenter = true }: AppShellProps) {
 
         <div className="flex min-w-0 flex-1 flex-col">
           {/* With bottom navigation, its More button opens the menu instead. */}
-          <Header onMenuClick={bottomNav ? undefined : () => setMenuOpen(true)} />
+          <Header
+            staffTools={staffTools}
+            onMenuClick={bottomNav ? undefined : () => setMenuOpen(true)}
+          />
           <main className={cn('flex-1 py-4 md:py-6', bottomNav && 'pb-24 md:pb-6')}>
             {children}
           </main>
@@ -87,8 +94,8 @@ export function AppShell({ children, workflowCenter = true }: AppShellProps) {
       </Sheet>
 
       {bottomNav && <MobileNav workspace={workspace} onMore={() => setMenuOpen(true)} />}
-      {workflowCenter && <WorkflowControlCenter />}
-      <AgentPanel open={agentPanelOpen} onOpenChange={setAgentPanelOpen} />
+      {staffTools && <WorkflowControlCenter />}
+      {staffTools && <AgentPanel open={agentPanelOpen} onOpenChange={setAgentPanelOpen} />}
     </ProtectedRoute>
   );
 }

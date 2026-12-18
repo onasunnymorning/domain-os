@@ -104,3 +104,30 @@ describe('NavRail', () => {
     expect(screen.queryByRole('button', { name: 'Pinned' })).not.toBeInTheDocument();
   });
 });
+
+describe('NavRail in a workspace without staff tools', () => {
+  beforeEach(() => {
+    useShellStore.setState(initialState, true);
+  });
+
+  it('does not offer the assistant when given no way to open it', () => {
+    vi.mocked(usePathname).mockReturnValue('/portfolio');
+    render(<NavRail />);
+
+    expect(screen.queryByRole('button', { name: /Ask Alpaca/ })).not.toBeInTheDocument();
+  });
+
+  it('keeps the brand link inside the workspace', () => {
+    vi.mocked(usePathname).mockReturnValue('/portfolio/tlds');
+    const { unmount } = render(<NavRail />);
+    expect(screen.getByRole('link', { name: 'CO Registry home' })).toHaveAttribute(
+      'href',
+      '/portfolio'
+    );
+    unmount();
+
+    vi.mocked(usePathname).mockReturnValue('/tlds');
+    render(<NavRail />);
+    expect(screen.getByRole('link', { name: 'CO Registry home' })).toHaveAttribute('href', '/');
+  });
+});

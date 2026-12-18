@@ -1,10 +1,12 @@
 'use client';
 
 import Link from 'next/link';
+import { usePathname } from 'next/navigation';
 import { useCallback, useState } from 'react';
 import { cn } from '@/lib/utils';
 import { AlpacaLogo } from '@/components/icons/AlpacaLogo';
 import { CoLogo } from '@/components/icons/CoLogo';
+import { workspaceForPath } from '@/lib/navigation/workspaces';
 
 interface BrandMarkProps {
   collapsed?: boolean;
@@ -12,12 +14,14 @@ interface BrandMarkProps {
 }
 
 /**
- * The installation's name at the top of the rail. The small switch beside it
+ * The installation's name at the top of the rail. It links to the home of the
+ * workspace the user is in, never out of it. The small switch beside it
  * swaps between the two brands this build can present, along with the tab
  * title and the favicon. The choice is not remembered: a reload returns to
  * the default.
  */
 export function BrandMark({ collapsed, onNavigate }: BrandMarkProps) {
+  const home = workspaceForPath(usePathname()).home;
   const [showAlpaca, setShowAlpaca] = useState(false);
 
   const toggleBrand = useCallback(() => {
@@ -35,7 +39,7 @@ export function BrandMark({ collapsed, onNavigate }: BrandMarkProps) {
   return (
     <div className={cn('flex items-center gap-2', collapsed && 'justify-center')}>
       <Link
-        href="/"
+        href={home}
         onClick={onNavigate}
         className="flex min-w-0 items-center gap-2 text-foreground"
         aria-label={showAlpaca ? 'Alpaca Names home' : 'CO Registry home'}
