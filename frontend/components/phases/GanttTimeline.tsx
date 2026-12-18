@@ -200,9 +200,9 @@ function PhaseBar({ phase, range, status, onClick }: PhaseBarProps) {
     'flex items-center gap-1.5 px-2 overflow-hidden',
     'hover:shadow-lg hover:brightness-110 hover:scale-y-110',
     'group',
-    status === 'current' && 'bg-gradient-to-r from-orange-500/90 to-orange-600/90 text-white shadow-md shadow-orange-500/20 ring-1 ring-orange-400/50',
+    status === 'current' && 'bg-gradient-to-r from-primary/90 to-primary/90 text-primary-foreground shadow-md shadow-primary/20 ring-1 ring-primary/50',
     status === 'past' && 'bg-muted/60 text-muted-foreground/80 ring-1 ring-border/40',
-    status === 'future' && 'bg-gradient-to-r from-orange-200/40 to-orange-300/40 text-foreground/70 ring-1 ring-orange-300/40 border border-dashed border-orange-300/50',
+    status === 'future' && 'bg-gradient-to-r from-primary/10 to-primary/40 text-foreground/70 ring-1 ring-primary/40 border border-dashed border-primary/50',
   );
 
   // Policy indicator icons
@@ -223,7 +223,7 @@ function PhaseBar({ phase, range, status, onClick }: PhaseBarProps) {
           >
             {/* Status dot for current */}
             {status === 'current' && (
-              <div className="flex-shrink-0 h-1.5 w-1.5 rounded-full bg-white animate-pulse" />
+              <div className="flex-shrink-0 h-1.5 w-1.5 rounded-full bg-primary-foreground animate-pulse" />
             )}
 
             {/* Phase name */}
@@ -248,10 +248,10 @@ function PhaseBar({ phase, range, status, onClick }: PhaseBarProps) {
             {widthPercent > 18 && (
               <div className="flex items-center gap-0.5 flex-shrink-0 ml-auto">
                 {hasAutorenew && (
-                  <RefreshCw className={cn('h-3 w-3', status === 'current' ? 'text-white/70' : 'text-muted-foreground/50')} />
+                  <RefreshCw className={cn('h-3 w-3', status === 'current' ? 'text-primary-foreground/70' : 'text-muted-foreground/50')} />
                 )}
                 {hasValidation && (
-                  <Shield className={cn('h-3 w-3', status === 'current' ? 'text-white/70' : 'text-muted-foreground/50')} />
+                  <Shield className={cn('h-3 w-3', status === 'current' ? 'text-primary-foreground/70' : 'text-muted-foreground/50')} />
                 )}
               </div>
             )}
@@ -284,9 +284,9 @@ function PhaseTooltip({ phase, status }: { phase: Phase; status: PhaseStatus }) 
           variant="outline"
           className={cn(
             'text-[10px] h-4',
-            status === 'current' && 'border-green-500 text-green-600',
+            status === 'current' && 'border-success/60 text-success',
             status === 'past' && 'border-muted-foreground text-muted-foreground',
-            status === 'future' && 'border-blue-500 text-blue-600',
+            status === 'future' && 'border-info/60 text-info',
           )}
         >
           {status === 'current' ? '● Active' : status === 'past' ? 'Ended' : 'Scheduled'}
@@ -421,7 +421,7 @@ function SwimLane({ label, phases, range, onPhaseClick, allowOverlap = false }: 
         <div className="space-y-0.5">
           <div className="text-xs font-semibold text-foreground">{label}</div>
           {activeCount > 0 && (
-            <div className="text-[10px] text-orange-600 font-medium">
+            <div className="text-[10px] text-primary font-medium">
               {activeCount} active
             </div>
           )}

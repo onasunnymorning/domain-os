@@ -30,16 +30,16 @@ export function CredentialStateBadge({
     classes = "bg-muted text-muted-foreground border-transparent";
   } else if (notAfter && new Date(notAfter).getTime() <= now) {
     label = "Expired";
-    classes = "bg-red-100 text-red-800 border-transparent dark:bg-red-950 dark:text-red-300";
+    classes = "bg-destructive/10 text-destructive border-transparent";
   } else if (notBefore && new Date(notBefore).getTime() > now) {
     label = "Not yet valid";
-    classes = "bg-blue-100 text-blue-800 border-transparent dark:bg-blue-950 dark:text-blue-300";
+    classes = "bg-info/10 text-info border-transparent";
   } else if (credential.state === "retiring") {
     label = credential.retire_at ? `Retiring until ${format(new Date(credential.retire_at), "MMM d, HH:mm")}` : "Retiring";
-    classes = "bg-amber-100 text-amber-900 border-transparent dark:bg-amber-950 dark:text-amber-300";
+    classes = "bg-warning/10 text-warning border-transparent";
   } else {
     label = "Active";
-    classes = "bg-emerald-100 text-emerald-800 border-transparent dark:bg-emerald-950 dark:text-emerald-300";
+    classes = "bg-success/10 text-success border-transparent";
   }
 
   return (

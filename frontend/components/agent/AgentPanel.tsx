@@ -150,7 +150,7 @@ export function AgentPanel({ open, onOpenChange }: AgentPanelProps) {
         {/* Header */}
         <SheetHeader className="border-b border-border/50 pb-4">
           <div className="flex items-center gap-3">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-orange-500/20 to-amber-500/20 shadow-sm">
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-primary/20 to-warning/20 shadow-sm">
               <AlpacaLogo className="h-6 w-6" />
             </div>
             <div>

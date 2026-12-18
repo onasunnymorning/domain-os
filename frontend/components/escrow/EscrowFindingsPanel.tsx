@@ -83,10 +83,10 @@ export function EscrowFindingsPanel({
   return (
     <div className={cn('space-y-4', className)}>
       {suppressed > 0 && (
-        <div className="flex items-start gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-sm">
-          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
+        <div className="flex items-start gap-2 rounded-lg border border-warning/30 bg-warning/10 p-3 text-sm">
+          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-warning" />
           <div>
-            <p className="font-medium text-amber-700 dark:text-amber-300">
+            <p className="font-medium text-warning">
               {total.toLocaleString()} findings, {findings.length.toLocaleString()} retained
             </p>
             <p className="text-muted-foreground">

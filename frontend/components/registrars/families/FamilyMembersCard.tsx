@@ -28,7 +28,7 @@ export function FamilyMembersCard({ family }: { family: string }) {
         {q.isLoading ? (
           <Skeleton className="h-24 w-full" />
         ) : q.error ? (
-          <div className="text-sm text-red-700 dark:text-red-400">Could not read the members&apos; domains.</div>
+          <div className="text-sm text-destructive">Could not read the members&apos; domains.</div>
         ) : members.length === 0 ? (
           <div className="text-sm text-muted-foreground">No members yet.</div>
         ) : (

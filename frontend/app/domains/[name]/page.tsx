@@ -147,7 +147,7 @@ export default function DomainDetailPage() {
                       trigger={
                         <Badge 
                           variant="secondary" 
-                          className="cursor-pointer hover:bg-muted font-medium bg-amber-50 text-amber-900 border-amber-200 transition-colors"
+                          className="cursor-pointer hover:bg-muted font-medium bg-warning/10 text-warning border-warning/30 transition-colors"
                           title="Click to check pricing"
                         >
                           Will renew at: {new Intl.NumberFormat('en-US', { style: 'currency', currency: renewalQuote.Price?.currency || 'USD' }).format((renewalQuote.Price?.amount || 0) / 100)}
@@ -350,7 +350,7 @@ export default function DomainDetailPage() {
             )}
 
             {error && !is404 && (
-              <div className="text-red-600">Failed to load domain: {(error as any)?.message || "Unknown error"}</div>
+              <div className="text-destructive">Failed to load domain: {(error as any)?.message || "Unknown error"}</div>
             )}
 
             {!isLoading && !error && domain && (

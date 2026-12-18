@@ -37,7 +37,7 @@ export function ExpiringCertificatesCard() {
         {q.isLoading ? (
           <Skeleton className="h-20 w-full" />
         ) : q.error ? (
-          <div className="text-sm text-red-700 dark:text-red-400">{eppErrorMessage(q.error, "Could not read the certificates.")}</div>
+          <div className="text-sm text-destructive">{eppErrorMessage(q.error, "Could not read the certificates.")}</div>
         ) : rows.length === 0 ? (
           <div className="text-sm text-muted-foreground">None. Every pinned certificate is good for more than 30 days.</div>
         ) : (
@@ -69,7 +69,7 @@ export function ExpiringCertificatesCard() {
                       </TableCell>
                       <TableCell>
                         <div>{format(new Date(p.not_after), "MMM d, yyyy")}</div>
-                        <div className={cn("text-xs", days < 0 ? "text-red-600" : days <= 7 ? "text-red-600" : "text-amber-600")}>
+                        <div className={cn("text-xs", days < 0 ? "text-destructive" : days <= 7 ? "text-destructive" : "text-warning")}>
                           {days < 0 ? `expired ${-days} day${days === -1 ? "" : "s"} ago` : days === 0 ? "expires today" : `in ${days} day${days === 1 ? "" : "s"}`}
                         </div>
                       </TableCell>

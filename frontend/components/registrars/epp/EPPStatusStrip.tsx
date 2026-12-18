@@ -160,8 +160,8 @@ export function EPPStatusStrip({
 
   if (reasons.length === 0 && unknowns.length === 0) {
     return (
-      <Alert className="border-emerald-300 bg-emerald-50 dark:border-emerald-900 dark:bg-emerald-950/40">
-        <CheckCircle2 className="text-emerald-600" />
+      <Alert className="border-success/30 bg-success/10">
+        <CheckCircle2 className="text-success" />
         <AlertTitle>Ready: this registrar can log in</AlertTitle>
         {sessions && <AlertDescription>{sessions}</AlertDescription>}
       </Alert>
@@ -186,8 +186,8 @@ export function EPPStatusStrip({
   }
 
   return (
-    <Alert className="border-amber-300 bg-amber-50 dark:border-amber-900 dark:bg-amber-950/40">
-      <AlertTriangle className="text-amber-600" />
+    <Alert className="border-warning/30 bg-warning/10">
+      <AlertTriangle className="text-warning" />
       <AlertTitle>
         {reasons.length === 1 ? "One thing needs attention" : `${reasons.length} things need attention`}
       </AlertTitle>

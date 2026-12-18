@@ -82,13 +82,17 @@ function initMermaid() {
     themeVariables: {
       darkMode: true,
       background: 'transparent',
-      primaryColor: '#4a3728',
-      primaryTextColor: '#e8ddd3',
-      primaryBorderColor: '#6b5744',
-      lineColor: '#8a7560',
-      secondaryColor: '#3a2a1e',
-      tertiaryColor: '#2a1e14',
-      fontFamily: 'var(--font-sans), system-ui, sans-serif',
+      // Mermaid computes derived colours from these, so they have to be
+      // literals, not CSS variables. They are the dark palette of
+      // docs/ui/DESIGN.md: surface-container-high, on-surface, outline-variant,
+      // outline, surface-container, surface-container-low.
+      primaryColor: '#232A35',
+      primaryTextColor: '#DCE3F1',
+      primaryBorderColor: '#42474C',
+      lineColor: '#8C9196',
+      secondaryColor: '#19202A',
+      tertiaryColor: '#151C26',
+      fontFamily: 'var(--font-geist-sans), system-ui, sans-serif',
     },
   });
   mermaidInitialized = true;
@@ -155,7 +159,7 @@ const CodeBlock = memo(function CodeBlock({ children, className, ...props }: any
         className="absolute right-2 top-2 p-1.5 rounded-md border bg-card text-muted-foreground hover:text-foreground opacity-0 group-hover/code:opacity-100 transition-opacity duration-200 shadow-sm z-10"
         title="Copy to clipboard"
       >
-        {copied ? <Check className="h-3.5 w-3.5 text-green-500" /> : <Copy className="h-3.5 w-3.5" />}
+        {copied ? <Check className="h-3.5 w-3.5 text-success" /> : <Copy className="h-3.5 w-3.5" />}
       </button>
       <code
         className="block overflow-x-auto rounded-lg bg-muted p-4 pr-12 text-xs font-mono leading-relaxed whitespace-pre"
@@ -442,7 +446,7 @@ export function WorkflowDocViewer({ markdown }: WorkflowDocViewerProps) {
                     className={cn(
                       'block py-0.5 transition-all duration-200 border-l pl-3 -ml-[1px]',
                       activeId === item.id
-                        ? 'font-medium text-orange-600 dark:text-orange-400 border-orange-500/80 bg-orange-500/5 rounded-r'
+                        ? 'font-medium text-primary border-primary/80 bg-primary/5 rounded-r'
                         : 'text-muted-foreground hover:text-foreground border-transparent'
                     )}
                   >

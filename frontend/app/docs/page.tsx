@@ -74,10 +74,10 @@ export default function DocsIndexPage() {
                   </h2>
                   <div className="space-y-2">
                     <Link href="/docs/contact-data-policy" className="group block">
-                      <Card className="border border-border/60 bg-card/40 transition-all duration-200 hover:border-orange-500/30 hover:bg-orange-500/[0.01]">
+                      <Card className="border border-border/60 bg-card/40 transition-all duration-200 hover:border-primary/30 hover:bg-primary/[0.01]">
                         <CardHeader className="p-3.5 space-y-1">
                           <div className="flex items-center gap-2">
-                            <Shield className="h-4 w-4 text-orange-500 shrink-0" />
+                            <Shield className="h-4 w-4 text-primary shrink-0" />
                             <CardTitle className="text-sm font-semibold group-hover:text-primary transition-colors">
                               Contact Data Policy
                             </CardTitle>
@@ -89,10 +89,10 @@ export default function DocsIndexPage() {
                       </Card>
                     </Link>
                     <Link href="/docs/domain-transfers" className="group block">
-                      <Card className="border border-border/60 bg-card/40 transition-all duration-200 hover:border-orange-500/30 hover:bg-orange-500/[0.01]">
+                      <Card className="border border-border/60 bg-card/40 transition-all duration-200 hover:border-primary/30 hover:bg-primary/[0.01]">
                         <CardHeader className="p-3.5 space-y-1">
                           <div className="flex items-center gap-2">
-                            <ArrowRightLeft className="h-4 w-4 text-orange-500 shrink-0" />
+                            <ArrowRightLeft className="h-4 w-4 text-primary shrink-0" />
                             <CardTitle className="text-sm font-semibold group-hover:text-primary transition-colors">
                               Domain Transfers
                             </CardTitle>
@@ -104,10 +104,10 @@ export default function DocsIndexPage() {
                       </Card>
                     </Link>
                     <Link href="/docs/domain-restore" className="group block">
-                      <Card className="border border-border/60 bg-card/40 transition-all duration-200 hover:border-orange-500/30 hover:bg-orange-500/[0.01]">
+                      <Card className="border border-border/60 bg-card/40 transition-all duration-200 hover:border-primary/30 hover:bg-primary/[0.01]">
                         <CardHeader className="p-3.5 space-y-1">
                           <div className="flex items-center gap-2">
-                            <RotateCcw className="h-4 w-4 text-orange-500 shrink-0" />
+                            <RotateCcw className="h-4 w-4 text-primary shrink-0" />
                             <CardTitle className="text-sm font-semibold group-hover:text-primary transition-colors">
                               Domain Restore
                             </CardTitle>
@@ -119,10 +119,10 @@ export default function DocsIndexPage() {
                       </Card>
                     </Link>
                     <Link href="/docs/posthog-analytics" className="group block">
-                      <Card className="border border-border/60 bg-card/40 transition-all duration-200 hover:border-orange-500/30 hover:bg-orange-500/[0.01]">
+                      <Card className="border border-border/60 bg-card/40 transition-all duration-200 hover:border-primary/30 hover:bg-primary/[0.01]">
                         <CardHeader className="p-3.5 space-y-1">
                           <div className="flex items-center gap-2">
-                            <BarChart3 className="h-4 w-4 text-orange-500 shrink-0" />
+                            <BarChart3 className="h-4 w-4 text-primary shrink-0" />
                             <CardTitle className="text-sm font-semibold group-hover:text-primary transition-colors">
                               PostHog Analytics
                             </CardTitle>
@@ -134,10 +134,10 @@ export default function DocsIndexPage() {
                       </Card>
                     </Link>
                     <Link href="/docs/database-index-strategy" className="group block">
-                      <Card className="border border-border/60 bg-card/40 transition-all duration-200 hover:border-orange-500/30 hover:bg-orange-500/[0.01]">
+                      <Card className="border border-border/60 bg-card/40 transition-all duration-200 hover:border-primary/30 hover:bg-primary/[0.01]">
                         <CardHeader className="p-3.5 space-y-1">
                           <div className="flex items-center gap-2">
-                            <Database className="h-4 w-4 text-orange-500 shrink-0" />
+                            <Database className="h-4 w-4 text-primary shrink-0" />
                             <CardTitle className="text-sm font-semibold group-hover:text-primary transition-colors">
                               Database Index Strategy
                             </CardTitle>
@@ -149,10 +149,10 @@ export default function DocsIndexPage() {
                       </Card>
                     </Link>
                     <Link href="/docs/event-consumer" className="group block">
-                      <Card className="border border-border/60 bg-card/40 transition-all duration-200 hover:border-amber-500/30 hover:bg-amber-500/[0.01]">
+                      <Card className="border border-border/60 bg-card/40 transition-all duration-200 hover:border-warning/30 hover:bg-warning/[0.01]">
                         <CardHeader className="p-3.5 space-y-1">
                           <div className="flex items-center gap-2">
-                            <Database className="h-4 w-4 text-amber-500 shrink-0" />
+                            <Database className="h-4 w-4 text-warning shrink-0" />
                             <CardTitle className="text-sm font-semibold group-hover:text-primary transition-colors">
                               Event Consumer Cloud
                             </CardTitle>
@@ -164,10 +164,10 @@ export default function DocsIndexPage() {
                       </Card>
                     </Link>
                     <Link href="/docs/bucket-storage" className="group block">
-                      <Card className="border border-border/60 bg-card/40 transition-all duration-200 hover:border-orange-500/30 hover:bg-orange-500/[0.01]">
+                      <Card className="border border-border/60 bg-card/40 transition-all duration-200 hover:border-primary/30 hover:bg-primary/[0.01]">
                         <CardHeader className="p-3.5 space-y-1">
                           <div className="flex items-center gap-2">
-                            <Database className="h-4 w-4 text-orange-500 shrink-0" />
+                            <Database className="h-4 w-4 text-primary shrink-0" />
                             <CardTitle className="text-sm font-semibold group-hover:text-primary transition-colors">
                               Bucket Storage Strategy
                             </CardTitle>
@@ -180,10 +180,10 @@ export default function DocsIndexPage() {
                     </Link>
 
                     <Link href="/docs/domain-archival" className="group block">
-                      <Card className="border border-border/60 bg-card/40 transition-all duration-200 hover:border-orange-500/30 hover:bg-orange-500/[0.01]">
+                      <Card className="border border-border/60 bg-card/40 transition-all duration-200 hover:border-primary/30 hover:bg-primary/[0.01]">
                         <CardHeader className="p-3.5 space-y-1">
                           <div className="flex items-center gap-2">
-                            <Archive className="h-4 w-4 text-orange-500 shrink-0" />
+                            <Archive className="h-4 w-4 text-primary shrink-0" />
                             <CardTitle className="text-sm font-semibold group-hover:text-primary transition-colors">
                               Domain Archival
                             </CardTitle>
@@ -195,10 +195,10 @@ export default function DocsIndexPage() {
                       </Card>
                     </Link>
                     <Link href="/docs/worker-queue-architecture" className="group block">
-                      <Card className="border border-border/60 bg-card/40 transition-all duration-200 hover:border-orange-500/30 hover:bg-orange-500/[0.01]">
+                      <Card className="border border-border/60 bg-card/40 transition-all duration-200 hover:border-primary/30 hover:bg-primary/[0.01]">
                         <CardHeader className="p-3.5 space-y-1">
                           <div className="flex items-center gap-2">
-                            <Cpu className="h-4 w-4 text-orange-500 shrink-0" />
+                            <Cpu className="h-4 w-4 text-primary shrink-0" />
                             <CardTitle className="text-sm font-semibold group-hover:text-primary transition-colors">
                               Worker Queue Architecture
                             </CardTitle>
@@ -210,10 +210,10 @@ export default function DocsIndexPage() {
                       </Card>
                     </Link>
                     <Link href="/docs/agent-alpaca" className="group block">
-                      <Card className="border border-border/60 bg-card/40 transition-all duration-200 hover:border-orange-500/30 hover:bg-orange-500/[0.01]">
+                      <Card className="border border-border/60 bg-card/40 transition-all duration-200 hover:border-primary/30 hover:bg-primary/[0.01]">
                         <CardHeader className="p-3.5 space-y-1">
                           <div className="flex items-center gap-2">
-                            <Bot className="h-4 w-4 text-orange-500 shrink-0" />
+                            <Bot className="h-4 w-4 text-primary shrink-0" />
                             <CardTitle className="text-sm font-semibold group-hover:text-primary transition-colors">
                               Agent Alpaca & MCP
                             </CardTitle>
@@ -253,7 +253,7 @@ export default function DocsIndexPage() {
                           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                             {items.map((wf) => (
                               <Link key={wf.key} href={`/docs/${wf.key}`}>
-                                <Card className="group h-full transition-all duration-200 hover:border-orange-500/30 hover:bg-orange-500/[0.01] hover:shadow-sm cursor-pointer bg-card/60 backdrop-blur-sm">
+                                <Card className="group h-full transition-all duration-200 hover:border-primary/30 hover:bg-primary/[0.01] hover:shadow-sm cursor-pointer bg-card/60 backdrop-blur-sm">
                                   <CardHeader className="p-4">
                                     <div className="flex items-start justify-between gap-2">
                                       <div className="space-y-1 min-w-0">

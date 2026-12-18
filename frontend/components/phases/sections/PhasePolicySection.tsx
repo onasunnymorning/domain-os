@@ -18,9 +18,9 @@ interface PhasePolicySectionProps {
 function contactPolicyBadge(value: ContactDataPolicyType | undefined) {
   if (!value) return null;
   const config = {
-    mandatory: { variant: 'default' as const, className: 'bg-green-100 text-green-800 dark:bg-green-900/40 dark:text-green-400 border-green-200 dark:border-green-800/50' },
-    optional: { variant: 'outline' as const, className: 'bg-amber-50 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400 border-amber-200 dark:border-amber-700/50' },
-    prohibited: { variant: 'outline' as const, className: 'bg-red-50 text-red-700 dark:bg-red-900/30 dark:text-red-400 border-red-200 dark:border-red-700/50' },
+    mandatory: { variant: 'default' as const, className: 'bg-success/10 text-success border-success/30' },
+    optional: { variant: 'outline' as const, className: 'bg-warning/10 text-warning border-warning/30 dark:border-warning/50' },
+    prohibited: { variant: 'outline' as const, className: 'bg-destructive/10 text-destructive border-destructive/30 dark:border-destructive/50' },
   };
   const c = config[value] || config.optional;
   return (
@@ -72,7 +72,7 @@ export function PhasePolicySection({ phase, tldName, onRefetch }: PhasePolicySec
       {/* Section Header */}
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-2">
-          <Settings className="h-4 w-4 text-orange-600" />
+          <Settings className="h-4 w-4 text-primary" />
           <span className="text-sm font-semibold">Phase settings</span>
         </div>
         {!isEditing ? (
@@ -117,7 +117,7 @@ export function PhasePolicySection({ phase, tldName, onRefetch }: PhasePolicySec
           </div>
         )}
         {labelsInvalid && (
-          <p className="text-[11px] text-red-700 dark:text-red-400 mt-1">The minimum cannot be above the maximum.</p>
+          <p className="text-[11px] text-destructive mt-1">The minimum cannot be above the maximum.</p>
         )}
       </div>
 
@@ -150,7 +150,7 @@ export function PhasePolicySection({ phase, tldName, onRefetch }: PhasePolicySec
 
       {/* Contact Data Policy */}
       <div className="space-y-2">
-        <div className="text-xs font-medium text-orange-700 dark:text-orange-400">Contact Data Policy</div>
+        <div className="text-xs font-medium text-primary">Contact Data Policy</div>
         <div className="grid grid-cols-2 gap-2">
           {([
             { key: 'registrantContactDataPolicy' as const, label: 'Registrant' },

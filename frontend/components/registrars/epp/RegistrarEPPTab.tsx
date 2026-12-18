@@ -35,7 +35,7 @@ export function RegistrarEPPTab({ clid }: { clid: string }) {
 
   if (access.error) {
     return (
-      <div className="rounded-md border border-red-300 bg-red-50 p-4 text-sm text-red-800 dark:border-red-900 dark:bg-red-950/40 dark:text-red-300">
+      <div className="rounded-md border border-destructive/30 bg-destructive/10 p-4 text-sm text-destructive">
         {eppErrorMessage(access.error, "Could not load this registrar's EPP access.")}
       </div>
     );

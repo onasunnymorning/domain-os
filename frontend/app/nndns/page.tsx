@@ -393,7 +393,7 @@ function NNDNsPageInner() {
         <Card>
           <CardContent className="pt-6">
             {error && (
-              <div className="text-center py-8 text-red-600">
+              <div className="text-center py-8 text-destructive">
                 Error loading blocked names: {(error as any)?.message || "Unknown error"}
               </div>
             )}

@@ -118,7 +118,7 @@ export default function RegistrarDetailPage() {
                 ))}
               </>
             ) : error ? (
-              <div className="text-red-600">Failed to load registrar: {(error as { message?: string } | undefined)?.message ?? "Unknown error"}</div>
+              <div className="text-destructive">Failed to load registrar: {(error as { message?: string } | undefined)?.message ?? "Unknown error"}</div>
             ) : (
               <>
                 <Field label="Name" value={data?.Name} />
@@ -328,7 +328,7 @@ export default function RegistrarDetailPage() {
               onChange={(e) => setConfirmText(e.target.value)}
             />
             {deaccError && (
-              <div className="text-sm text-red-600">{deaccError}</div>
+              <div className="text-sm text-destructive">{deaccError}</div>
             )}
             <div className="flex items-center justify-end gap-2 pt-2">
               <Button variant="outline" onClick={() => setDeaccOpen(false)} disabled={deaccreditMutation.isPending}>Cancel</Button>

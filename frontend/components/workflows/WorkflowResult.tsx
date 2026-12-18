@@ -193,7 +193,7 @@ function CountsTable({ counts }: { counts: Record<string, number> }) {
               <td className="text-muted-foreground px-3 py-1.5 text-right tabular-nums">
                 {metrics.total?.toLocaleString() ?? '—'}
               </td>
-              <td className="px-3 py-1.5 text-right tabular-nums text-green-600 dark:text-green-400">
+              <td className="px-3 py-1.5 text-right tabular-nums text-success">
                 {metrics.inserted?.toLocaleString() ?? '—'}
               </td>
               <td className="text-muted-foreground px-3 py-1.5 text-right tabular-nums">
@@ -355,7 +355,7 @@ function ResultField({ label, value, workflowType }: { label: string; value: any
                       {f.operation?.replace('-', ' ')}
                     </Badge>
                   </td>
-                  <td className="px-3 py-1.5 text-xs text-red-600 dark:text-red-400 font-medium">
+                  <td className="px-3 py-1.5 text-xs text-destructive font-medium">
                     {f.error}
                   </td>
                 </tr>
@@ -536,8 +536,8 @@ function RegistrarMappingSummary({ total, mapped, unmapped }: RegistrarMappingSu
   // - Amber: auto-fixed registrars or unresolved gaps
   const variant = isFullyMapped ? 'green' : 'amber';
   const colors = variant === 'green'
-    ? { bg: 'bg-green-500/10 border-green-500/20', text: 'text-green-600 dark:text-green-400' }
-    : { bg: 'bg-amber-500/10 border-amber-500/20', text: 'text-amber-600 dark:text-amber-400' };
+    ? { bg: 'bg-success/10 border-success/20', text: 'text-success' }
+    : { bg: 'bg-warning/10 border-warning/20', text: 'text-warning' };
 
   return (
     <div className="space-y-2 border-t pt-3">
@@ -546,9 +546,9 @@ function RegistrarMappingSummary({ total, mapped, unmapped }: RegistrarMappingSu
       {/* Summary line */}
       <div className={`flex items-start gap-2 rounded-md px-3 py-2 border ${colors.bg}`}>
         {isFullyMapped ? (
-          <CheckCircle2 className="mt-0.5 size-3.5 shrink-0 text-green-500" />
+          <CheckCircle2 className="mt-0.5 size-3.5 shrink-0 text-success" />
         ) : (
-          <AlertTriangle className="mt-0.5 size-3.5 shrink-0 text-amber-500" />
+          <AlertTriangle className="mt-0.5 size-3.5 shrink-0 text-warning" />
         )}
         <div>
           <p className={`text-xs font-medium ${colors.text}`}>
@@ -667,7 +667,7 @@ export function WorkflowResult({ workflowId, workflowType, status, signalName, o
     if (isLoading) {
       return (
         <div className="text-muted-foreground flex items-center gap-2 py-2 text-sm">
-          <Loader2 className="size-4 animate-spin text-blue-500" />
+          <Loader2 className="size-4 animate-spin text-info" />
           <span>Workflow is running…</span>
         </div>
       );
@@ -739,7 +739,7 @@ export function WorkflowResult({ workflowId, workflowType, status, signalName, o
           )}
 
           {state.error && (
-            <div className="rounded bg-red-500/10 p-2 text-xs text-red-600 dark:text-red-400">
+            <div className="rounded bg-destructive/10 p-2 text-xs text-destructive">
               {state.error}
             </div>
           )}
@@ -747,9 +747,9 @@ export function WorkflowResult({ workflowId, workflowType, status, signalName, o
           {/* Registrar override HITL gate */}
           {state.phase === 'pending_registrar_overrides' && (
             <div className="border-t pt-3 mt-3 space-y-3">
-              <div className="flex items-start gap-2 rounded-md bg-blue-500/10 border border-blue-500/20 px-3 py-2">
-                <Info className="mt-0.5 size-3.5 shrink-0 text-blue-500" />
-                <p className="text-xs font-medium text-blue-600 dark:text-blue-400">
+              <div className="flex items-start gap-2 rounded-md bg-info/10 border border-info/20 px-3 py-2">
+                <Info className="mt-0.5 size-3.5 shrink-0 text-info" />
+                <p className="text-xs font-medium text-info">
                   Registrar mapping found unmapped registrars with domains. Provide overrides below or skip to continue.
                 </p>
               </div>
@@ -806,7 +806,7 @@ export function WorkflowResult({ workflowId, workflowType, status, signalName, o
 
     return (
       <div className="text-muted-foreground flex items-center gap-2 py-2 text-sm">
-        <Loader2 className="size-4 animate-spin text-blue-500" />
+        <Loader2 className="size-4 animate-spin text-info" />
         <span>Workflow is running…</span>
       </div>
     );
@@ -839,10 +839,10 @@ export function WorkflowResult({ workflowId, workflowType, status, signalName, o
     return (
       <div className="space-y-3">
         {/* Warning banner */}
-        <div className="flex items-start gap-2 rounded-md bg-amber-500/10 border border-amber-500/20 px-3 py-2.5">
-          <AlertTriangle className="mt-0.5 size-4 shrink-0 text-amber-500" />
+        <div className="flex items-start gap-2 rounded-md bg-warning/10 border border-warning/20 px-3 py-2.5">
+          <AlertTriangle className="mt-0.5 size-4 shrink-0 text-warning" />
           <div className="space-y-1">
-            <p className="text-sm font-medium text-amber-600 dark:text-amber-400">
+            <p className="text-sm font-medium text-warning">
               QA gate blocked ingestion
             </p>
             <p className="text-xs text-muted-foreground">
@@ -912,7 +912,7 @@ export function WorkflowResult({ workflowId, workflowType, status, signalName, o
 
     return (
       <div className="space-y-3">
-        <div className="flex items-start gap-2 rounded-md bg-red-500/10 px-3 py-2 text-sm text-red-600 dark:text-red-400">
+        <div className="flex items-start gap-2 rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">
           <AlertCircle className="mt-0.5 size-4 shrink-0" />
           <span>{data.error}</span>
         </div>
@@ -944,7 +944,7 @@ export function WorkflowResult({ workflowId, workflowType, status, signalName, o
   // No result (error-only workflows like sync-registrars, update-fx)
   if (!data.result) {
     return (
-      <div className="flex items-center gap-2 py-2 text-sm text-green-600 dark:text-green-400">
+      <div className="flex items-center gap-2 py-2 text-sm text-success">
         <CheckCircle2 className="size-4" />
         <span>Workflow completed successfully.</span>
       </div>

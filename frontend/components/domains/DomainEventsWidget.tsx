@@ -63,40 +63,40 @@ export function DomainEventsWidget({ domainName, roid }: Props) {
       case "domain.admin_created":
       case "domain.bulk_created":
         return {
-          icon: <CheckCircle2 className="h-4 w-4 text-emerald-600" />,
-          bgColor: "bg-emerald-50 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-800/50",
+          icon: <CheckCircle2 className="h-4 w-4 text-success" />,
+          bgColor: "bg-success/10 border-success/30",
           title: "Domain Created/Registered",
         };
       case "domain.renewed":
       case "domain.auto_renewed":
         return {
-          icon: <RefreshCw className="h-4 w-4 text-blue-600" />,
-          bgColor: "bg-blue-50 dark:bg-blue-950/30 border-blue-200 dark:border-blue-800/50",
+          icon: <RefreshCw className="h-4 w-4 text-info" />,
+          bgColor: "bg-info/10 border-info/30",
           title: "Domain Renewed",
         };
       case "domain.status_set":
         return {
-          icon: <Lock className="h-4 w-4 text-amber-600" />,
-          bgColor: "bg-amber-50 dark:bg-amber-950/30 border-amber-200 dark:border-emerald-800/50",
+          icon: <Lock className="h-4 w-4 text-warning" />,
+          bgColor: "bg-warning/10 border-warning/30 dark:border-success/30",
           title: "Status Set (Lock)",
         };
       case "domain.status_unset":
         return {
-          icon: <Unlock className="h-4 w-4 text-orange-600" />,
-          bgColor: "bg-orange-50 dark:bg-orange-950/30 border-orange-200 dark:border-orange-800/50",
+          icon: <Unlock className="h-4 w-4 text-primary" />,
+          bgColor: "bg-primary/10 border-primary/30",
           title: "Status Unset (Unlock)",
         };
       case "domain.host_added":
         return {
-          icon: <Server className="h-4 w-4 text-purple-600" />,
-          bgColor: "bg-purple-50 dark:bg-purple-950/30 border-purple-200 dark:border-purple-800/50",
+          icon: <Server className="h-4 w-4 text-primary" />,
+          bgColor: "bg-primary/10 border-primary/30",
           title: "Nameserver Added",
         };
       case "domain.host_removed":
       case "domain.hosts_cleared":
         return {
-          icon: <Server className="h-4 w-4 text-pink-600" />,
-          bgColor: "bg-pink-50 dark:bg-pink-950/30 border-pink-200 dark:border-pink-800/50",
+          icon: <Server className="h-4 w-4 text-primary" />,
+          bgColor: "bg-primary/10 border-primary/30",
           title: "Nameserver Removed",
         };
       case "domain.purged":
@@ -105,7 +105,7 @@ export function DomainEventsWidget({ domainName, roid }: Props) {
       case "domain.expired":
         return {
           icon: <Trash2 className="h-4 w-4 text-destructive" />,
-          bgColor: "bg-red-50 dark:bg-red-950/30 border-red-200 dark:border-red-800/50",
+          bgColor: "bg-destructive/10 border-destructive/30",
           title: "Domain Lifecycle Expiry/Deletion",
         };
       default:
@@ -226,12 +226,12 @@ export function DomainEventsWidget({ domainName, roid }: Props) {
                     </Badge>
                   )}
                   {event.data?.TransactionType && (
-                    <Badge variant="outline" className="uppercase bg-slate-50 dark:bg-slate-900">
+                    <Badge variant="outline" className="uppercase bg-muted">
                       Action: {event.data.TransactionType}
                     </Badge>
                   )}
                   {event.actor && (
-                    <Badge variant="outline" className="font-mono bg-amber-50 dark:bg-amber-950/30">
+                    <Badge variant="outline" className="font-mono bg-warning/10">
                       Actor: {event.actor}
                     </Badge>
                   )}
@@ -278,7 +278,7 @@ export function DomainEventsWidget({ domainName, roid }: Props) {
 
                 {/* Structured payload / Raw JSON block */}
                 {isExpanded && (
-                  <div className="mt-2 text-xs border rounded-md bg-muted/65 dark:bg-zinc-950/50 p-3 max-h-[300px] overflow-auto font-mono scrollbar-thin space-y-3">
+                  <div className="mt-2 text-xs border rounded-md bg-muted/65 dark:bg-muted p-3 max-h-[300px] overflow-auto font-mono scrollbar-thin space-y-3">
                     {/* Show structured state diffs when available */}
                     {(event.command || event.before_state || event.after_state) && (
                       <div className="space-y-2 font-sans">
@@ -300,7 +300,7 @@ export function DomainEventsWidget({ domainName, roid }: Props) {
                           <details className="group relative group/code">
                             <summary className="cursor-pointer text-xs font-medium text-muted-foreground hover:text-foreground transition-colors">Before State</summary>
                             <div className="relative">
-                              <pre className="mt-1 pl-3 border-l-2 border-orange-400/30 overflow-x-auto pr-10"><code>{JSON.stringify(event.before_state, null, 2)}</code></pre>
+                              <pre className="mt-1 pl-3 border-l-2 border-primary/30 overflow-x-auto pr-10"><code>{JSON.stringify(event.before_state, null, 2)}</code></pre>
                               <CopyButton value={JSON.stringify(event.before_state, null, 2)} className="absolute right-2 top-2 opacity-0 group-hover/code:opacity-100 transition-opacity" />
                             </div>
                           </details>
@@ -309,7 +309,7 @@ export function DomainEventsWidget({ domainName, roid }: Props) {
                           <details className="group relative group/code">
                             <summary className="cursor-pointer text-xs font-medium text-muted-foreground hover:text-foreground transition-colors">After State</summary>
                             <div className="relative">
-                              <pre className="mt-1 pl-3 border-l-2 border-emerald-400/30 overflow-x-auto pr-10"><code>{JSON.stringify(event.after_state, null, 2)}</code></pre>
+                              <pre className="mt-1 pl-3 border-l-2 border-success/30 overflow-x-auto pr-10"><code>{JSON.stringify(event.after_state, null, 2)}</code></pre>
                               <CopyButton value={JSON.stringify(event.after_state, null, 2)} className="absolute right-2 top-2 opacity-0 group-hover/code:opacity-100 transition-opacity" />
                             </div>
                           </details>

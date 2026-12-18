@@ -22,10 +22,10 @@ const MAX_USABLE = 3;
 
 function expiryText(notAfter: string, now = new Date()) {
   const days = differenceInCalendarDays(new Date(notAfter), now);
-  if (days < 0) return { text: `expired ${-days} day${days === -1 ? "" : "s"} ago`, tone: "text-red-600" };
-  if (days === 0) return { text: "expires today", tone: "text-red-600" };
-  if (days <= 7) return { text: `expires in ${days} day${days === 1 ? "" : "s"}`, tone: "text-red-600" };
-  if (days <= 30) return { text: `expires in ${days} days`, tone: "text-amber-600" };
+  if (days < 0) return { text: `expired ${-days} day${days === -1 ? "" : "s"} ago`, tone: "text-destructive" };
+  if (days === 0) return { text: "expires today", tone: "text-destructive" };
+  if (days <= 7) return { text: `expires in ${days} day${days === 1 ? "" : "s"}`, tone: "text-destructive" };
+  if (days <= 30) return { text: `expires in ${days} days`, tone: "text-warning" };
   return { text: `expires in ${days} days`, tone: "text-muted-foreground" };
 }
 
@@ -86,7 +86,7 @@ export function EPPCertificatesSection({
       />
       <CardContent>
         {pins.length === 0 ? (
-          <div className="rounded-md border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
+          <div className="rounded-md border border-warning/30 bg-warning/10 p-4 text-sm text-warning">
             No certificate yet. Ask the registrar for their client certificate (PEM) and add it here.
           </div>
         ) : (

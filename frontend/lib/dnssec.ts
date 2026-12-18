@@ -1,5 +1,12 @@
 import { Node, Edge } from '@xyflow/react';
 
+// Edge colours, as design tokens. The graph is drawn inside the DNSSEC page's
+// forced-dark surface, so these resolve to the dark palette in either theme.
+const EDGE_SECURE = 'var(--success)';
+const EDGE_BROKEN = 'var(--destructive)';
+const EDGE_INSECURE = 'var(--warning)';
+const EDGE_PLAIN = 'var(--outline)';
+
 export interface DnsVizData {
   [domain: string]: any;
 }
@@ -32,7 +39,7 @@ export function mapDNSVizToReactFlow(data: DnsVizData): { nodes: Node[]; edges: 
       id: `edge-${source}-${target}`,
       source,
       target,
-      animated: color !== '#ef4444', // animate unless broken/red
+      animated: color !== EDGE_BROKEN, // animate unless broken/red
       style: { stroke: color, strokeWidth: 2, strokeDasharray: dashed ? '5,5' : 'none' },
       data: { raw: {} }
     });
@@ -67,24 +74,24 @@ export function mapDNSVizToReactFlow(data: DnsVizData): { nodes: Node[]; edges: 
           });
 
           // Connect Parent Domain to DS
-          addEdge(parentDomainId, dsId, '#6b7280'); // standard connection
+          addEdge(parentDomainId, dsId, EDGE_PLAIN); // standard connection
 
           // Connect DS to matching KSK
           const matchKsk = kskList.find((key: any) => ds.id.startsWith(key.id + '/'));
           if (matchKsk) {
             const kskStatus = mapStatus(matchKsk.status || 'secure');
-            addEdge(dsId, `${k}-ksk-${matchKsk.id}`, kskStatus === 'bogus' || dsStatus === 'bogus' ? '#ef4444' : '#10b981');
+            addEdge(dsId, `${k}-ksk-${matchKsk.id}`, kskStatus === 'bogus' || dsStatus === 'bogus' ? EDGE_BROKEN : EDGE_SECURE);
           } else {
             // Missing KSK for this DS
-            addEdge(dsId, k, '#ef4444', true);
+            addEdge(dsId, k, EDGE_BROKEN, true);
           }
         });
       } else {
         // No DS records! Connect parent directly to Domain or KSKs marking it insecure
         if (kskList.length > 0) {
-          kskList.forEach((ksk: any) => addEdge(parentDomainId, `${k}-ksk-${ksk.id}`, '#eab308', true));
+          kskList.forEach((ksk: any) => addEdge(parentDomainId, `${k}-ksk-${ksk.id}`, EDGE_INSECURE, true));
         } else {
-          addEdge(parentDomainId, k, '#eab308', true); // Insecure delegation
+          addEdge(parentDomainId, k, EDGE_INSECURE, true); // Insecure delegation
         }
       }
     }
@@ -102,10 +109,10 @@ export function mapDNSVizToReactFlow(data: DnsVizData): { nodes: Node[]; edges: 
       // Connect KSK to ZSKs, or directly to domain if no ZSKs
       if (zskList.length > 0) {
         zskList.forEach((zsk: any) => {
-          addEdge(kskId, `${k}-zsk-${zsk.id}`, '#10b981');
+          addEdge(kskId, `${k}-zsk-${zsk.id}`, EDGE_SECURE);
         });
       } else {
-        addEdge(kskId, k, '#10b981');
+        addEdge(kskId, k, EDGE_SECURE);
       }
     });
 
@@ -120,7 +127,7 @@ export function mapDNSVizToReactFlow(data: DnsVizData): { nodes: Node[]; edges: 
       });
 
       // Connect ZSK to Domain
-      addEdge(zskId, k, '#10b981');
+      addEdge(zskId, k, EDGE_SECURE);
     });
 
     // 4. Process Domain Node

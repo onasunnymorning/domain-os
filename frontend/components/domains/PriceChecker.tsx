@@ -184,7 +184,7 @@ export function PriceChecker({ domain, trigger }: Props) {
                         <td className="px-3 py-2 bg-muted/10 font-medium text-center">
                           <div className="flex items-center justify-center gap-1.5">
                             {quote?.Class && quote.Class !== "standard" && (
-                              <span className="text-[10px] bg-amber-100 text-amber-800 border border-amber-200 px-1 rounded truncate max-w-[60px]" title={quote.Class}>
+                              <span className="text-[10px] bg-warning/10 text-warning border border-warning/30 px-1 rounded truncate max-w-[60px]" title={quote.Class}>
                                 {quote.Class}
                               </span>
                             )}

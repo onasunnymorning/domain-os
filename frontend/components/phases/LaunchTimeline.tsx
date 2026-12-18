@@ -29,14 +29,14 @@ export function LaunchTimeline({ current, past, future, onPhaseClick }: LaunchTi
       <div className="flex items-center gap-2">
         <div className="text-sm font-semibold text-foreground">Launch Phases</div>
         {current.length > 0 && (
-          <div className="text-xs px-2 py-0.5 rounded-full bg-orange-100 text-orange-700 font-medium">
+          <div className="text-xs px-2 py-0.5 rounded-full bg-primary/10 text-primary font-medium">
             {current.length} active
           </div>
         )}
       </div>
       
       <div className="relative -mx-6 px-6">
-        <div className="overflow-x-auto pb-4 scrollbar-thin scrollbar-thumb-orange-300 scrollbar-track-transparent">
+        <div className="overflow-x-auto pb-4 scrollbar-thin scrollbar-thumb-primary/40 scrollbar-track-transparent">
           <div className={`flex items-center gap-4 min-w-max py-2 ${past.length > 0 ? 'pl-6 pr-1' : 'pl-6 pr-1'}`}>
             {/* Past phases */}
             {past.map((phase) => (

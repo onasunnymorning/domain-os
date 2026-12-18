@@ -120,7 +120,7 @@ export function FamilyReportCard() {
         {q.isLoading ? (
           <Skeleton className="h-24 w-full" />
         ) : q.error || !q.data ? (
-          <div className="text-sm text-red-700 dark:text-red-400">{eppErrorMessage(q.error, "Could not read the report.")}</div>
+          <div className="text-sm text-destructive">{eppErrorMessage(q.error, "Could not read the report.")}</div>
         ) : (
           <div className="rounded-md border overflow-x-auto">
             <Table>

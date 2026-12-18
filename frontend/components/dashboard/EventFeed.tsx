@@ -147,41 +147,41 @@ function getEventConfig(type: string) {
   if (type.startsWith('domain.')) {
     switch (type) {
       case 'domain.registered':
-        return { icon: <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />, color: 'bg-emerald-500', label: 'Registered' };
+        return { icon: <CheckCircle2 className="h-3.5 w-3.5 text-success" />, color: 'bg-success', label: 'Registered' };
       case 'domain.admin_created':
-        return { icon: <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />, color: 'bg-emerald-500', label: 'Admin Created' };
+        return { icon: <CheckCircle2 className="h-3.5 w-3.5 text-success" />, color: 'bg-success', label: 'Admin Created' };
       case 'domain.bulk_created':
-        return { icon: <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />, color: 'bg-emerald-500', label: 'Bulk Created' };
+        return { icon: <CheckCircle2 className="h-3.5 w-3.5 text-success" />, color: 'bg-success', label: 'Bulk Created' };
       case 'domain.renewed':
-        return { icon: <RefreshCw className="h-3.5 w-3.5 text-blue-600" />, color: 'bg-blue-500', label: 'Renewed' };
+        return { icon: <RefreshCw className="h-3.5 w-3.5 text-info" />, color: 'bg-info', label: 'Renewed' };
       case 'domain.auto_renewed':
-        return { icon: <RefreshCw className="h-3.5 w-3.5 text-blue-600" />, color: 'bg-blue-500', label: 'Auto-Renewed' };
+        return { icon: <RefreshCw className="h-3.5 w-3.5 text-info" />, color: 'bg-info', label: 'Auto-Renewed' };
       case 'domain.updated':
-        return { icon: <Settings className="h-3.5 w-3.5 text-sky-600" />, color: 'bg-sky-500', label: 'Updated' };
+        return { icon: <Settings className="h-3.5 w-3.5 text-info" />, color: 'bg-info', label: 'Updated' };
       case 'domain.status_set':
-        return { icon: <Lock className="h-3.5 w-3.5 text-amber-600" />, color: 'bg-amber-500', label: 'Status Set' };
+        return { icon: <Lock className="h-3.5 w-3.5 text-warning" />, color: 'bg-warning', label: 'Status Set' };
       case 'domain.status_unset':
-        return { icon: <Unlock className="h-3.5 w-3.5 text-orange-600" />, color: 'bg-orange-500', label: 'Status Unset' };
+        return { icon: <Unlock className="h-3.5 w-3.5 text-primary" />, color: 'bg-primary', label: 'Status Unset' };
       case 'domain.host_added':
-        return { icon: <Server className="h-3.5 w-3.5 text-violet-600" />, color: 'bg-violet-500', label: 'NS Added' };
+        return { icon: <Server className="h-3.5 w-3.5 text-primary" />, color: 'bg-primary', label: 'NS Added' };
       case 'domain.host_removed':
-        return { icon: <Server className="h-3.5 w-3.5 text-pink-600" />, color: 'bg-pink-500', label: 'NS Removed' };
+        return { icon: <Server className="h-3.5 w-3.5 text-primary" />, color: 'bg-primary', label: 'NS Removed' };
       case 'domain.hosts_cleared':
-        return { icon: <Server className="h-3.5 w-3.5 text-pink-600" />, color: 'bg-pink-500', label: 'NS Cleared' };
+        return { icon: <Server className="h-3.5 w-3.5 text-primary" />, color: 'bg-primary', label: 'NS Cleared' };
       case 'domain.dropcatch_updated':
-        return { icon: <Target className="h-3.5 w-3.5 text-orange-600" />, color: 'bg-orange-500', label: 'Dropcatch' };
+        return { icon: <Target className="h-3.5 w-3.5 text-primary" />, color: 'bg-primary', label: 'Dropcatch' };
       case 'domain.transferred':
-        return { icon: <RotateCcw className="h-3.5 w-3.5 text-purple-600" />, color: 'bg-purple-500', label: 'Transferred' };
+        return { icon: <RotateCcw className="h-3.5 w-3.5 text-primary" />, color: 'bg-primary', label: 'Transferred' };
       case 'domain.expired':
-        return { icon: <AlertTriangle className="h-3.5 w-3.5 text-red-600" />, color: 'bg-red-500', label: 'Expired' };
+        return { icon: <AlertTriangle className="h-3.5 w-3.5 text-destructive" />, color: 'bg-destructive', label: 'Expired' };
       case 'domain.marked_for_deletion':
-        return { icon: <Trash2 className="h-3.5 w-3.5 text-red-600" />, color: 'bg-red-500', label: 'Pending Delete' };
+        return { icon: <Trash2 className="h-3.5 w-3.5 text-destructive" />, color: 'bg-destructive', label: 'Pending Delete' };
       case 'domain.admin_deleted':
-        return { icon: <Trash2 className="h-3.5 w-3.5 text-red-600" />, color: 'bg-red-500', label: 'Deleted' };
+        return { icon: <Trash2 className="h-3.5 w-3.5 text-destructive" />, color: 'bg-destructive', label: 'Deleted' };
       case 'domain.purged':
-        return { icon: <Trash2 className="h-3.5 w-3.5 text-red-600" />, color: 'bg-red-500', label: 'Purged' };
+        return { icon: <Trash2 className="h-3.5 w-3.5 text-destructive" />, color: 'bg-destructive', label: 'Purged' };
       case 'domain.restored':
-        return { icon: <RefreshCw className="h-3.5 w-3.5 text-teal-600" />, color: 'bg-teal-500', label: 'Restored' };
+        return { icon: <RefreshCw className="h-3.5 w-3.5 text-success" />, color: 'bg-success', label: 'Restored' };
       default:
         return { icon: <Activity className="h-3.5 w-3.5 text-muted-foreground" />, color: 'bg-muted-foreground', label: type.replace('domain.', '').replaceAll('_', ' ') };
     }
@@ -191,19 +191,19 @@ function getEventConfig(type: string) {
   if (type.startsWith('registrar.')) {
     switch (type) {
       case 'registrar.created':
-        return { icon: <UserPlus className="h-3.5 w-3.5 text-emerald-600" />, color: 'bg-emerald-500', label: 'Registrar Created' };
+        return { icon: <UserPlus className="h-3.5 w-3.5 text-success" />, color: 'bg-success', label: 'Registrar Created' };
       case 'registrar.bulk_created':
-        return { icon: <UserPlus className="h-3.5 w-3.5 text-emerald-600" />, color: 'bg-emerald-500', label: 'Registrars Imported' };
+        return { icon: <UserPlus className="h-3.5 w-3.5 text-success" />, color: 'bg-success', label: 'Registrars Imported' };
       case 'registrar.updated':
-        return { icon: <Settings className="h-3.5 w-3.5 text-blue-600" />, color: 'bg-blue-500', label: 'Registrar Updated' };
+        return { icon: <Settings className="h-3.5 w-3.5 text-info" />, color: 'bg-info', label: 'Registrar Updated' };
       case 'registrar.deleted':
-        return { icon: <UserMinus className="h-3.5 w-3.5 text-red-600" />, color: 'bg-red-500', label: 'Registrar Deleted' };
+        return { icon: <UserMinus className="h-3.5 w-3.5 text-destructive" />, color: 'bg-destructive', label: 'Registrar Deleted' };
       case 'registrar.status_updated':
-        return { icon: <Shield className="h-3.5 w-3.5 text-amber-600" />, color: 'bg-amber-500', label: 'Registrar Status' };
+        return { icon: <Shield className="h-3.5 w-3.5 text-warning" />, color: 'bg-warning', label: 'Registrar Status' };
       case 'registrar.iana_status_updated':
-        return { icon: <Shield className="h-3.5 w-3.5 text-amber-600" />, color: 'bg-amber-500', label: 'IANA Status' };
+        return { icon: <Shield className="h-3.5 w-3.5 text-warning" />, color: 'bg-warning', label: 'IANA Status' };
       default:
-        return { icon: <Users className="h-3.5 w-3.5 text-blue-600" />, color: 'bg-blue-500', label: type.replace('registrar.', '').replaceAll('_', ' ') };
+        return { icon: <Users className="h-3.5 w-3.5 text-info" />, color: 'bg-info', label: type.replace('registrar.', '').replaceAll('_', ' ') };
     }
   }
 
@@ -438,9 +438,9 @@ export function EventFeed() {
                 variant={tier === 'hot' ? 'secondary' : 'outline'}
                 className={cn(
                   "text-[10px] capitalize font-medium mr-1 select-none",
-                  tier === 'hot' && "bg-emerald-500/10 text-emerald-600 border-emerald-500/20 dark:bg-emerald-500/20 dark:text-emerald-400",
-                  tier === 'warm' && "bg-amber-500/10 text-amber-600 border-amber-500/20 dark:bg-amber-500/20 dark:text-amber-400",
-                  tier === 'mixed' && "bg-blue-500/10 text-blue-600 border-blue-500/20 dark:bg-blue-500/20 dark:text-blue-400"
+                  tier === 'hot' && "bg-success/10 text-success border-success/20 dark:bg-success/20",
+                  tier === 'warm' && "bg-warning/10 text-warning border-warning/20 dark:bg-warning/20",
+                  tier === 'mixed' && "bg-info/10 text-info border-info/20 dark:bg-info/20"
                 )}
               >
                 {tier} tier
@@ -711,7 +711,7 @@ export function EventFeed() {
         )}
 
         {totalCount > 1000 && showFilters && (
-          <div className="mt-2 rounded-md border border-amber-500/30 bg-amber-500/5 p-2 text-[11px] text-amber-600 dark:text-amber-400 flex items-center gap-1.5 animate-in fade-in-0 duration-200">
+          <div className="mt-2 rounded-md border border-warning/30 bg-warning/5 p-2 text-[11px] text-warning flex items-center gap-1.5 animate-in fade-in-0 duration-200">
             <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
             <span>Search matches {totalCount.toLocaleString()} events. Exporting will only download the first 1,000 matches.</span>
           </div>
@@ -824,7 +824,7 @@ export function EventFeed() {
                           </Badge>
                         )}
                         {event.actor && (
-                          <Badge variant="outline" className="text-[10px] bg-amber-50 dark:bg-amber-950/30">
+                          <Badge variant="outline" className="text-[10px] bg-warning/10">
                             <User className="h-2.5 w-2.5 mr-1" />
                             {event.actor}
                           </Badge>

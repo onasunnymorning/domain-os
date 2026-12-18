@@ -52,7 +52,7 @@ export function PartySelect({
               {p.name}
               {p.owner.kind === 'platform' ? ' (platform)' : ''}
               {unready(p) && (
-                <span className="flex items-center gap-1 text-xs text-amber-600 dark:text-amber-400">
+                <span className="flex items-center gap-1 text-xs text-warning">
                   <AlertTriangle className="h-3 w-3" />
                   no active key
                 </span>
@@ -87,7 +87,7 @@ export function MissingKeyNotice({
       ? 'every deposit it signs fails verification until its public verification key is added and activated'
       : 'no deposit encrypted to it can be opened until its decryption key is imported and activated';
   return (
-    <p className="flex items-start gap-1.5 text-xs text-amber-600 dark:text-amber-400">
+    <p className="flex items-start gap-1.5 text-xs text-warning">
       <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
       <span>
         <Link href={href} className="font-medium underline underline-offset-2">

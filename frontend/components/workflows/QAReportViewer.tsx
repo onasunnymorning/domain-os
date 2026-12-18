@@ -51,23 +51,23 @@ interface QAReport {
 // =============================================================================
 
 function severityIcon(severity: string, passed: boolean) {
-  if (passed && severity !== 'info') return <CheckCircle2 className="size-3.5 text-green-500 shrink-0" />;
+  if (passed && severity !== 'info') return <CheckCircle2 className="size-3.5 text-success shrink-0" />;
   switch (severity) {
     case 'error':
-      return <XCircle className="size-3.5 text-red-500 shrink-0" />;
+      return <XCircle className="size-3.5 text-destructive shrink-0" />;
     case 'warning':
-      return <AlertTriangle className="size-3.5 text-amber-500 shrink-0" />;
+      return <AlertTriangle className="size-3.5 text-warning shrink-0" />;
     default:
-      return <Info className="size-3.5 text-blue-500 shrink-0" />;
+      return <Info className="size-3.5 text-info shrink-0" />;
   }
 }
 
 function severityBg(severity: string, passed: boolean) {
   if (passed && severity !== 'info') return '';
   switch (severity) {
-    case 'error':   return 'bg-red-500/5';
-    case 'warning': return 'bg-amber-500/5';
-    default:        return 'bg-blue-500/5';
+    case 'error':   return 'bg-destructive/5';
+    case 'warning': return 'bg-warning/5';
+    default:        return 'bg-info/5';
   }
 }
 
@@ -256,12 +256,12 @@ export function QAReportViewer({ s3Key }: { s3Key: string }) {
             </Badge>
           )}
           {failedWarnings.length > 0 && (
-            <Badge variant="secondary" className="text-[10px] px-1.5 py-0 text-amber-600 dark:text-amber-400">
+            <Badge variant="secondary" className="text-[10px] px-1.5 py-0 text-warning">
               {failedWarnings.length} warning{failedWarnings.length !== 1 ? 's' : ''}
             </Badge>
           )}
           {infoChecks.length > 0 && (
-            <Badge variant="secondary" className="text-[10px] px-1.5 py-0 text-blue-600 dark:text-blue-400">
+            <Badge variant="secondary" className="text-[10px] px-1.5 py-0 text-info">
               {infoChecks.length} info
             </Badge>
           )}
@@ -284,7 +284,7 @@ export function QAReportViewer({ s3Key }: { s3Key: string }) {
             <AccordionItem value="__passed__" className="border-b-0">
               <AccordionTrigger className="px-3 py-2.5 text-xs hover:no-underline hover:bg-muted/40 transition-colors border-t group [&>svg]:hidden">
                 <div className="flex items-center gap-2 w-full">
-                  <CheckCircle2 className="size-3.5 text-green-500 shrink-0" />
+                  <CheckCircle2 className="size-3.5 text-success shrink-0" />
                   <span className="text-muted-foreground flex-1 text-left">
                     {passedChecks.length} check{passedChecks.length !== 1 ? 's' : ''} passed
                   </span>

@@ -343,6 +343,9 @@ func main() {
 	tombstoneService := appservices.NewTombstoneService(tombstoneRepo)
 	domainService.SetTombstoneRepo(tombstoneRepo)
 
+	// Portfolio analytics: read-only counts over domains and tombstones
+	portfolioAnalyticsService := appservices.NewPortfolioAnalyticsService(postgres.NewPortfolioAnalyticsRepository(gormDB))
+
 	// Zone Slaving — SOA serial drift monitoring for zone migrations
 	serialDriftRepo := postgres.NewSerialDriftRepository(gormDB)
 	zoneSlavingService := appservices.NewZoneSlavingService(serialDriftRepo)
@@ -454,6 +457,7 @@ func main() {
 	rest.NewHostController(r, hostService, authMiddleware)
 	rest.NewDomainController(r, domainService, authMiddleware)
 	rest.NewTombstoneController(r, tombstoneService, authMiddleware)
+	rest.NewAnalyticsController(r, portfolioAnalyticsService, authMiddleware)
 	rest.NewEventController(r, domainService, authMiddleware)
 	rest.NewEventSearchController(r, eventSearchService, authMiddleware)
 	rest.NewPhaseController(r, phaseService, authMiddleware)

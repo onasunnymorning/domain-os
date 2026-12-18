@@ -130,7 +130,7 @@ export function UserMenu() {
                 {session.mode === 'auth0' && (
                     <DropdownMenuItem
                         onClick={handleLogout}
-                        className="text-red-600 focus:text-red-700"
+                        className="text-destructive focus:text-destructive"
                     >
                         <LogOut className="mr-2 h-4 w-4" />
                         <span>Log out</span>

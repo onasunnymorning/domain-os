@@ -78,7 +78,7 @@ export function EscrowRunOverview({
           {run.verified ? (
             <Badge
               variant="outline"
-              className="border-emerald-500/30 text-emerald-600 dark:text-emerald-400"
+              className="border-success/30 text-success"
             >
               cryptographically verified
             </Badge>
@@ -166,7 +166,7 @@ function CountTile({ count }: { count: ObjectCount }) {
     <div
       className={cn(
         'rounded-lg border px-3 py-2',
-        count.mismatch ? 'border-amber-500/40 bg-amber-500/5' : 'border-border bg-muted/30'
+        count.mismatch ? 'border-warning/40 bg-warning/5' : 'border-border bg-muted/30'
       )}
       title={
         count.mismatch
@@ -179,7 +179,7 @@ function CountTile({ count }: { count: ObjectCount }) {
         {count.observed.toLocaleString()}
       </dd>
       {count.mismatch && (
-        <p className="text-xs text-amber-600 dark:text-amber-400">
+        <p className="text-xs text-warning">
           header says {(count.declared ?? 0).toLocaleString()}
         </p>
       )}
@@ -205,23 +205,23 @@ const STATES: Record<
 > = {
   passed: {
     icon: CheckCircle2,
-    className: 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400',
+    className: 'border-success/30 bg-success/10 text-success',
     word: 'passed',
   },
   failed: {
     icon: XCircle,
-    className: 'border-red-500/30 bg-red-500/10 text-red-700 dark:text-red-400',
+    className: 'border-destructive/30 bg-destructive/10 text-destructive',
     word: 'failed',
   },
   // Amber, like the ERROR outcome: the service could not decide.
   undecided: {
     icon: AlertTriangle,
-    className: 'border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-400',
+    className: 'border-warning/30 bg-warning/10 text-warning',
     word: 'could not finish',
   },
   running: {
     icon: Loader2,
-    className: 'border-blue-500/30 bg-blue-500/10 text-blue-700 dark:text-blue-400',
+    className: 'border-info/30 bg-info/10 text-info',
     word: 'running',
   },
   'not-reached': {
