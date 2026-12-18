@@ -180,11 +180,15 @@ func run(cfg config.EPP, repositoryID entities.RepositoryID, logger *slog.Logger
 	// Sunrise (ADR 0026): a registration on a signed mark is recorded with
 	// the domain, and the mark is verified against the stored TMCH data.
 	registry.SetTrademarkRecordRepo(postgres.NewTrademarkRecordRepository(db, repositoryID))
+	// Sunrise settles first: the registration path asks whether a sunrise
+	// still has an application to decide.
+	applications := postgres.NewLaunchApplicationRepository(db, repositoryID)
+	registry.SetSunriseApplications(applications)
 	domains := services.NewEPPDomainService(services.EPPDomainServiceDeps{
 		Domains: domainRepo, NNDNs: nndnRepo, TLDs: tldRepo, Phases: phaseRepo,
 		Contacts: postgres.NewContactRepository(db, repositoryID), Hosts: hostRepo, Registrars: registrarRepo,
 		Transfers: transfers, Register: registry,
-		Applications: postgres.NewLaunchApplicationRepository(db, repositoryID), Roids: roids,
+		Applications: applications, Roids: roids,
 		SignedMarks: tmch.SignedMarkReader{}, Trust: postgres.NewTMCHRepository(db),
 	})
 	hosts := services.NewEPPHostService(services.EPPHostServiceDeps{

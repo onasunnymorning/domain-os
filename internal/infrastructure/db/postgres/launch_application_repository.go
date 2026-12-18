@@ -243,6 +243,19 @@ func (r *LaunchApplicationRepository) CountApplicationsByPhase(ctx context.Conte
 	return n, err
 }
 
+// HasOpenApplications implements repositories.LaunchApplicationRepository.
+func (r *LaunchApplicationRepository) HasOpenApplications(ctx context.Context, tld string, phases []string) (bool, error) {
+	if len(phases) == 0 {
+		return false, nil
+	}
+	var n int64
+	err := dbFrom(ctx, r.db).Model(&LaunchApplicationRecord{}).
+		Where("tld_name = ? AND phase_name IN ? AND status IN ?", tld, phases,
+			[]string{string(entities.ApplicationStatusPendingValidation), string(entities.ApplicationStatusPendingAllocation)}).
+		Limit(1).Count(&n).Error
+	return n > 0, err
+}
+
 // UpdateApplicationIfUnchanged implements
 // repositories.LaunchApplicationRepository. The row is written only if it
 // is still at the version a was read with; its nameservers and DS records
