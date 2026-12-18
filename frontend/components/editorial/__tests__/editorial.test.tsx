@@ -128,6 +128,15 @@ describe('InlineSelect', () => {
     { value: '90d', label: 'Last 90 days', hint: '90' },
   ];
 
+  it('scrolls a long list instead of running off the screen', async () => {
+    const many = Array.from({ length: 80 }, (_, i) => ({ value: `tld${i}`, label: `.tld${i}` }));
+    render(<InlineSelect label="TLD" value="tld0" options={many} onChange={() => {}} />);
+    await userEvent.click(screen.getByRole('button', { name: 'TLD: .tld0' }));
+    const list = screen.getByRole('listbox', { name: 'TLD' });
+    expect(list.className).toMatch(/max-h-/);
+    expect(list).toHaveClass('overflow-y-auto');
+  });
+
   it('shows the current choice and changes it', async () => {
     const onChange = vi.fn();
     render(<InlineSelect label="Reporting period" value="mtd" options={options} onChange={onChange} />);

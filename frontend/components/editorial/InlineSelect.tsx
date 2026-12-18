@@ -63,7 +63,13 @@ export function InlineSelect<T extends string>({
         </button>
       </PopoverTrigger>
       <PopoverContent align="start" className="w-auto min-w-52 p-1">
-        <div role="listbox" aria-label={label} className="flex flex-col">
+        {/* A long list (every TLD of a large portfolio) scrolls inside the
+            popover instead of running off the screen. */}
+        <div
+          role="listbox"
+          aria-label={label}
+          className="flex max-h-[min(22rem,var(--radix-popover-content-available-height))] flex-col overflow-y-auto"
+        >
           {options.map((option) => {
             const selected = option.value === value;
             return (
