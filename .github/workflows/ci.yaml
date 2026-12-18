@@ -44,11 +44,37 @@ jobs:
         with:
           fetch-depth: 0
       - uses: gitleaks/gitleaks-action@v3
+        # A run started by hand is scanned by the steps below instead.
+        if: github.event_name != 'workflow_dispatch'
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           # Without this the job runs gitleaks' bare defaults and ignores the
           # allowlist, so it trips on deliberate test fixtures.
           GITLEAKS_CONFIG: .gitleaks.toml
+
+      # A run started by hand (`gh workflow run ci.yaml --ref <branch>`) is how
+      # a stacked PR gets CI: this workflow only triggers for PRs into main.
+      # On that event the action above has no base to compare with, so it scans
+      # every commit of every branch, finds what is already in history, and
+      # fails on any branch whatever it changed. These steps give such a run
+      # the scope a PR run has: the commits the branch adds to main.
+      #
+      # Started on main itself the range is empty and the job passes; those
+      # commits were scanned when they were pushed. What is already in history
+      # is `make secrets-history`, and it has to be rotated, not edited away.
+      - name: Setup Go
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: ./go.mod
+      - name: Scan the commits this branch adds to main
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          # The version gitleaks-action runs by default.
+          go install github.com/zricethezav/gitleaks/v8@v8.24.3
+          "$(go env GOPATH)/bin/gitleaks" git . \
+            --config .gitleaks.toml --redact --no-banner \
+            --log-opts="origin/main..HEAD"
 
   lint:
     name: Lint
