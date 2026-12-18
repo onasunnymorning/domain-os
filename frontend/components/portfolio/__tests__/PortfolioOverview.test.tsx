@@ -17,17 +17,15 @@ vi.mock('@/lib/hooks/useTLDs', () => ({
     data: { Name: name, Type: 'generic', EnableDNS: true, RegistrarCount: 4 },
   }),
 }));
-vi.mock('@/lib/hooks/usePhases', () => ({
-  useActivePhases: () => ({
+vi.mock('@/lib/hooks/useCurrentPhase', () => ({
+  useCurrentPhase: () => ({
     isLoading: false,
-    data: [
-      {
-        name: 'ga',
-        type: 'GA',
-        premiumListName: 'club-premium',
-        prices: [{ currency: 'USD', registrationAmount: 1200, renewalAmount: 1450 }],
-      },
-    ],
+    data: {
+      name: 'ga',
+      type: 'GA',
+      premiumListName: 'club-premium',
+      prices: [{ currency: 'USD', registrationAmount: 1200, renewalAmount: 1450 }],
+    },
   }),
 }));
 vi.mock('@/lib/hooks/useRegistrars', () => ({

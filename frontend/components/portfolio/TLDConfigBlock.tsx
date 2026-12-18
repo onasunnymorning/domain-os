@@ -4,33 +4,8 @@ import Link from 'next/link';
 import { ArrowUpRight } from 'lucide-react';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useTLD } from '@/lib/hooks/useTLDs';
-import { useActivePhases } from '@/lib/hooks/usePhases';
-import type { Phase } from '@/lib/types/phase';
-
-const TYPE_LABEL: Record<string, string> = {
-  generic: 'gTLD',
-  'country-code': 'ccTLD',
-  'second-level': 'Second level',
-};
-
-/** A price kept in minor units, shown in whole units when it has no cents. */
-function formatPrice(minor: number, currency: string): string {
-  const amount = minor / 100;
-  try {
-    return new Intl.NumberFormat('en-US', {
-      style: 'currency',
-      currency,
-      minimumFractionDigits: Number.isInteger(amount) ? 0 : 2,
-    }).format(amount);
-  } catch {
-    return `${currency} ${amount.toFixed(2)}`;
-  }
-}
-
-/** The phase that governs registrations now: a running launch phase, else GA. */
-function currentPhase(phases: Phase[]): Phase | undefined {
-  return phases.find((p) => p.type === 'Launch') ?? phases.find((p) => p.type === 'GA');
-}
+import { useCurrentPhase } from '@/lib/hooks/useCurrentPhase';
+import { formatPrice, tldTypeLabel } from '@/lib/portfolio/tldFacts';
 
 function Fact({ label, children }: { label: string; children: React.ReactNode }) {
   return (
@@ -50,9 +25,9 @@ function Fact({ label, children }: { label: string; children: React.ReactNode })
  */
 export function TLDConfigBlock({ tld }: { tld: string }) {
   const tldQuery = useTLD(tld);
-  const phasesQuery = useActivePhases(tld);
+  const phaseQuery = useCurrentPhase(tld);
 
-  if (tldQuery.isLoading || phasesQuery.isLoading) {
+  if (tldQuery.isLoading || phaseQuery.isLoading) {
     return <Skeleton className="h-14 w-full max-w-3xl" />;
   }
   if (!tldQuery.data) {
@@ -63,7 +38,7 @@ export function TLDConfigBlock({ tld }: { tld: string }) {
     );
   }
 
-  const phase = currentPhase(phasesQuery.data ?? []);
+  const phase = phaseQuery.data ?? undefined;
   const price = phase?.prices?.[0];
   const none = <span className="text-muted-foreground">None</span>;
 
@@ -80,7 +55,7 @@ export function TLDConfigBlock({ tld }: { tld: string }) {
         </Link>
       </div>
       <dl className="grid grid-cols-2 gap-x-8 gap-y-4 sm:grid-cols-3 lg:grid-cols-6">
-        <Fact label="Type">{TYPE_LABEL[tldQuery.data.Type] ?? tldQuery.data.Type}</Fact>
+        <Fact label="Type">{tldTypeLabel(tldQuery.data.Type)}</Fact>
         <Fact label="Current phase">{phase ? phase.name : none}</Fact>
         <Fact label="Create / Renew">
           {price ? (
