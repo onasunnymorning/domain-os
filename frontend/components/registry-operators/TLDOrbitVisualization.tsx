@@ -567,7 +567,7 @@ export function RegistryOrbitMap({ operators, tlds, isLoading }: RegistryOrbitMa
                   fill="white"
                   fontSize={node.radius > 36 ? 11 : 9}
                   fontWeight={700}
-                  fontFamily="var(--font-sans), Inter, system-ui, sans-serif"
+                  fontFamily="var(--font-geist-sans), system-ui, sans-serif"
                   style={{ pointerEvents: 'none' }}
                 >
                   {node.label.length > 14 ? node.label.slice(0, 12) + '…' : node.label}
@@ -608,7 +608,7 @@ export function RegistryOrbitMap({ operators, tlds, isLoading }: RegistryOrbitMa
                 className="text-foreground"
                 fontSize={node.radius > 28 ? 12 : node.radius > 20 ? 10 : 8}
                 fontWeight={600}
-                fontFamily="var(--font-sans), Inter, system-ui, sans-serif"
+                fontFamily="var(--font-geist-sans), system-ui, sans-serif"
                 style={{ pointerEvents: 'none' }}
               >
                 {node.label}
@@ -622,7 +622,7 @@ export function RegistryOrbitMap({ operators, tlds, isLoading }: RegistryOrbitMa
                   className="text-muted-foreground"
                   fontSize={node.radius > 32 ? 9 : 7}
                   fontWeight={400}
-                  fontFamily="var(--font-console), IBM Plex Mono, monospace"
+                  fontFamily="var(--font-geist-mono), monospace"
                   opacity={0.65}
                   style={{ pointerEvents: 'none' }}
                 >

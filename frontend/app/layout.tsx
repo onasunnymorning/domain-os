@@ -1,16 +1,18 @@
 import type { Metadata } from "next";
-import { Inter, IBM_Plex_Mono } from "next/font/google";
+import { Geist, Geist_Mono, Mulish } from "next/font/google";
 import { PublicEnvScript } from "next-runtime-env";
 import "./globals.css";
 import { Providers } from "@/components/providers";
 import { Toaster } from "@/components/ui/sonner";
+import { Backdrop } from "@/components/layout/Backdrop";
 
-const inter = Inter({ subsets: ["latin"] });
-const ibmPlexMono = IBM_Plex_Mono({
-  weight: ['300', '400'],
-  subsets: ['latin'],
-  variable: '--font-console',
-});
+// The three faces of the design system (docs/ui/DESIGN.md): Geist for UI and
+// body, Geist Mono for handles and tabular figures, Mulish for headlines. Each
+// is exposed as a CSS variable; app/globals.css maps them to font-sans,
+// font-mono and font-headline.
+const geist = Geist({ subsets: ["latin"], variable: "--font-geist-sans" });
+const geistMono = Geist_Mono({ subsets: ["latin"], variable: "--font-geist-mono" });
+const mulish = Mulish({ subsets: ["latin"], variable: "--font-mulish" });
 
 export const metadata: Metadata = {
   title: 'CO Registry',
@@ -34,7 +36,8 @@ export default function RootLayout({
             beforeInteractive strategy does not guarantee that ordering. */}
         <PublicEnvScript disableNextScript />
       </head>
-      <body className={`${inter.className} ${ibmPlexMono.variable}`}>
+      <body className={`${geist.variable} ${geistMono.variable} ${mulish.variable}`}>
+        <Backdrop />
         <Providers>
           {children}
           <Toaster />
