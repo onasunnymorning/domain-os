@@ -71,6 +71,21 @@ func TestLaunchApplicationRepository(t *testing.T) {
 		n, err = repo.CountApplicationsByPhase(ctx, "apptest", "other")
 		require.NoError(t, err)
 		assert.Zero(t, n)
+
+		for _, tc := range []struct {
+			tld    string
+			phases []string
+			want   bool
+		}{
+			{"apptest", []string{"other", "auction"}, true},
+			{"apptest", []string{"other"}, false},
+			{"apptest", nil, false},
+			{"elsewhere", []string{"auction"}, false},
+		} {
+			open, err := repo.HasOpenApplications(ctx, tc.tld, tc.phases)
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, open, "%s %v", tc.tld, tc.phases)
+		}
 	})
 	t.Run("one open application per registrar, name and phase", func(t *testing.T) {
 		again := testApplication(t, base+3, "bid.apptest", "rar-one")
