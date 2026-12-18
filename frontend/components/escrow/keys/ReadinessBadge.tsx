@@ -15,7 +15,7 @@ const LOOK: Record<Exclude<ReadinessStatus, 'unknown'>, { className: string; Ico
   ready: { className: 'border-success/30 bg-success/10 text-success', Icon: Check },
   rotating: { className: 'border-info/30 bg-info/10 text-info', Icon: RefreshCw },
   'ready-to-activate': { className: 'border-info/30 bg-info/10 text-info', Icon: PlayCircle },
-  testing: { className: 'border-border bg-muted-foreground text-muted-foreground dark:text-foreground', Icon: Loader2 },
+  testing: { className: 'border-border bg-muted text-muted-foreground', Icon: Loader2 },
   'setup-incomplete': { className: 'border-warning/30 bg-warning/10 text-warning', Icon: AlertTriangle },
   'action-required': { className: 'border-destructive/30 bg-destructive/10 text-destructive', Icon: AlertTriangle },
   revoked: { className: 'border-destructive/30 bg-destructive/10 text-destructive', Icon: CircleSlash },

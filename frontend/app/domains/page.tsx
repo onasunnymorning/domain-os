@@ -48,7 +48,7 @@ import { STATUS_LABELS, STATUS_DESCRIPTIONS, RGP_LABELS, RGP_DESCRIPTIONS } from
 
 function getStatusBadgeColor(key: string): string {
   if (key === 'OK') return 'border-success/40 text-success bg-success/10';
-  if (key === 'Inactive') return 'border-border text-muted-foreground bg-muted-foreground';
+  if (key === 'Inactive') return 'border-border text-muted-foreground bg-muted';
   if (key.includes('Hold')) return 'border-destructive/40 text-destructive bg-destructive/10';
   if (key.startsWith('Pending')) return 'border-warning/40 text-warning bg-warning/10';
   if (key.includes('Prohibited')) return 'border-info/40 text-info bg-info/10';

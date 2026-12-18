@@ -16,7 +16,7 @@ import type { EscrowKeyState } from '@/lib/api/escrow-keys';
 const STATES: Record<EscrowKeyState, { label: string; className: string; hint: string }> = {
   STAGED: {
     label: 'Added',
-    className: 'bg-muted-foreground text-muted-foreground dark:text-foreground border-border',
+    className: 'bg-muted text-muted-foreground border-border',
     hint: 'STAGED — added but not in use. Activate it once it is ready.',
   },
   ACTIVE: {
@@ -36,7 +36,7 @@ const STATES: Record<EscrowKeyState, { label: string; className: string; hint: s
   },
   DESTROYED: {
     label: 'Destroyed',
-    className: 'bg-muted-foreground text-muted-foreground border-border line-through',
+    className: 'bg-muted text-muted-foreground border-border line-through',
     hint: 'DESTROYED — the material has been deleted. The record is kept so earlier runs stay explainable.',
   },
 };

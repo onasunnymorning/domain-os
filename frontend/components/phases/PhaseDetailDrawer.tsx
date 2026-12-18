@@ -239,7 +239,7 @@ export function PhaseDetailDrawer({ phase, open, onClose, tldName, allPhases = [
           <div className="py-4 space-y-4">
             <Button
               variant="secondary"
-              className="w-full flex justify-center text-primary bg-primary/10 hover:bg-primary/10 hover:text-primary border border-primary/30"
+              className="w-full flex justify-center text-primary bg-primary/10 hover:bg-primary/20 hover:text-primary border border-primary/30"
               onClick={() => {
                 const now = new Date();
                 now.setSeconds(now.getSeconds() + 1);
@@ -278,7 +278,7 @@ export function PhaseDetailDrawer({ phase, open, onClose, tldName, allPhases = [
             <AlertDialogAction
               onClick={handleEndPhase}
               disabled={isEnding || !endDate}
-              className="bg-primary hover:bg-primary"
+              className="bg-primary hover:bg-primary/90"
             >
               {isEnding ? 'Setting End Date...' : 'Set End Date'}
             </AlertDialogAction>

@@ -112,7 +112,7 @@ function DnssecContent() {
               </div>
               <button 
                 onClick={() => setError(null)}
-                className="mt-4 px-4 py-1 border border-destructive text-destructive hover:bg-destructive hover:text-white rounded text-xs"
+                className="mt-4 px-4 py-1 border border-destructive text-destructive hover:bg-destructive hover:text-destructive-foreground rounded text-xs"
               >
                 Dismiss
               </button>
@@ -147,7 +147,7 @@ function DnssecContent() {
           <aside className="w-80 border-l border-border bg-surface-low flex flex-col h-full shadow-[-4px_0_15px_rgba(0,0,0,0.5)] z-10 transition-transform">
             <div className="p-4 border-b border-border flex justify-between items-center bg-background">
               <h2 className="font-bold text-success">Node Metadata</h2>
-              <button onClick={() => setSelectedNode(null)} className="text-muted-foreground hover:text-white">✕</button>
+              <button onClick={() => setSelectedNode(null)} className="text-muted-foreground hover:text-foreground">✕</button>
             </div>
             <div className="p-4 flex-1 overflow-auto bg-background">
               <pre className="text-xs text-success whitespace-pre-wrap break-all">

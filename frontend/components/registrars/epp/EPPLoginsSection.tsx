@@ -168,7 +168,7 @@ export function EPPLoginsSection({
                         </TableCell>
                       </TableRow>
                       {problem && (
-                        <TableRow className="bg-warning/10 hover:bg-warning/10">
+                        <TableRow className="bg-warning/10 hover:bg-warning/20">
                           <TableCell />
                           <TableCell colSpan={6}>
                             <div className="space-y-1 text-sm">

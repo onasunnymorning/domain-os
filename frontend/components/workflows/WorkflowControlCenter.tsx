@@ -93,9 +93,9 @@ function getPillColor(runs: WorkflowRun[]): string {
     (r) => r.status === 'FAILED' || r.status === 'TIMED_OUT' || r.status === 'TERMINATED'
   );
 
-  if (hasRunning) return 'bg-info hover:bg-info text-info-foreground';
-  if (hasFailed) return 'bg-warning hover:bg-warning text-warning-foreground';
-  return 'bg-success hover:bg-success text-success-foreground';
+  if (hasRunning) return 'bg-info hover:bg-info/90 text-info-foreground';
+  if (hasFailed) return 'bg-warning hover:bg-warning/90 text-warning-foreground';
+  return 'bg-success hover:bg-success/90 text-success-foreground';
 }
 
 // =============================================================================
