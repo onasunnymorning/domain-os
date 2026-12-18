@@ -509,6 +509,7 @@ func (ctrl *DomainController) RemoveHostFromDomainByHostName(ctx *gin.Context) {
 // @Success 201 {object} entities.Domain
 // @Failure 400
 // @Failure 403
+// @Failure 409 "A sunrise of the TLD is not settled (ADR 0026)"
 // @Failure 500
 // @Router /domains/{name}/register [post]
 func (ctrl *DomainController) RegisterDomain(ctx *gin.Context) {
@@ -539,6 +540,12 @@ func (ctrl *DomainController) RegisterDomain(ctx *gin.Context) {
 			errors.Is(err, entities.ErrPhaseCollectsApplications) {
 
 			ctx.JSON(400, gin.H{"error": err.Error()})
+			return
+		}
+		// Sunrise settles first: the request is sound and the TLD's state
+		// refuses it for now.
+		if errors.Is(err, entities.ErrSunriseUnsettled) {
+			ctx.JSON(409, gin.H{"error": err.Error()})
 			return
 		}
 		if errors.Is(err, entities.ErrRegistrarNotAccredited) {

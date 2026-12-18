@@ -334,6 +334,9 @@ func main() {
 	// Domains
 	domainRepo := postgres.NewDomainRepository(gormDB, repositoryID)
 	domainService := appservices.NewDomainService(domainRepo, hostRepo, *roidService, nndnRepo, tldRepo, phaseRepo, premiumLabelRepo, fxRepo, registrarRepo, eventPublisher, postgres.NewTransactor(gormDB))
+	// Sunrise settles first (ADR 0026): registrations and allocations ask
+	// whether a sunrise still has an application to decide.
+	domainService.SetSunriseApplications(launchApplicationRepo)
 
 	// Domain Tombstones — archival records for purged domains
 	tombstoneRepo := postgres.NewGormTombstoneRepository(gormDB)

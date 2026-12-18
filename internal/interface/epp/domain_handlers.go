@@ -62,6 +62,10 @@ var refusals = []struct {
 	// Sunrise (RFC 9361 §5.2.2, ADR 0026): the signed mark a registration
 	// rests on, and each step it can fail. Trust data the registry lacks
 	// or has let expire is not here: that is the registry's failure (2400).
+	// Sunrise settles first (ADR 0026 decision 4): nothing is registered
+	// in another phase while a sunrise is open or has applications to
+	// decide.
+	{entities.ErrSunriseUnsettled, epplib.StatusParameterPolicyError},
 	{entities.ErrSignedMarkRequired, epplib.StatusParameterPolicyError},
 	{entities.ErrSMDMalformed, epplib.StatusParameterPolicyError},
 	{entities.ErrSMDCertificateUntrusted, epplib.StatusParameterPolicyError},
