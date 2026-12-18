@@ -47,22 +47,22 @@ import { STATUS_LABELS, STATUS_DESCRIPTIONS, RGP_LABELS, RGP_DESCRIPTIONS } from
 // ---------------------------------------------------------------------------
 
 function getStatusBadgeColor(key: string): string {
-  if (key === 'OK') return 'border-emerald-500/40 text-emerald-600 bg-emerald-500/10';
-  if (key === 'Inactive') return 'border-zinc-500/40 text-zinc-500 bg-zinc-500/10';
-  if (key.includes('Hold')) return 'border-red-500/40 text-red-600 bg-red-500/10';
-  if (key.startsWith('Pending')) return 'border-amber-500/40 text-amber-600 bg-amber-500/10';
-  if (key.includes('Prohibited')) return 'border-blue-500/40 text-blue-600 bg-blue-500/10';
+  if (key === 'OK') return 'border-success/40 text-success bg-success/10';
+  if (key === 'Inactive') return 'border-border text-muted-foreground bg-muted-foreground';
+  if (key.includes('Hold')) return 'border-destructive/40 text-destructive bg-destructive/10';
+  if (key.startsWith('Pending')) return 'border-warning/40 text-warning bg-warning/10';
+  if (key.includes('Prohibited')) return 'border-info/40 text-info bg-info/10';
   return 'border-muted-foreground/30 text-muted-foreground';
 }
 
 function getRGPBadgeColor(key: string): string {
   switch (key) {
-    case 'addPeriodEnd': return 'bg-sky-500/15 text-sky-700 border border-sky-500/30';
-    case 'autoRenewPeriodEnd': return 'bg-teal-500/15 text-teal-700 border border-teal-500/30';
-    case 'renewPeriodEnd': return 'bg-indigo-500/15 text-indigo-700 border border-indigo-500/30';
-    case 'transferLockPeriodEnd': return 'bg-violet-500/15 text-violet-700 border border-violet-500/30';
-    case 'redemptionPeriodEnd': return 'bg-orange-500/15 text-orange-700 border border-orange-500/30';
-    case 'purgeDate': return 'bg-red-500/15 text-red-700 border border-red-500/30';
+    case 'addPeriodEnd': return 'bg-info/15 text-info border border-info/30';
+    case 'autoRenewPeriodEnd': return 'bg-success/15 text-success border border-success/30';
+    case 'renewPeriodEnd': return 'bg-info/15 text-info border border-info/30';
+    case 'transferLockPeriodEnd': return 'bg-primary/15 text-primary border border-primary/30';
+    case 'redemptionPeriodEnd': return 'bg-primary/15 text-primary border border-primary/30';
+    case 'purgeDate': return 'bg-destructive/15 text-destructive border border-destructive/30';
     default: return '';
   }
 }
@@ -556,7 +556,7 @@ function DomainsPageInner() {
         <Card>
           <CardContent className="pt-6">
             {error && (
-              <div className="text-center py-8 text-red-600">
+              <div className="text-center py-8 text-destructive">
                 Error loading domains: {(error as any)?.message || "Unknown error"}
               </div>
             )}

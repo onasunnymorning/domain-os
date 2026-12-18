@@ -670,7 +670,7 @@ export function RegistrarOverrideForm({
                       key={r.escrowId}
                       className={cn(
                         'hover:bg-muted/20 transition-colors',
-                        currentOverride && 'bg-green-500/5'
+                        currentOverride && 'bg-success/5'
                       )}
                     >
                       <td className="px-2 py-1.5 font-mono">{r.escrowId}</td>
@@ -821,7 +821,7 @@ export function RegistrarOverrideForm({
                 {sending === 'skip' ? (
                   <Loader2 className="size-3 animate-spin" />
                 ) : (
-                  <AlertTriangle className="size-3 text-amber-500" />
+                  <AlertTriangle className="size-3 text-warning" />
                 )}
                 Skip &amp; Continue
               </Button>

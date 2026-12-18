@@ -168,7 +168,7 @@ function RunRow({ run, tenantId }: { run: EscrowValidationRun; tenantId: string 
             <Badge
               variant="outline"
               title="Cryptographically verified: a signed deposit that passed."
-              className="border-emerald-500/30 text-emerald-600 dark:text-emerald-400"
+              className="border-success/30 text-success"
             >
               verified
             </Badge>

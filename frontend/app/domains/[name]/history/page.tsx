@@ -43,11 +43,11 @@ function fmtRel(v?: string) {
 
 function CurrentIncarnationCard({ domain }: { domain: DomainDetail }) {
   return (
-    <Card className="border-green-200 dark:border-green-900/40">
+    <Card className="border-success/30">
       <CardHeader className="pb-3">
         <div className="flex items-center justify-between">
           <CardTitle className="text-lg">Current Incarnation</CardTitle>
-          <Badge className="bg-green-100 text-green-800 border-green-300 dark:bg-green-900/30 dark:text-green-400 dark:border-green-800">
+          <Badge className="bg-success/10 text-success border-success/30">
             Active
           </Badge>
         </div>

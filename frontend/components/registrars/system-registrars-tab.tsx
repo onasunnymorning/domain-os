@@ -294,7 +294,7 @@ export function SystemRegistrarsTab() {
       <Card>
         <CardContent className="pt-6">
           {error && (
-            <div className="text-center py-8 text-red-600">
+            <div className="text-center py-8 text-destructive">
               Error loading registrars: {error.message}
             </div>
           )}

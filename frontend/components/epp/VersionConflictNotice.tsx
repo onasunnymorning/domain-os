@@ -7,7 +7,7 @@ export function VersionConflictNotice({ what, onReload }: { what: string; onRelo
   return (
     <div
       role="alert"
-      className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-200"
+      className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-warning/30 bg-warning/10 p-3 text-sm text-warning"
     >
       <span>
         This {what} was changed by someone else since you opened it, so your save was not applied. Reload to see

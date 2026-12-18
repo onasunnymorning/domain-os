@@ -203,7 +203,7 @@ export function FamilyForm({
                 {candidates.isLoading ? (
                   <div className="p-3 text-sm text-muted-foreground">Searching…</div>
                 ) : candidates.error ? (
-                  <div className="flex items-center justify-between gap-2 p-3 text-sm text-red-700 dark:text-red-400">
+                  <div className="flex items-center justify-between gap-2 p-3 text-sm text-destructive">
                     <span>Could not search registrars: {(candidates.error as { response?: { data?: { error?: string } } })?.response?.data?.error || "the request failed"}</span>
                     <Button type="button" size="sm" variant="outline" onClick={() => candidates.refetch()}>
                       Retry

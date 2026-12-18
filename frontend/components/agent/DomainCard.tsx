@@ -27,16 +27,16 @@ export interface DomainCardData {
 function statusColor(status: string): string {
   const s = status.toLowerCase();
   if (s.includes('serverhold') || s.includes('clienthold')) {
-    return 'bg-red-500/15 text-red-600 dark:text-red-400 border-red-500/20';
+    return 'bg-destructive/15 text-destructive border-destructive/20';
   }
   if (s.includes('pendingdelete') || s.includes('pendingtransfer')) {
-    return 'bg-amber-500/15 text-amber-600 dark:text-amber-400 border-amber-500/20';
+    return 'bg-warning/15 text-warning border-warning/20';
   }
   if (s === 'ok' || s === 'active') {
-    return 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/20';
+    return 'bg-success/15 text-success border-success/20';
   }
   if (s.includes('prohibited')) {
-    return 'bg-orange-500/15 text-orange-600 dark:text-orange-400 border-orange-500/20';
+    return 'bg-primary/15 text-primary border-primary/20';
   }
   return 'bg-muted text-muted-foreground border-border';
 }
@@ -92,12 +92,12 @@ export function DomainCard({ data }: { data: DomainCardData }) {
 
         {/* RGP phase warning */}
         {hasRGP && (
-          <div className="flex items-center gap-2 rounded-lg border border-amber-500/20 bg-amber-500/10 px-3 py-2 text-xs text-amber-600 dark:text-amber-400">
+          <div className="flex items-center gap-2 rounded-lg border border-warning/20 bg-warning/10 px-3 py-2 text-xs text-warning">
             <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
             <span>
               <span className="font-medium">{data.rgpPhase}</span>
               {data.rgpPhaseEndDate && (
-                <span className="text-amber-600/70 dark:text-amber-400/70"> — ends {formatDate(data.rgpPhaseEndDate)}</span>
+                <span className="text-warning/70"> — ends {formatDate(data.rgpPhaseEndDate)}</span>
               )}
             </span>
           </div>

@@ -25,16 +25,16 @@ const FEATURED_WORKFLOWS = [
   {
     key: 'escrow-import',
     icon: Import,
-    gradient: 'from-orange-500/10 to-orange-600/5',
-    iconColor: 'text-orange-600 dark:text-orange-400',
-    iconBg: 'bg-orange-100 dark:bg-orange-950/40',
+    gradient: 'from-primary/10 to-primary/5',
+    iconColor: 'text-primary',
+    iconBg: 'bg-primary/10',
   },
   {
     key: 'sync-registrars',
     icon: Users,
-    gradient: 'from-blue-500/10 to-blue-600/5',
-    iconColor: 'text-blue-600 dark:text-blue-400',
-    iconBg: 'bg-blue-100 dark:bg-blue-950/40',
+    gradient: 'from-info/10 to-info/5',
+    iconColor: 'text-info',
+    iconBg: 'bg-info/10',
   },
 ];
 

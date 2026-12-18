@@ -57,7 +57,7 @@ export function PhaseLaunchSection({ phase, tldName, onRefetch }: PhaseLaunchSec
     <div className="space-y-4">
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-2">
-          <Rocket className="h-4 w-4 text-orange-600" />
+          <Rocket className="h-4 w-4 text-primary" />
           <span className="text-sm font-semibold">Launch settings</span>
         </div>
         {!isEditing ? (
@@ -85,7 +85,7 @@ export function PhaseLaunchSection({ phase, tldName, onRefetch }: PhaseLaunchSec
             <div className="flex items-center gap-2">
               <span className="font-semibold">{mode?.label ?? settings.mode}</span>
               {mode && !mode.servedOverEPP && (
-                <Badge variant="outline" className="text-[10px] bg-amber-50 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400 border-amber-200 dark:border-amber-700/50">
+                <Badge variant="outline" className="text-[10px] bg-warning/10 text-warning border-warning/30 dark:border-warning/50">
                   not yet over EPP
                 </Badge>
               )}
@@ -134,7 +134,7 @@ export function PhaseLaunchSection({ phase, tldName, onRefetch }: PhaseLaunchSec
       </div>
 
       <div className="space-y-2">
-        <div className="text-xs font-medium text-orange-700 dark:text-orange-400">Trademark evidence (sunrise)</div>
+        <div className="text-xs font-medium text-primary">Trademark evidence (sunrise)</div>
         <div className="grid grid-cols-3 gap-2">
           {([
             { key: 'acceptSignedMarks' as const, label: 'Signed marks (SMD)' },
@@ -165,7 +165,7 @@ export function PhaseLaunchSection({ phase, tldName, onRefetch }: PhaseLaunchSec
           })}
         </div>
         {sunriseWithoutMarks && (
-          <p className="text-[11px] text-red-700 dark:text-red-400">A sunrise must accept signed marks or code marks.</p>
+          <p className="text-[11px] text-destructive">A sunrise must accept signed marks or code marks.</p>
         )}
         <p className="text-[11px] text-muted-foreground">
           A sunrise is not yet served over EPP: registrars are answered 2306 until trademark verification lands.

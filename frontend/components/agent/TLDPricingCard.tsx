@@ -61,13 +61,13 @@ function typeBadgeColor(type: string): string {
   switch (type.toLowerCase()) {
     case 'gtld':
     case 'generic':
-      return 'bg-blue-500/15 text-blue-600 dark:text-blue-400 border-blue-500/20';
+      return 'bg-info/15 text-info border-info/20';
     case 'cctld':
     case 'country-code':
-      return 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/20';
+      return 'bg-success/15 text-success border-success/20';
     case 'newtld':
     case 'new-gtld':
-      return 'bg-violet-500/15 text-violet-600 dark:text-violet-400 border-violet-500/20';
+      return 'bg-primary/15 text-primary border-primary/20';
     default:
       return 'bg-muted text-muted-foreground border-border';
   }
@@ -127,7 +127,7 @@ export function TLDPricingCard({ data }: { data: TLDCardData }) {
           )}
           <span className={cn(
             'inline-flex items-center gap-1',
-            data.dnsEnabled ? 'text-emerald-600 dark:text-emerald-400' : 'text-red-500 dark:text-red-400',
+            data.dnsEnabled ? 'text-success' : 'text-destructive',
           )}>
             {data.dnsEnabled ? <Wifi className="h-3 w-3" /> : <WifiOff className="h-3 w-3" />}
             DNS {data.dnsEnabled ? 'Enabled' : 'Disabled'}

@@ -64,14 +64,14 @@ describe('CopyButton', () => {
       fireEvent.click(button);
     });
 
-    expect(button.querySelector('svg')?.classList.contains('text-emerald-500')).toBe(true);
+    expect(button.querySelector('svg')?.classList.contains('text-success')).toBe(true);
 
     // Fast-forward time
     await act(async () => {
       vi.advanceTimersByTime(500);
     });
 
-    expect(button.querySelector('svg')?.classList.contains('text-emerald-500')).toBe(false);
+    expect(button.querySelector('svg')?.classList.contains('text-success')).toBe(false);
   });
 
   it('displays a toast if showToast is true', async () => {

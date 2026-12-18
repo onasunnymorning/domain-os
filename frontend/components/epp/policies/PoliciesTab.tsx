@@ -27,7 +27,7 @@ export function PoliciesTab() {
         {q.isLoading ? (
           <Skeleton className="h-24 w-full" />
         ) : q.error ? (
-          <div className="text-sm text-red-700 dark:text-red-400">{eppErrorMessage(q.error, "Could not read the policies.")}</div>
+          <div className="text-sm text-destructive">{eppErrorMessage(q.error, "Could not read the policies.")}</div>
         ) : (
           <div className="rounded-md border overflow-x-auto">
             <Table>

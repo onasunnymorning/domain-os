@@ -29,7 +29,7 @@ function Count({ n, more }: { n: number; more?: boolean }) {
 }
 
 function Problem({ error, what }: { error: unknown; what: string }) {
-  return <div className="text-sm text-red-700 dark:text-red-400">Could not read {what}: {eppErrorMessage(error, "the request failed")}</div>;
+  return <div className="text-sm text-destructive">Could not read {what}: {eppErrorMessage(error, "the request failed")}</div>;
 }
 
 export function OpenSessionsCard({ active }: { active: boolean }) {

@@ -6,11 +6,13 @@ interface Props {
   onClick?: () => void;
 }
 
-// A vibrant, colorful palette
+// Slices take the five chart tokens in turn, then the same five again at
+// reduced strength, so a pie with up to ten slices keeps neighbours apart
+// without leaving the palette.
+const CHART_TOKENS = ['--chart-1', '--chart-2', '--chart-3', '--chart-4', '--chart-5'];
 const COLORS = [
-  '#0088FE', '#00C49F', '#FFBB28', '#FF8042', 
-  '#8884d8', '#8dd1e1', '#a4de6c', '#d0ed57',
-  '#ffc658', '#4da2ff', '#fb7a8f', '#e592f6'
+  ...CHART_TOKENS.map((t) => `var(${t})`),
+  ...CHART_TOKENS.map((t) => `color-mix(in srgb, var(${t}) 55%, transparent)`),
 ];
 
 const CustomTooltip = ({ active, payload }: any) => {

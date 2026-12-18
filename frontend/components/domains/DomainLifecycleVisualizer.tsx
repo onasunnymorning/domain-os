@@ -35,20 +35,20 @@ function formatMilestoneDate(d: Date): string {
 
 const COLORS = {
   green: {
-    dot: "bg-green-500",
-    ring: "ring-green-500/30",
+    dot: "bg-success",
+    ring: "ring-success/30",
   },
   blue: {
-    dot: "bg-blue-500",
-    ring: "ring-blue-500/30",
+    dot: "bg-info",
+    ring: "ring-info/30",
   },
   amber: {
-    dot: "bg-amber-500",
-    ring: "ring-amber-500/30",
+    dot: "bg-warning",
+    ring: "ring-warning/30",
   },
   red: {
-    dot: "bg-red-500",
-    ring: "ring-red-500/30",
+    dot: "bg-destructive",
+    ring: "ring-destructive/30",
   },
 } as const;
 

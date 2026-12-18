@@ -66,18 +66,20 @@ function DnssecContent() {
     }
   };
 
+  // A terminal: dark in either theme. The `dark` class makes every token
+  // beneath it resolve to its dark value.
   return (
-    <div className="flex flex-col h-screen bg-gray-950 text-gray-100 font-mono">
+    <div className="dark flex flex-col h-screen bg-background text-foreground font-mono">
       {/* Header */}
-      <header className="p-4 border-b border-gray-800 flex items-center justify-between shadow-md z-10 bg-gray-900">
+      <header className="p-4 border-b border-border flex items-center justify-between shadow-md z-10 bg-surface-low">
         <div>
-          <h1 className="text-xl font-bold text-emerald-400">DNSSEC Visualizer</h1>
-          <p className="text-xs text-gray-400">Powered by dnsviz & React Flow</p>
+          <h1 className="text-xl font-bold text-success">DNSSEC Visualizer</h1>
+          <p className="text-xs text-muted-foreground">Powered by dnsviz & React Flow</p>
         </div>
         <form onSubmit={handleSearch} className="flex gap-2">
           <input
             type="text"
-            className="px-3 py-1 bg-black border border-gray-700 rounded text-sm focus:outline-none focus:border-emerald-500 w-64"
+            className="px-3 py-1 bg-background border border-border rounded text-sm focus:outline-none focus:border-success w-64"
             placeholder="example.com"
             value={domain}
             onChange={(e) => setDomain(e.target.value)}
@@ -86,7 +88,7 @@ function DnssecContent() {
           <button
             type="submit"
             disabled={loading || !domain}
-            className="px-4 py-1 bg-emerald-600 hover:bg-emerald-500 text-white font-bold rounded text-sm disabled:opacity-50 transition-colors"
+            className="px-4 py-1 bg-success hover:bg-success/90 text-success-foreground font-bold rounded text-sm disabled:opacity-50 transition-colors"
           >
             {loading ? 'Analyzing...' : 'Analyze'}
           </button>
@@ -97,20 +99,20 @@ function DnssecContent() {
       <main className="flex-1 flex overflow-hidden relative">
         {/* Error Terminal overlay */}
         {error && (
-          <div className="absolute inset-0 z-20 flex items-center justify-center bg-black/80 backdrop-blur-sm p-8">
-            <div className="w-full max-w-3xl bg-black border border-red-500 rounded p-4 shadow-2xl">
-              <div className="flex items-center gap-2 mb-4 border-b border-red-900 pb-2">
-                <div className="w-3 h-3 rounded-full bg-red-500" />
-                <div className="w-3 h-3 rounded-full bg-yellow-500" />
-                <div className="w-3 h-3 rounded-full bg-green-500" />
-                <span className="text-red-500 text-sm font-bold ml-2">Terminal Error</span>
+          <div className="absolute inset-0 z-20 flex items-center justify-center bg-background/80 backdrop-blur-sm p-8">
+            <div className="w-full max-w-3xl bg-background border border-destructive rounded p-4 shadow-2xl">
+              <div className="flex items-center gap-2 mb-4 border-b border-destructive pb-2">
+                <div className="w-3 h-3 rounded-full bg-destructive" />
+                <div className="w-3 h-3 rounded-full bg-warning" />
+                <div className="w-3 h-3 rounded-full bg-success" />
+                <span className="text-destructive text-sm font-bold ml-2">Terminal Error</span>
               </div>
-              <div className="text-red-400 whitespace-pre-wrap font-mono text-sm">
+              <div className="text-destructive whitespace-pre-wrap font-mono text-sm">
                 {`$ dnsviz probe -a . -o probe.json ${domain}\n$ dnsviz grok ...\n\nERROR:\n${error}\n\nPlease verify the domain name or Backend configuration.`}
               </div>
               <button 
                 onClick={() => setError(null)}
-                className="mt-4 px-4 py-1 border border-red-500 text-red-400 hover:bg-red-500 hover:text-white rounded text-xs"
+                className="mt-4 px-4 py-1 border border-destructive text-destructive hover:bg-destructive hover:text-white rounded text-xs"
               >
                 Dismiss
               </button>
@@ -127,10 +129,10 @@ function DnssecContent() {
               onNodeClick={setSelectedNode}
             />
           ) : (
-            <div className="flex items-center justify-center h-full text-gray-600">
+            <div className="flex items-center justify-center h-full text-muted-foreground">
               {loading ? (
                 <div className="animate-pulse flex flex-col items-center">
-                  <div className="text-emerald-500 text-4xl mb-4">⟳</div>
+                  <div className="text-success text-4xl mb-4">⟳</div>
                   <span>Running DNSViz... This may take a minute.</span>
                 </div>
               ) : (
@@ -142,13 +144,13 @@ function DnssecContent() {
 
         {/* Side Panel for Metadata */}
         {selectedNode && (
-          <aside className="w-80 border-l border-gray-800 bg-gray-900 flex flex-col h-full shadow-[-4px_0_15px_rgba(0,0,0,0.5)] z-10 transition-transform">
-            <div className="p-4 border-b border-gray-800 flex justify-between items-center bg-black">
-              <h2 className="font-bold text-emerald-400">Node Metadata</h2>
-              <button onClick={() => setSelectedNode(null)} className="text-gray-500 hover:text-white">✕</button>
+          <aside className="w-80 border-l border-border bg-surface-low flex flex-col h-full shadow-[-4px_0_15px_rgba(0,0,0,0.5)] z-10 transition-transform">
+            <div className="p-4 border-b border-border flex justify-between items-center bg-background">
+              <h2 className="font-bold text-success">Node Metadata</h2>
+              <button onClick={() => setSelectedNode(null)} className="text-muted-foreground hover:text-white">✕</button>
             </div>
-            <div className="p-4 flex-1 overflow-auto bg-gray-950">
-              <pre className="text-xs text-green-300 whitespace-pre-wrap break-all">
+            <div className="p-4 flex-1 overflow-auto bg-background">
+              <pre className="text-xs text-success whitespace-pre-wrap break-all">
                 {JSON.stringify(selectedNode, null, 2)}
               </pre>
             </div>
@@ -163,7 +165,7 @@ export default function DnssecPage() {
   return (
     <ProtectedRoute>
       <Suspense fallback={
-        <div className="flex items-center justify-center h-screen bg-gray-950 text-emerald-500 font-mono">
+        <div className="dark flex items-center justify-center h-screen bg-background text-success font-mono">
           Loading DNSSEC Visualizer...
         </div>
       }>

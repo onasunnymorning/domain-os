@@ -11,19 +11,19 @@ interface TerminalNodeProps {
 
 export function TerminalNode({ data }: TerminalNodeProps) {
   // Determine border and text colors based on status
-  let borderColor = 'border-gray-500';
-  let textColor = 'text-gray-300';
+  let borderColor = 'border-border';
+  let textColor = 'text-foreground';
   
   const status = data.status.toLowerCase();
   if (status.includes('secure') || status.includes('valid')) {
-    borderColor = 'border-emerald-500';
-    textColor = 'text-emerald-400';
+    borderColor = 'border-success';
+    textColor = 'text-success';
   } else if (status.includes('bogus') || status.includes('invalid') || status.includes('error')) {
-    borderColor = 'border-red-500';
-    textColor = 'text-red-400';
+    borderColor = 'border-destructive';
+    textColor = 'text-destructive';
   } else if (status.includes('insecure') || status.includes('warning')) {
-    borderColor = 'border-yellow-500';
-    textColor = 'text-yellow-400';
+    borderColor = 'border-warning';
+    textColor = 'text-warning';
   }
 
   const raw = data.raw || {};
@@ -43,28 +43,28 @@ export function TerminalNode({ data }: TerminalNodeProps) {
   }
 
   return (
-    <div className={`px-4 py-2 font-mono text-xs bg-gray-900 border-2 ${borderColor} rounded shadow-lg min-w-[160px]`}>
-      <Handle type="target" position={Position.Top} className="!bg-gray-500" />
+    <div className={`px-4 py-2 font-mono text-xs bg-surface-low border-2 ${borderColor} rounded shadow-lg min-w-[160px]`}>
+      <Handle type="target" position={Position.Top} className="!bg-muted-foreground" />
       
       <div className="flex flex-col">
         <span className={`font-bold ${textColor}`}>{data.label}</span>
         
         {isCryptoNode && (
-          <div className="mt-1.5 mb-1.5 text-[10px] text-gray-400 space-y-0.5 border-t border-b border-gray-700/50 py-1.5">
-             {algoStr && <div>Algo: <span className="text-gray-300">{algoStr}</span></div>}
-             {raw.key_length && <div>Bits: <span className="text-gray-300">{raw.key_length}</span></div>}
-             {raw.digest_type !== undefined && <div>Digest: <span className="text-gray-300">Type {raw.digest_type}</span></div>}
+          <div className="mt-1.5 mb-1.5 text-[10px] text-muted-foreground space-y-0.5 border-t border-b border-border py-1.5">
+             {algoStr && <div>Algo: <span className="text-foreground">{algoStr}</span></div>}
+             {raw.key_length && <div>Bits: <span className="text-foreground">{raw.key_length}</span></div>}
+             {raw.digest_type !== undefined && <div>Digest: <span className="text-foreground">Type {raw.digest_type}</span></div>}
           </div>
         )}
         
-        <span className="text-gray-500 mt-1 uppercase text-[10px] font-bold">
-          <span className={textColor === 'text-gray-300' ? 'text-gray-500' : textColor}>
+        <span className="text-muted-foreground mt-1 uppercase text-[10px] font-bold">
+          <span className={textColor === 'text-foreground' ? 'text-muted-foreground' : textColor}>
             {data.status}
           </span>
         </span>
       </div>
       
-      <Handle type="source" position={Position.Bottom} className="!bg-gray-500" />
+      <Handle type="source" position={Position.Bottom} className="!bg-muted-foreground" />
     </div>
   );
 }

@@ -92,7 +92,7 @@ export function EPPLoginsSection({
       />
       <CardContent>
         {logins.length === 0 ? (
-          <div className="rounded-md border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
+          <div className="rounded-md border border-warning/30 bg-warning/10 p-4 text-sm text-warning">
             No login yet. Add one, then give it a password.
           </div>
         ) : (
@@ -147,7 +147,7 @@ export function EPPLoginsSection({
                         </TableCell>
                         <TableCell>
                           {usable.length === 0 ? (
-                            <span className="text-amber-700 dark:text-amber-400">none usable</span>
+                            <span className="text-warning">none usable</span>
                           ) : (
                             `${usable.length} usable`
                           )}
@@ -168,7 +168,7 @@ export function EPPLoginsSection({
                         </TableCell>
                       </TableRow>
                       {problem && (
-                        <TableRow className="bg-amber-50 dark:bg-amber-950/30 hover:bg-amber-50">
+                        <TableRow className="bg-warning/10 hover:bg-warning/10">
                           <TableCell />
                           <TableCell colSpan={6}>
                             <div className="space-y-1 text-sm">

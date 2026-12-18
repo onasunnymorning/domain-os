@@ -106,8 +106,8 @@ export function DepositFlow({ direction }: { direction: 'inbound' | 'outbound' }
           {flow.title}
         </h4>
         {built ? (
-          <Chip className="border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400">
-            <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" aria-hidden />
+          <Chip className="border-success/30 bg-success/10 text-success">
+            <span className="h-1.5 w-1.5 rounded-full bg-success" aria-hidden />
             Live today
           </Chip>
         ) : (

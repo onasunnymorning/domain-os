@@ -255,7 +255,7 @@ export function PhaseConfigDiff({ phase, compareWith }: PhaseConfigDiffProps) {
         {/* Lifecycle Changes */}
         {lifecycleChanges.length > 0 && (
           <div className="space-y-2">
-            <div className="text-xs font-semibold text-orange-700 uppercase tracking-wide">
+            <div className="text-xs font-semibold text-primary uppercase tracking-wide">
               Lifecycle Changes ({lifecycleChanges.length})
             </div>
             {lifecycleChanges.map((change, idx) => (
@@ -264,7 +264,7 @@ export function PhaseConfigDiff({ phase, compareWith }: PhaseConfigDiffProps) {
                 className="flex items-center justify-between text-sm p-2 rounded-lg border"
               >
                 <div className="flex items-center gap-2">
-                  <ArrowRight className="h-3 w-3 text-orange-600" />
+                  <ArrowRight className="h-3 w-3 text-primary" />
                   <span className="font-medium">{formatFieldName(change.field)}</span>
                 </div>
                 <div className="flex items-center gap-2 text-xs">
@@ -280,7 +280,7 @@ export function PhaseConfigDiff({ phase, compareWith }: PhaseConfigDiffProps) {
         {/* Policy Changes */}
         {policyChanges.length > 0 && (
           <div className="space-y-2">
-            <div className="text-xs font-semibold text-orange-700 uppercase tracking-wide">
+            <div className="text-xs font-semibold text-primary uppercase tracking-wide">
               Policy Changes ({policyChanges.length})
             </div>
             {policyChanges.map((change, idx) => (
@@ -289,9 +289,9 @@ export function PhaseConfigDiff({ phase, compareWith }: PhaseConfigDiffProps) {
                 className="flex items-center justify-between text-sm p-2 rounded-lg border"
               >
                 <div className="flex items-center gap-2">
-                  {change.type === 'added' && <Plus className="h-3 w-3 text-green-600" />}
-                  {change.type === 'removed' && <Minus className="h-3 w-3 text-red-600" />}
-                  {change.type === 'changed' && <ArrowRight className="h-3 w-3 text-orange-600" />}
+                  {change.type === 'added' && <Plus className="h-3 w-3 text-success" />}
+                  {change.type === 'removed' && <Minus className="h-3 w-3 text-destructive" />}
+                  {change.type === 'changed' && <ArrowRight className="h-3 w-3 text-primary" />}
                   <span className="font-medium">{formatFieldName(change.field)}</span>
                 </div>
                 <div className="flex items-center gap-2 text-xs">
@@ -315,7 +315,7 @@ export function PhaseConfigDiff({ phase, compareWith }: PhaseConfigDiffProps) {
         {/* Pricing Changes */}
         {pricingChanges.length > 0 && (
           <div className="space-y-2">
-            <div className="text-xs font-semibold text-orange-700 uppercase tracking-wide">
+            <div className="text-xs font-semibold text-primary uppercase tracking-wide">
               Pricing Changes ({pricingChanges.length})
             </div>
             {pricingChanges.map((change, idx) => (
@@ -324,9 +324,9 @@ export function PhaseConfigDiff({ phase, compareWith }: PhaseConfigDiffProps) {
                 className="flex items-center justify-between text-sm p-2 rounded-lg border"
               >
                 <div className="flex items-center gap-2">
-                  {change.type === 'added' && <Plus className="h-3 w-3 text-green-600" />}
-                  {change.type === 'removed' && <Minus className="h-3 w-3 text-red-600" />}
-                  {change.type === 'changed' && <ArrowRight className="h-3 w-3 text-orange-600" />}
+                  {change.type === 'added' && <Plus className="h-3 w-3 text-success" />}
+                  {change.type === 'removed' && <Minus className="h-3 w-3 text-destructive" />}
+                  {change.type === 'changed' && <ArrowRight className="h-3 w-3 text-primary" />}
                   <span className="font-medium">{change.field}</span>
                 </div>
                 <div className="flex items-center gap-2 text-xs">
@@ -350,7 +350,7 @@ export function PhaseConfigDiff({ phase, compareWith }: PhaseConfigDiffProps) {
         {/* Fee Changes */}
         {feeChanges.length > 0 && (
           <div className="space-y-2">
-            <div className="text-xs font-semibold text-orange-700 uppercase tracking-wide">
+            <div className="text-xs font-semibold text-primary uppercase tracking-wide">
               Fee Changes ({feeChanges.length})
             </div>
             {feeChanges.map((change, idx) => (
@@ -359,9 +359,9 @@ export function PhaseConfigDiff({ phase, compareWith }: PhaseConfigDiffProps) {
                 className="flex items-center justify-between text-sm p-2 rounded-lg border"
               >
                 <div className="flex items-center gap-2">
-                  {change.type === 'added' && <Plus className="h-3 w-3 text-green-600" />}
-                  {change.type === 'removed' && <Minus className="h-3 w-3 text-red-600" />}
-                  {change.type === 'changed' && <ArrowRight className="h-3 w-3 text-orange-600" />}
+                  {change.type === 'added' && <Plus className="h-3 w-3 text-success" />}
+                  {change.type === 'removed' && <Minus className="h-3 w-3 text-destructive" />}
+                  {change.type === 'changed' && <ArrowRight className="h-3 w-3 text-primary" />}
                   <span className="font-medium">{change.field}</span>
                 </div>
                 <div className="flex items-center gap-2 text-xs">

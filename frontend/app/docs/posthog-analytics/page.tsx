@@ -23,8 +23,8 @@ export default function PostHogAnalyticsDocPage() {
 
           <div className="flex items-start justify-between">
             <div className="flex items-center gap-3">
-              <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-orange-500/10">
-                <BarChart3 className="h-5 w-5 text-orange-500" />
+              <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-primary/10">
+                <BarChart3 className="h-5 w-5 text-primary" />
               </div>
               <div>
                 <h1 className="text-2xl font-bold tracking-tight">PostHog Analytics</h1>
@@ -33,7 +33,7 @@ export default function PostHogAnalyticsDocPage() {
                 </p>
               </div>
             </div>
-            <Badge variant="outline" className="border-orange-500/30 text-orange-500 bg-orange-500/5">
+            <Badge variant="outline" className="border-primary/30 text-primary bg-primary/5">
               Reference Guide
             </Badge>
           </div>

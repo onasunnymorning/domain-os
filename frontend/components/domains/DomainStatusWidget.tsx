@@ -131,7 +131,7 @@ export function DomainStatusWidget({ status, domainName }: Props) {
             {status.OK && !hasAnyProhibition && !hasPending && (
               <Tooltip>
                 <TooltipTrigger asChild>
-                  <div className="flex items-center gap-2 text-stone-600 bg-stone-50 px-3 py-1.5 rounded-md border border-stone-200 cursor-help">
+                  <div className="flex items-center gap-2 text-muted-foreground bg-muted px-3 py-1.5 rounded-md border border-border cursor-help">
                     <span className="font-semibold text-sm">Active / OK</span>
                   </div>
                 </TooltipTrigger>
@@ -144,7 +144,7 @@ export function DomainStatusWidget({ status, domainName }: Props) {
             {status.Inactive && (
               <Tooltip>
                 <TooltipTrigger asChild>
-                  <div className="flex items-center gap-2 text-amber-600 bg-amber-50 px-3 py-1.5 rounded-md border border-amber-200 cursor-help">
+                  <div className="flex items-center gap-2 text-warning bg-warning/10 px-3 py-1.5 rounded-md border border-warning/30 cursor-help">
                     <AlertCircle className="h-5 w-5" />
                     <span className="font-semibold text-sm">Inactive</span>
                   </div>
@@ -165,7 +165,7 @@ export function DomainStatusWidget({ status, domainName }: Props) {
             {status.PendingCreate && (
               <Tooltip>
                 <TooltipTrigger asChild>
-                  <Badge variant="secondary" className="flex gap-1 bg-blue-100 text-blue-800 border-blue-200 cursor-help">
+                  <Badge variant="secondary" className="flex gap-1 bg-info/10 text-info border-info/30 cursor-help">
                     <Clock className="w-3 h-3" /> Pending Create
                   </Badge>
                 </TooltipTrigger>
@@ -178,7 +178,7 @@ export function DomainStatusWidget({ status, domainName }: Props) {
             {status.PendingUpdate && (
               <Tooltip>
                 <TooltipTrigger asChild>
-                  <Badge variant="secondary" className="flex gap-1 bg-blue-100 text-blue-800 border-blue-200 cursor-help">
+                  <Badge variant="secondary" className="flex gap-1 bg-info/10 text-info border-info/30 cursor-help">
                     <Clock className="w-3 h-3" /> Pending Update
                   </Badge>
                 </TooltipTrigger>
@@ -204,7 +204,7 @@ export function DomainStatusWidget({ status, domainName }: Props) {
             {status.PendingTransfer && (
               <Tooltip>
                 <TooltipTrigger asChild>
-                  <Badge variant="secondary" className="flex gap-1 bg-amber-100 text-amber-800 border-amber-200 cursor-help">
+                  <Badge variant="secondary" className="flex gap-1 bg-warning/10 text-warning border-warning/30 cursor-help">
                     <Clock className="w-3 h-3" /> Pending Transfer
                   </Badge>
                 </TooltipTrigger>
@@ -217,7 +217,7 @@ export function DomainStatusWidget({ status, domainName }: Props) {
             {status.PendingRenew && (
               <Tooltip>
                 <TooltipTrigger asChild>
-                  <Badge variant="secondary" className="flex gap-1 bg-blue-100 text-blue-800 border-blue-200 cursor-help">
+                  <Badge variant="secondary" className="flex gap-1 bg-info/10 text-info border-info/30 cursor-help">
                     <Clock className="w-3 h-3" /> Pending Renew
                   </Badge>
                 </TooltipTrigger>
@@ -230,7 +230,7 @@ export function DomainStatusWidget({ status, domainName }: Props) {
             {status.PendingRestore && (
               <Tooltip>
                 <TooltipTrigger asChild>
-                  <Badge variant="secondary" className="flex gap-1 bg-blue-100 text-blue-800 border-blue-200 cursor-help">
+                  <Badge variant="secondary" className="flex gap-1 bg-info/10 text-info border-info/30 cursor-help">
                     <Clock className="w-3 h-3" /> Pending Restore
                   </Badge>
                 </TooltipTrigger>
@@ -330,7 +330,7 @@ export function DomainStatusWidget({ status, domainName }: Props) {
                       <td 
                         className={`px-3 py-2 text-center transition-colors ${
                           isEditable 
-                            ? "cursor-pointer hover:bg-red-50/50 dark:hover:bg-red-950/20 active:bg-red-100/50" 
+                            ? "cursor-pointer hover:bg-destructive/10 active:bg-destructive/10" 
                             : ""
                         }`}
                         onClick={handleClientClick}
@@ -345,7 +345,7 @@ export function DomainStatusWidget({ status, domainName }: Props) {
                                 onClick={handleClientClick}
                               >
                                 {row.client ? (
-                                  <LockKeyhole className="w-4 h-4 text-red-500 transition-transform duration-200 hover:scale-110" aria-label={clientTitle} />
+                                  <LockKeyhole className="w-4 h-4 text-destructive transition-transform duration-200 hover:scale-110" aria-label={clientTitle} />
                                 ) : (
                                   <UnlockKeyhole className="w-4 h-4 text-muted-foreground/30 transition-transform duration-200 hover:scale-110" aria-label={clientTitle} />
                                 )}
@@ -355,7 +355,7 @@ export function DomainStatusWidget({ status, domainName }: Props) {
                               <div className="font-semibold">{clientTitle}</div>
                               <div className="text-muted-foreground">{clientDesc}</div>
                               {isEditable && (
-                                <div className="mt-1.5 text-[10px] font-medium text-red-500">
+                                <div className="mt-1.5 text-[10px] font-medium text-destructive">
                                   Click to {row.client ? "allow" : "prohibit"} {row.label.toLowerCase()} operations
                                 </div>
                               )}
@@ -366,7 +366,7 @@ export function DomainStatusWidget({ status, domainName }: Props) {
                       <td 
                         className={`px-3 py-2 text-center transition-colors ${
                           isEditable 
-                            ? "cursor-pointer hover:bg-red-50/50 dark:hover:bg-red-950/20 active:bg-red-100/50" 
+                            ? "cursor-pointer hover:bg-destructive/10 active:bg-destructive/10" 
                             : ""
                         }`}
                         onClick={handleServerClick}
@@ -381,7 +381,7 @@ export function DomainStatusWidget({ status, domainName }: Props) {
                                 onClick={handleServerClick}
                               >
                                 {row.server ? (
-                                  <LockKeyhole className="w-4 h-4 text-red-500 transition-transform duration-200 hover:scale-110" aria-label={serverTitle} />
+                                  <LockKeyhole className="w-4 h-4 text-destructive transition-transform duration-200 hover:scale-110" aria-label={serverTitle} />
                                 ) : (
                                   <UnlockKeyhole className="w-4 h-4 text-muted-foreground/30 transition-transform duration-200 hover:scale-110" aria-label={serverTitle} />
                                 )}
@@ -391,7 +391,7 @@ export function DomainStatusWidget({ status, domainName }: Props) {
                               <div className="font-semibold">{serverTitle}</div>
                               <div className="text-muted-foreground">{serverDesc}</div>
                               {isEditable && (
-                                <div className="mt-1.5 text-[10px] font-medium text-red-500">
+                                <div className="mt-1.5 text-[10px] font-medium text-destructive">
                                   Click to {row.server ? "allow" : "prohibit"} {row.label.toLowerCase()} operations
                                 </div>
                               )}
@@ -420,12 +420,12 @@ export function DomainStatusWidget({ status, domainName }: Props) {
             <AlertDialogTitle className="flex items-center gap-2 text-lg">
               {pendingStatusToggle?.newValue ? (
                 <>
-                  <LockKeyhole className="w-5 h-5 text-red-500" />
+                  <LockKeyhole className="w-5 h-5 text-destructive" />
                   Enable {pendingStatusToggle?.label}?
                 </>
               ) : (
                 <>
-                  <UnlockKeyhole className="w-5 h-5 text-zinc-500" />
+                  <UnlockKeyhole className="w-5 h-5 text-muted-foreground" />
                   Disable {pendingStatusToggle?.label}?
                 </>
               )}
@@ -450,7 +450,7 @@ export function DomainStatusWidget({ status, domainName }: Props) {
                 handleConfirmToggle();
               }}
               disabled={isUpdating}
-              className={pendingStatusToggle?.newValue ? "bg-red-600 hover:bg-red-700 text-white" : "bg-zinc-900 hover:bg-zinc-800 text-white dark:bg-zinc-50 dark:hover:bg-zinc-200 dark:text-zinc-900"}
+              className={pendingStatusToggle?.newValue ? "bg-destructive hover:bg-destructive/90 text-destructive-foreground" : "bg-foreground hover:bg-foreground/90 text-background"}
             >
               {isUpdating ? (
                 <>

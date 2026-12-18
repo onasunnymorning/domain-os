@@ -236,7 +236,7 @@ export function IANARegistrarsTab() {
           href="https://www.iana.org/assignments/registrar-ids/registrar-ids.xhtml"
           target="_blank"
           rel="noopener noreferrer"
-          className="text-blue-600 hover:underline"
+          className="text-info hover:underline"
         >
           IANA Registrar IDs Registry
         </a>
@@ -246,7 +246,7 @@ export function IANARegistrarsTab() {
       <Card>
         <CardContent className="pt-6">
           {error && (
-            <div className="text-center py-8 text-red-600">
+            <div className="text-center py-8 text-destructive">
               Error loading registrars: {error.message}
             </div>
           )}
@@ -315,7 +315,7 @@ export function IANARegistrarsTab() {
                                 href={registrar.RdapURL}
                                 target="_blank"
                                 rel="noopener noreferrer"
-                                className="text-blue-600 hover:underline text-sm"
+                                className="text-info hover:underline text-sm"
                               >
                                 {registrar.RdapURL}
                               </a>

@@ -745,7 +745,7 @@ export function PhaseCreateConversation({ tldName, open, onClose, existingPhases
                 onClick={() => dispatch({ type: 'SET_PHASE_TYPE', phaseType: 'GA' })}
                 className="text-left rounded-lg border-2 border-border/60 hover:border-primary/50 hover:bg-primary/5 p-3 transition-all duration-200 group"
               >
-                <div className="text-sm font-semibold text-orange-600 dark:text-orange-400 group-hover:text-primary">GA Phase</div>
+                <div className="text-sm font-semibold text-primary group-hover:text-primary">GA Phase</div>
                 <p className="text-[11px] text-muted-foreground mt-1 leading-relaxed">
                   General Availability — only one active at a time, continuous timeline, no overlaps.
                 </p>
@@ -947,7 +947,7 @@ export function PhaseCreateConversation({ tldName, open, onClose, existingPhases
           )}
 
           {continuityInfo && pastStep('start-date') && (
-            <div className="ml-10 flex items-center gap-2 text-xs text-emerald-600 dark:text-emerald-400">
+            <div className="ml-10 flex items-center gap-2 text-xs text-success">
               <CheckCircle2 className="h-3 w-3" />
               {continuityInfo}
             </div>
@@ -1308,7 +1308,7 @@ export function PhaseCreateConversation({ tldName, open, onClose, existingPhases
                     </SelectContent>
                   </Select>
                   {lifecyclePolicies.error && (
-                    <p className="text-[11px] text-red-700 dark:text-red-400">Could not read the lifecycle policies; {STANDARD_LIFECYCLE_POLICY} applies.</p>
+                    <p className="text-[11px] text-destructive">Could not read the lifecycle policies; {STANDARD_LIFECYCLE_POLICY} applies.</p>
                   )}
                   <Button
                     size="sm"
@@ -1448,7 +1448,7 @@ export function PhaseCreateConversation({ tldName, open, onClose, existingPhases
               </SystemBubble>
 
               {state.pricingWarning && (
-                <div className="ml-10 flex items-start gap-2 text-xs text-amber-600 dark:text-amber-400 bg-amber-50 dark:bg-amber-950/30 rounded-lg p-2.5 border border-amber-200 dark:border-amber-800">
+                <div className="ml-10 flex items-start gap-2 text-xs text-warning bg-warning/10 rounded-lg p-2.5 border border-warning/30">
                   <AlertTriangle className="h-3.5 w-3.5 shrink-0 mt-0.5" />
                   <div>
                     <p className="font-medium">Some settings could not be saved:</p>

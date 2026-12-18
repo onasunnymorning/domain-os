@@ -40,15 +40,15 @@ import { getWorkflowRegistry } from '@/lib/api/workflows';
 function getStatusIcon(status: WorkflowStatus, size = 'size-3.5') {
   switch (status) {
     case 'RUNNING':
-      return <Activity className={`${size} animate-pulse text-blue-500`} />;
+      return <Activity className={`${size} animate-pulse text-info`} />;
     case 'COMPLETED':
-      return <CheckCircle2 className={`${size} text-green-500`} />;
+      return <CheckCircle2 className={`${size} text-success`} />;
     case 'FAILED':
     case 'TIMED_OUT':
     case 'TERMINATED':
-      return <XCircle className={`${size} text-red-500`} />;
+      return <XCircle className={`${size} text-destructive`} />;
     case 'CANCELED':
-      return <AlertTriangle className={`${size} text-amber-500`} />;
+      return <AlertTriangle className={`${size} text-warning`} />;
     default:
       return <Clock className={`${size} text-muted-foreground`} />;
   }
@@ -93,9 +93,9 @@ function getPillColor(runs: WorkflowRun[]): string {
     (r) => r.status === 'FAILED' || r.status === 'TIMED_OUT' || r.status === 'TERMINATED'
   );
 
-  if (hasRunning) return 'bg-blue-600 hover:bg-blue-700 text-white';
-  if (hasFailed) return 'bg-amber-500 hover:bg-amber-600 text-white';
-  return 'bg-green-600 hover:bg-green-700 text-white';
+  if (hasRunning) return 'bg-info hover:bg-info text-info-foreground';
+  if (hasFailed) return 'bg-warning hover:bg-warning text-warning-foreground';
+  return 'bg-success hover:bg-success text-success-foreground';
 }
 
 // =============================================================================

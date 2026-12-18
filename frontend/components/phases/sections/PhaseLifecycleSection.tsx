@@ -53,7 +53,7 @@ export function PhaseLifecycleSection({ phase, tldName, onRefetch }: PhaseLifecy
     <div className="space-y-4">
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-2">
-          <Clock className="h-4 w-4 text-orange-600" />
+          <Clock className="h-4 w-4 text-primary" />
           <span className="text-sm font-semibold">Lifecycle policy</span>
         </div>
         {!isEditing ? (
@@ -114,7 +114,7 @@ export function PhaseLifecycleSection({ phase, tldName, onRefetch }: PhaseLifecy
               <div className="w-32 text-xs text-muted-foreground truncate">{d.label}</div>
               <div className="flex-1 h-4 bg-muted/40 rounded-full overflow-hidden">
                 <div
-                  className="h-full bg-gradient-to-r from-orange-400/70 to-orange-500/70 rounded-full transition-all duration-300"
+                  className="h-full bg-gradient-to-r from-primary/70 to-primary/70 rounded-full transition-all duration-300"
                   style={{ width: `${(val / maxDays) * 100}%` }}
                 />
               </div>

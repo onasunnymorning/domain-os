@@ -187,7 +187,7 @@ export function PhaseDetailDrawer({ phase, open, onClose, tldName, allPhases = [
                   <div className="border-t" />
                   <div className="space-y-2">
                     <div className="flex items-center gap-2">
-                      <Tag className="h-4 w-4 text-orange-600" />
+                      <Tag className="h-4 w-4 text-primary" />
                       <span className="text-sm font-semibold">Premium List</span>
                     </div>
                     <Badge variant="outline" className="text-sm font-mono">{phaseData.premiumListName}</Badge>
@@ -239,7 +239,7 @@ export function PhaseDetailDrawer({ phase, open, onClose, tldName, allPhases = [
           <div className="py-4 space-y-4">
             <Button
               variant="secondary"
-              className="w-full flex justify-center text-orange-600 bg-orange-50 hover:bg-orange-100 hover:text-orange-700 border border-orange-200"
+              className="w-full flex justify-center text-primary bg-primary/10 hover:bg-primary/10 hover:text-primary border border-primary/30"
               onClick={() => {
                 const now = new Date();
                 now.setSeconds(now.getSeconds() + 1);
@@ -278,7 +278,7 @@ export function PhaseDetailDrawer({ phase, open, onClose, tldName, allPhases = [
             <AlertDialogAction
               onClick={handleEndPhase}
               disabled={isEnding || !endDate}
-              className="bg-orange-600 hover:bg-orange-700"
+              className="bg-primary hover:bg-primary"
             >
               {isEnding ? 'Setting End Date...' : 'Set End Date'}
             </AlertDialogAction>

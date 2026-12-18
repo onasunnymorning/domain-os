@@ -187,7 +187,7 @@ function VersionTable({
                 {v.material === 'openpgp-public' ? (
                   <span className="text-muted-foreground">not needed</span>
                 ) : v.lastProbeAt ? (
-                  <span className={v.lastProbeOk ? 'text-emerald-600' : 'text-red-600'}>
+                  <span className={v.lastProbeOk ? 'text-success' : 'text-destructive'}>
                     {v.lastProbeOk ? 'passed' : 'failed'} {new Date(v.lastProbeAt).toLocaleString()}
                   </span>
                 ) : (

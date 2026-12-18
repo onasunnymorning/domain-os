@@ -253,7 +253,7 @@ export function StateDiffModal({
             >
               {keyChanges.length === 0 ? (
                 <div className="flex flex-col items-center justify-center py-12 text-center border border-dashed rounded-md bg-muted/20">
-                  <CheckCircle2 className="h-8 w-8 text-emerald-500 mb-2" />
+                  <CheckCircle2 className="h-8 w-8 text-success mb-2" />
                   <p className="font-medium text-sm text-foreground">No differences found</p>
                   <p className="text-xs text-muted-foreground mt-1">
                     The before and after states are identical.
@@ -272,18 +272,18 @@ export function StateDiffModal({
                     </thead>
                     <tbody className="divide-y divide-border font-mono">
                       {keyChanges.map((change) => {
-                        let badgeColor = "bg-amber-100 text-amber-800 dark:bg-amber-950/40 dark:text-amber-400 border-amber-200/50";
+                        let badgeColor = "bg-warning/10 text-warning border-warning/30";
                         let beforeBg = "";
                         let afterBg = "";
                         let changeLabel = "Modified";
 
                         if (change.type === "added") {
-                          badgeColor = "bg-emerald-100 text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-400 border-emerald-200/50";
-                          afterBg = "bg-emerald-50 dark:bg-emerald-950/10 text-emerald-600 dark:text-emerald-400";
+                          badgeColor = "bg-success/10 text-success border-success/30";
+                          afterBg = "bg-success/10 text-success";
                           changeLabel = "Added";
                         } else if (change.type === "removed") {
-                          badgeColor = "bg-red-100 text-red-800 dark:bg-red-950/40 dark:text-red-400 border-red-200/50";
-                          beforeBg = "bg-red-50 dark:bg-red-950/10 text-red-600 dark:text-red-400 line-through decoration-red-400/50";
+                          badgeColor = "bg-destructive/10 text-destructive border-destructive/30";
+                          beforeBg = "bg-destructive/10 text-destructive line-through decoration-destructive/50";
                           changeLabel = "Removed";
                         } else {
                           beforeBg = "text-muted-foreground/80";
@@ -324,35 +324,35 @@ export function StateDiffModal({
             {/* TAB: Full JSON Diff */}
             <TabsContent
               value="json"
-              className="flex-1 overflow-auto rounded-md bg-zinc-950 border border-zinc-800 p-2 scrollbar-thin mt-0"
+              className="dark flex-1 overflow-auto rounded-md bg-surface-lowest border border-border p-2 scrollbar-thin mt-0"
             >
-              <pre className="text-zinc-100 text-[11px] font-mono leading-relaxed select-text min-h-full">
+              <pre className="text-foreground text-[11px] font-mono leading-relaxed select-text min-h-full">
                 <code>
                   {lineDiff.map((line, idx) => {
-                    let lineClass = "text-zinc-400";
+                    let lineClass = "text-muted-foreground";
                     let bgClass = "";
                     let prefix = "  ";
 
                     if (line.type === "added") {
-                      lineClass = "text-emerald-400 font-medium";
-                      bgClass = "bg-emerald-950/30 border-l-2 border-emerald-500 pl-0.5";
+                      lineClass = "text-success font-medium";
+                      bgClass = "bg-success/10 border-l-2 border-success/60 pl-0.5";
                       prefix = "+ ";
                     } else if (line.type === "removed") {
-                      lineClass = "text-red-400 font-medium";
-                      bgClass = "bg-red-950/30 border-l-2 border-red-500 pl-0.5";
+                      lineClass = "text-destructive font-medium";
+                      bgClass = "bg-destructive/10 border-l-2 border-destructive/60 pl-0.5";
                       prefix = "- ";
                     }
 
                     return (
                       <div
                         key={idx}
-                        className={`flex items-start ${bgClass} hover:bg-zinc-900/50 py-0.5`}
+                        className={`flex items-start ${bgClass} hover:bg-surface-high/50 py-0.5`}
                       >
                         {/* Line numbers (not selectable) */}
-                        <span className="w-10 text-right pr-3 select-none text-zinc-600 text-[10px] tabular-nums font-sans shrink-0">
+                        <span className="w-10 text-right pr-3 select-none text-muted-foreground text-[10px] tabular-nums font-sans shrink-0">
                           {line.oldLineNumber || ""}
                         </span>
-                        <span className="w-10 text-right pr-3 select-none text-zinc-600 text-[10px] tabular-nums font-sans border-r border-zinc-800 shrink-0">
+                        <span className="w-10 text-right pr-3 select-none text-muted-foreground text-[10px] tabular-nums font-sans border-r border-border shrink-0">
                           {line.newLineNumber || ""}
                         </span>
                         {/* Content */}
