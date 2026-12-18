@@ -6,6 +6,7 @@
 import type { PortfolioAnalytics } from '@/lib/api/analytics';
 import type { TLD } from '@/lib/api/tlds';
 import type { Phase } from '@/lib/types/phase';
+import { toCSV } from './table';
 import { formatPrice, tldTypeLabel } from './tldFacts';
 
 export type TLDStatus = 'GA' | 'Launch' | 'none';
@@ -94,36 +95,11 @@ export function filterTLDRows(rows: TLDRow[], f: TLDFilter): TLDRow[] {
   );
 }
 
-export interface FacetOption {
-  value: string;
-  label: string;
-  count: number;
-}
-
-/** The values a facet offers, each with how many TLDs carry it, most first. */
-export function facet(rows: TLDRow[], value: (r: TLDRow) => string, label: (v: string) => string): FacetOption[] {
-  const counts = new Map<string, number>();
-  for (const r of rows) counts.set(value(r), (counts.get(value(r)) ?? 0) + 1);
-  return [...counts.entries()]
-    .map(([v, count]) => ({ value: v, label: label(v), count }))
-    .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label));
-}
-
-/**
- * A cell for a CSV file. Quoted when it holds a comma, a quote or a line
- * break, and never allowed to open with a character a spreadsheet would run
- * as a formula.
- */
-function csvCell(value: string | number | null): string {
-  let text = value === null ? '' : String(value);
-  if (typeof value === 'string' && /^[=+\-@\t\r]/.test(text)) text = `'${text}`;
-  return /[",\n\r]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
-}
-
 export function tldRowsToCSV(rows: TLDRow[]): string {
   const header = ['TLD', 'Type', 'Status', 'Phase', 'Domains', '30d net adds', 'Registrars', 'DNS', 'Create / Renew', 'Premium list'];
-  const lines = rows.map((r) =>
-    [
+  return toCSV(
+    header,
+    rows.map((r) => [
       r.name,
       r.typeLabel,
       STATUS_LABEL[r.status],
@@ -134,9 +110,6 @@ export function tldRowsToCSV(rows: TLDRow[]): string {
       DNS_LABEL[r.dns],
       r.createRenew,
       r.premiumList,
-    ]
-      .map(csvCell)
-      .join(',')
+    ])
   );
-  return [header.join(','), ...lines].join('\r\n') + '\r\n';
 }

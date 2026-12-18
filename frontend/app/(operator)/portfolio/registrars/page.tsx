@@ -1,9 +1,11 @@
-import { ViewNotBuilt } from '@/components/portfolio/ViewNotBuilt';
+import { Suspense } from 'react';
+import { RegistrarsDirectory } from '@/components/portfolio/RegistrarsDirectory';
 
-export default function PortfolioRegistrarsPage() {
+export default function RegistrarsDirectoryPage() {
+  // The filter is read from the address, which is only known in the browser.
   return (
-    <ViewNotBuilt title="Registrars Directory">
-      The registrars accredited in your TLDs: domains, 30-day net adds and standing.
-    </ViewNotBuilt>
+    <Suspense fallback={null}>
+      <RegistrarsDirectory />
+    </Suspense>
   );
 }

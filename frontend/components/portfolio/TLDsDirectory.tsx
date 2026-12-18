@@ -1,8 +1,8 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useMemo } from 'react';
 import Link from 'next/link';
-import { usePathname, useRouter, useSearchParams } from 'next/navigation';
+import { useRouter } from 'next/navigation';
 import { Download, X } from 'lucide-react';
 import {
   DataRefusal,
@@ -17,65 +17,22 @@ import {
   type EditorialColumn,
 } from '@/components/editorial';
 import { Skeleton } from '@/components/ui/skeleton';
+import { useAddressFilter } from '@/lib/hooks/useAddressFilter';
 import { TLD_DIRECTORY_LIMIT, useTLDDirectory } from '@/lib/hooks/useTLDDirectory';
 import { formatCount } from '@/lib/portfolio/format';
+import { downloadCSV, facet, facetOptions } from '@/lib/portfolio/table';
 import {
   DNS_LABEL,
   STATUS_LABEL,
-  facet,
   filterTLDRows,
-  isFiltered,
   tldRowsToCSV,
   type DNSState,
-  type FacetOption,
-  type TLDFilter,
   type TLDRow,
   type TLDStatus,
 } from '@/lib/portfolio/tldDirectory';
 import { tldTypeLabel } from '@/lib/portfolio/tldFacts';
 
 const FILTER_KEYS = ['q', 'type', 'status', 'dns'] as const;
-
-/** The filter is kept in the address, so a filtered directory can be pinned, shared and returned to. */
-function useTLDFilter() {
-  const router = useRouter();
-  const pathname = usePathname();
-  const params = useSearchParams();
-
-  const filter: TLDFilter = useMemo(
-    () => ({
-      q: params.get('q') ?? '',
-      type: params.get('type') ?? '',
-      status: params.get('status') ?? '',
-      dns: params.get('dns') ?? '',
-    }),
-    [params]
-  );
-
-  const query = useCallback((f: TLDFilter) => {
-    const next = new URLSearchParams();
-    for (const key of FILTER_KEYS) if (f[key]) next.set(key, f[key]);
-    const text = next.toString();
-    return text ? `?${text}` : '';
-  }, []);
-
-  const setFilter = useCallback(
-    (change: Partial<TLDFilter>) =>
-      router.replace(`${pathname}${query({ ...filter, ...change })}`, { scroll: false }),
-    [router, pathname, query, filter]
-  );
-
-  return { filter, setFilter, href: `${pathname}${query(filter)}` };
-}
-
-function download(filename: string, text: string) {
-  const url = URL.createObjectURL(new Blob([text], { type: 'text/csv;charset=utf-8' }));
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  a.click();
-  URL.revokeObjectURL(url);
-}
 
 const dash = <span className="text-muted-foreground">—</span>;
 
@@ -87,13 +44,6 @@ function Net30({ row }: { row: TLDRow }) {
   return row.net30 === null ? dash : <Delta value={row.net30} />;
 }
 
-function facetOptions(all: string, options: FacetOption[], total: number) {
-  return [
-    { value: '', label: all, hint: String(total) },
-    ...options.map((o) => ({ value: o.value, label: o.label, hint: String(o.count) })),
-  ];
-}
-
 /**
  * Every TLD of the portfolio side by side: how many domains, how it moved in
  * the last 30 days, what it costs and how it is set up. Read-only; a row opens
@@ -102,32 +52,11 @@ function facetOptions(all: string, options: FacetOption[], total: number) {
  */
 export function TLDsDirectory() {
   const directory = useTLDDirectory();
-  const { filter: urlFilter, setFilter, href } = useTLDFilter();
+  const { filter, setFilter, reset, isFiltered: filtered, href, searchRef } = useAddressFilter(FILTER_KEYS);
   const router = useRouter();
-
-  // What is typed is kept here and copied to the address, never read back
-  // from it while the field has focus: the address changes a moment after each
-  // keystroke, and a field fed from it would lose the letters typed meanwhile.
-  // The address still wins when it changes from elsewhere (Reset, a pin, the
-  // back button).
-  const [typed, setTyped] = useState(urlFilter.q);
-  const searchRef = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!searchRef.current?.contains(document.activeElement)) setTyped(urlFilter.q);
-  }, [urlFilter.q]);
-  const filter = useMemo(() => ({ ...urlFilter, q: typed }), [urlFilter, typed]);
-  const search = (q: string) => {
-    setTyped(q);
-    setFilter({ q });
-  };
-  const reset = () => {
-    setTyped('');
-    setFilter({ q: '', type: '', status: '', dns: '' });
-  };
 
   const { rows } = directory;
   const shown = useMemo(() => filterTLDRows(rows, filter), [rows, filter]);
-  const filtered = isFiltered(filter);
 
   const types = useMemo(() => facet(rows, (r) => r.type, tldTypeLabel), [rows]);
   const statuses = useMemo(() => facet(rows, (r) => r.status, (v) => STATUS_LABEL[v as TLDStatus]), [rows]);
@@ -207,7 +136,7 @@ export function TLDsDirectory() {
             <button
               type="button"
               disabled={shown.length === 0}
-              onClick={() => download('tlds.csv', tldRowsToCSV(shown))}
+              onClick={() => downloadCSV('tlds.csv', tldRowsToCSV(shown))}
               className="inline-flex items-center gap-1.5 rounded-sm text-sm text-muted-foreground transition-colors duration-(--duration-state-change) hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50"
             >
               <Download aria-hidden="true" className="size-4" />
@@ -225,27 +154,27 @@ export function TLDsDirectory() {
 
       <div className="flex flex-wrap items-center gap-x-6 gap-y-3 text-sm">
         <div ref={searchRef}>
-          <InlineSearch label="TLDs" value={typed} onChange={search} className="w-44" />
+          <InlineSearch label="TLDs" value={filter.q} onChange={(q) => setFilter({ q })} className="w-44" />
         </div>
         <InlineSelect
           label="Type"
           prefix="Type:"
           value={filter.type}
-          options={facetOptions('All', types, rows.length)}
+          options={facetOptions(types, rows.length)}
           onChange={(type) => setFilter({ type })}
         />
         <InlineSelect
           label="Status"
           prefix="Status:"
           value={filter.status}
-          options={facetOptions('All', statuses, rows.length)}
+          options={facetOptions(statuses, rows.length)}
           onChange={(status) => setFilter({ status })}
         />
         <InlineSelect
           label="DNS"
           prefix="DNS:"
           value={filter.dns}
-          options={facetOptions('All', dns, rows.length)}
+          options={facetOptions(dns, rows.length)}
           onChange={(value) => setFilter({ dns: value })}
         />
         {filtered && (
