@@ -6,8 +6,9 @@
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, monospace;
+  --font-headline: var(--font-mulish), var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
   --color-sidebar-ring: var(--sidebar-ring);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
@@ -25,6 +26,7 @@
   --color-input: var(--input);
   --color-border: var(--border);
   --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
   --color-accent-foreground: var(--accent-foreground);
   --color-accent: var(--accent);
   --color-muted-foreground: var(--muted-foreground);
@@ -47,149 +49,245 @@
   --color-error-foreground: var(--error-foreground);
   --color-accent-cool: var(--accent-cool);
   --color-accent-cool-foreground: var(--accent-cool-foreground);
-  --radius-sm: calc(var(--radius) - 4px);
-  --radius-md: calc(var(--radius) - 2px);
-  --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) + 4px);
+
+  /* Surface ladder and outlines from docs/ui/DESIGN.md. Ground is `background`;
+     each step up is one level of elevation. Hierarchy comes from these tones and
+     hairlines, not from shadows. */
+  --color-surface-lowest: var(--surface-lowest);
+  --color-surface-low: var(--surface-low);
+  --color-surface-mid: var(--surface-mid);
+  --color-surface-high: var(--surface-high);
+  --color-surface-highest: var(--surface-highest);
+  --color-outline: var(--outline);
+  --color-outline-variant: var(--outline-variant);
+  --color-primary-container: var(--primary-container);
+  --color-primary-container-foreground: var(--primary-container-foreground);
+  --color-success-container: var(--success-container);
+  --color-success-container-foreground: var(--success-container-foreground);
+  --color-warning-container: var(--warning-container);
+  --color-warning-container-foreground: var(--warning-container-foreground);
+  --color-error-container: var(--error-container);
+  --color-error-container-foreground: var(--error-container-foreground);
+
+  /* Radii. DESIGN.md asks for 8px on buttons and inputs and 12px on cards and
+     tiles. The shadcn primitives put `rounded-md` on the former and
+     `rounded-lg`/`rounded-xl` on the latter, so the scale is mapped to what the
+     primitives use, not to the names in the design file. */
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-xl: 16px;
+
+  /* Type scale (DESIGN.md, "Typography"). Font family is chosen with
+     font-headline / font-sans / font-mono alongside. */
+  --text-display-lg: 40px;
+  --text-display-lg--line-height: 48px;
+  --text-display-lg--letter-spacing: -0.5px;
+  --text-display-lg--font-weight: 700;
+  --text-headline-lg: 32px;
+  --text-headline-lg--line-height: 38px;
+  --text-headline-lg--letter-spacing: -0.25px;
+  --text-headline-lg--font-weight: 700;
+  --text-headline-md: 22px;
+  --text-headline-md--line-height: 28px;
+  --text-headline-md--letter-spacing: -0.1px;
+  --text-headline-md--font-weight: 700;
+  --text-title-md: 16px;
+  --text-title-md--line-height: 22px;
+  --text-title-md--font-weight: 600;
+  --text-body-md: 14px;
+  --text-body-md--line-height: 21px;
+  --text-body-sm: 13px;
+  --text-body-sm--line-height: 18px;
+  --text-label-lg: 14px;
+  --text-label-lg--line-height: 18px;
+  --text-label-lg--letter-spacing: 0.1px;
+  --text-label-lg--font-weight: 600;
+  --text-label-md: 12px;
+  --text-label-md--line-height: 16px;
+  --text-label-md--letter-spacing: 0.2px;
+  --text-label-md--font-weight: 500;
+  --text-label-sm: 11px;
+  --text-label-sm--line-height: 14px;
+  --text-label-sm--letter-spacing: 0.3px;
+  --text-label-sm--font-weight: 500;
+  --text-mono-md: 13px;
+  --text-mono-md--line-height: 18px;
+  --text-mono-md--font-weight: 500;
+  --text-mono-sm: 11px;
+  --text-mono-sm--line-height: 14px;
+  --text-mono-sm--letter-spacing: 0.2px;
+  --text-mono-sm--font-weight: 500;
+
+  /* Motion (DESIGN.md, "Motion"). Use as ease-state-change with
+     duration-(--duration-state-change). */
+  --ease-state-change: ease-out;
+  --ease-surface-enter: cubic-bezier(0.2, 0, 0, 1);
+  --ease-surface-exit: cubic-bezier(0.3, 0, 1, 1);
 }
 
 :root {
-  --radius: 0.625rem;
-  /* Soft white background with warm tint */
-  --background: oklch(0.99 0.01 60);
-  --foreground: oklch(0.25 0.05 30);
-  
-  /* Cards with subtle warmth */
-  --card: oklch(1 0.005 50);
-  --card-foreground: oklch(0.25 0.05 30);
-  
-  /* Popovers */
-  --popover: oklch(1 0.005 50);
-  --popover-foreground: oklch(0.25 0.05 30);
-  
-  /* Sunset orange primary - soft and warm */
-  --primary: oklch(0.65 0.18 45);
-  --primary-foreground: oklch(0.99 0.01 60);
-  
-  /* Peachy secondary */
-  --secondary: oklch(0.95 0.04 50);
-  --secondary-foreground: oklch(0.35 0.08 35);
-  
-  /* Muted warm tones */
-  --muted: oklch(0.96 0.02 55);
-  --muted-foreground: oklch(0.50 0.06 40);
-  
-  /* Accent - slightly deeper orange */
-  --accent: oklch(0.92 0.06 48);
-  --accent-foreground: oklch(0.30 0.08 35);
-  
-  /* Destructive - red-orange */
-  --destructive: oklch(0.60 0.22 30);
-  
-  /* Borders with warm tint */
-  --border: oklch(0.90 0.03 50);
-  --input: oklch(0.90 0.03 50);
-  
-  /* Ring - sunset orange */
-  --ring: oklch(0.70 0.15 45);
-  
-  /* Chart colors - sunset palette */
-  --chart-1: oklch(0.70 0.20 45);  /* Sunset orange */
-  --chart-2: oklch(0.75 0.18 60);  /* Peachy pink */
-  --chart-3: oklch(0.68 0.22 35);  /* Deep orange */
-  --chart-4: oklch(0.80 0.15 55);  /* Light coral */
-  --chart-5: oklch(0.72 0.19 40);  /* Warm amber */
-  
-  /* Sidebar - soft white with warm undertone */
-  --sidebar: oklch(0.98 0.01 55);
-  --sidebar-foreground: oklch(0.30 0.06 35);
-  --sidebar-primary: oklch(0.65 0.18 45);
-  --sidebar-primary-foreground: oklch(0.99 0.01 60);
-  --sidebar-accent: oklch(0.94 0.04 50);
-  --sidebar-accent-foreground: oklch(0.35 0.08 35);
-  --sidebar-border: oklch(0.92 0.03 50);
-  --sidebar-ring: oklch(0.70 0.15 45);
+  /* Palette: "RSP Tranquil Cockpit", light. Source of truth is
+     docs/ui/DESIGN.md; the names on the left are the shadcn names the
+     primitives in components/ui already use, the comments name the design
+     token each one carries. */
+  --radius: 0.5rem;
 
-  /* Semantic colors - earthy light mode */
-  --success: oklch(0.55 0.16 155);
-  --success-foreground: oklch(0.98 0.01 155);
-  --warning: oklch(0.60 0.16 75);
-  --warning-foreground: oklch(0.98 0.01 75);
-  --info: oklch(0.55 0.12 230);
-  --info-foreground: oklch(0.98 0.01 230);
-  --error: oklch(0.55 0.20 25);
-  --error-foreground: oklch(0.98 0.01 25);
+  --duration-state-change: 120ms;
+  --duration-surface-enter: 220ms;
+  --duration-surface-exit: 150ms;
 
-  /* Cool accent */
-  --accent-cool: oklch(0.55 0.12 220);
-  --accent-cool-foreground: oklch(0.98 0.01 55);
+  /* IBM Plex Mono is gone; anything still asking for the console face gets
+     Geist Mono. */
+  --font-console: var(--font-geist-mono);
+
+  --background: #F8F9FF;            /* surface */
+  --foreground: #151C26;            /* on-surface */
+
+  /* Cards sit on the backdrop, so they are translucent: the sky reads through
+     without costing legibility. Popovers stay opaque. */
+  --card: rgb(255 255 255 / 0.74);  /* surface-container-lowest */
+  --card-foreground: #151C26;
+  --popover: #FFFFFF;               /* surface-container-lowest */
+  --popover-foreground: #151C26;
+
+  --primary: #355668;               /* primary (slate-ocean) */
+  --primary-foreground: #FFFFFF;
+  --primary-container: #4E6E81;
+  --primary-container-foreground: #D7EEFF;
+
+  --secondary: #E2E8F7;             /* surface-container-high: quiet buttons */
+  --secondary-foreground: #151C26;
+  --muted: #E7EEFD;                 /* surface-container */
+  --muted-foreground: #42474C;      /* on-surface-variant */
+  --accent: #DCE3F1;                /* surface-container-highest: hover */
+  --accent-foreground: #151C26;
+
+  --destructive: #974546;           /* error (terracotta) */
+  --destructive-foreground: #FFFFFF;
+
+  --border: rgb(194 199 204 / 0.6); /* outline-variant, hairline */
+  --input: rgb(194 199 204 / 0.9);
+  --ring: #4E6E81;
+
+  --surface-lowest: #FFFFFF;
+  --surface-low: #EFF3FF;
+  --surface-mid: #E7EEFD;
+  --surface-high: #E2E8F7;
+  --surface-highest: #DCE3F1;
+  --outline: #72787C;
+  --outline-variant: #C2C7CC;
+
+  /* Charts: primary, growth, caution, decline, neutral. */
+  --chart-1: #355668;
+  --chart-2: #406658;
+  --chart-3: #654E2C;
+  --chart-4: #974546;
+  --chart-5: #72787C;
+
+  --sidebar: transparent;
+  --sidebar-foreground: #151C26;
+  --sidebar-primary: #355668;
+  --sidebar-primary-foreground: #FFFFFF;
+  --sidebar-accent: #DCE3F1;
+  --sidebar-accent-foreground: #151C26;
+  --sidebar-border: rgb(194 199 204 / 0.6);
+  --sidebar-ring: #4E6E81;
+
+  --success: #406658;               /* secondary (eucalyptus sage): growth */
+  --success-foreground: #FFFFFF;
+  --success-container: #BFE9D7;
+  --success-container-foreground: #446A5C;
+  --warning: #654E2C;               /* tertiary (warm sand): caution, demo */
+  --warning-foreground: #FFFFFF;
+  --warning-container: #7F6642;
+  --warning-container-foreground: #FFE8CC;
+  --info: #4E6E81;                  /* primary-container */
+  --info-foreground: #FFFFFF;
+  --error: #974546;                 /* error (soft terracotta): decline */
+  --error-foreground: #FFFFFF;
+  --error-container: #FFDAD8;
+  --error-container-foreground: #792E30;
+
+  --accent-cool: #355668;
+  --accent-cool-foreground: #FFFFFF;
+
+  --backdrop-image: url("/backdrops/sky-clouds-light.jpg");
+  --backdrop-veil: rgb(248 249 255 / 0.35);
 }
 
 .dark {
-  /* ── Surfaces (elevation hierarchy) ── */
-  --background: oklch(0.20 0.04 35);
-  --foreground: oklch(0.90 0.015 50);
+  /* Palette: "RSP Tranquil Cockpit", dark. */
+  --background: #0D141E;            /* surface (twilight indigo-slate) */
+  --foreground: #DCE3F1;            /* on-surface */
 
-  /* Level 1: cards */
-  --card: oklch(0.25 0.05 38);
-  --card-foreground: oklch(0.90 0.015 50);
+  --card: rgb(21 28 38 / 0.72);     /* surface-container-low */
+  --card-foreground: #DCE3F1;
+  --popover: #232A35;               /* surface-container-high */
+  --popover-foreground: #DCE3F1;
 
-  /* Level 2: popovers, dropdowns */
-  --popover: oklch(0.28 0.045 38);
-  --popover-foreground: oklch(0.90 0.015 50);
+  --primary: #AACBE1;               /* primary (mist-blue) */
+  --primary-foreground: #113445;
+  --primary-container: #4E6E81;
+  --primary-container-foreground: #D7EEFF;
 
-  /* ── Primary (unchanged) ── */
-  --primary: oklch(0.72 0.20 48);
-  --primary-foreground: oklch(0.20 0.04 35);
+  --secondary: #232A35;             /* surface-container-high */
+  --secondary-foreground: #DCE3F1;
+  --muted: #19202A;                 /* surface-container */
+  --muted-foreground: #C2C7CC;      /* on-surface-variant */
+  --accent: #2E3540;                /* surface-container-highest */
+  --accent-foreground: #DCE3F1;
 
-  /* ── Surfaces & accents ── */
-  --secondary: oklch(0.32 0.06 40);
-  --secondary-foreground: oklch(0.90 0.015 50);
-  --muted: oklch(0.32 0.06 40);
-  --muted-foreground: oklch(0.68 0.06 48);
-  --accent: oklch(0.35 0.08 42);
-  --accent-foreground: oklch(0.90 0.015 50);
+  --destructive: #FFB3B1;           /* error */
+  --destructive-foreground: #5B181C;
 
-  /* ── Destructive ── */
-  --destructive: oklch(0.65 0.22 32);
+  --border: rgb(66 71 76 / 0.8);    /* outline-variant */
+  --input: rgb(66 71 76 / 0.95);
+  --ring: #AACBE1;
 
-  /* ── Borders (warm tint) ── */
-  --border: oklch(0.35 0.03 45 / 80%);
-  --input: oklch(0.40 0.03 45 / 80%);
+  --surface-lowest: #080F18;
+  --surface-low: #151C26;
+  --surface-mid: #19202A;
+  --surface-high: #232A35;
+  --surface-highest: #2E3540;
+  --outline: #8C9196;
+  --outline-variant: #42474C;
 
-  /* ── Ring ── */
-  --ring: oklch(0.70 0.18 46);
+  --chart-1: #AACBE1;
+  --chart-2: #A6CFBE;
+  --chart-3: #E2C197;
+  --chart-4: #FFB3B1;
+  --chart-5: #8C9196;
 
-  /* ── Charts: "Sunset Mesa" palette ── */
-  --chart-1: oklch(0.72 0.18 48);  /* Sunset orange */
-  --chart-2: oklch(0.70 0.10 170); /* Teal sage */
-  --chart-3: oklch(0.78 0.14 85);  /* Warm gold */
-  --chart-4: oklch(0.65 0.08 250); /* Slate lavender */
-  --chart-5: oklch(0.70 0.15 20);  /* Terracotta rose */
+  --sidebar: transparent;
+  --sidebar-foreground: #DCE3F1;
+  --sidebar-primary: #AACBE1;
+  --sidebar-primary-foreground: #113445;
+  --sidebar-accent: #2E3540;
+  --sidebar-accent-foreground: #DCE3F1;
+  --sidebar-border: rgb(66 71 76 / 0.8);
+  --sidebar-ring: #AACBE1;
 
-  /* ── Semantic colors: "Desert Dusk" ── */
-  --success: oklch(0.68 0.14 155);
-  --success-foreground: oklch(0.20 0.04 155);
-  --warning: oklch(0.75 0.14 75);
-  --warning-foreground: oklch(0.25 0.06 75);
-  --info: oklch(0.70 0.08 230);
-  --info-foreground: oklch(0.20 0.03 230);
-  --error: oklch(0.65 0.18 25);
-  --error-foreground: oklch(0.97 0.01 25);
+  --success: #A6CFBE;
+  --success-foreground: #0F372B;
+  --success-container: #2A5043;
+  --success-container-foreground: #98C1B0;
+  --warning: #E2C197;
+  --warning-foreground: #402D0E;
+  --warning-container: #7F6642;
+  --warning-container-foreground: #FFE8CC;
+  --info: #AACBE1;
+  --info-foreground: #113445;
+  --error: #FFB3B1;
+  --error-foreground: #5B181C;
+  --error-container: #792E30;
+  --error-container-foreground: #FFDAD8;
 
-  /* ── Cool accent ── */
-  --accent-cool: oklch(0.68 0.10 220);
-  --accent-cool-foreground: oklch(0.95 0.01 55);
+  --accent-cool: #AACBE1;
+  --accent-cool-foreground: #113445;
 
-  /* ── Sidebar ── */
-  --sidebar: oklch(0.22 0.04 36);
-  --sidebar-foreground: oklch(0.88 0.015 50);
-  --sidebar-primary: oklch(0.72 0.20 48);
-  --sidebar-primary-foreground: oklch(0.20 0.04 35);
-  --sidebar-accent: oklch(0.35 0.08 42);
-  --sidebar-accent-foreground: oklch(0.90 0.015 50);
-  --sidebar-border: oklch(0.35 0.03 45 / 80%);
-  --sidebar-ring: oklch(0.70 0.18 46);
+  --backdrop-image: url("/backdrops/twilight-horizon-dark.jpg");
+  --backdrop-veil: rgb(13 20 30 / 0.4);
 }
 
 @layer base {
@@ -197,7 +295,54 @@
     @apply border-border outline-ring/50;
   }
   body {
-    @apply bg-background text-foreground;
+    @apply bg-background text-foreground font-sans antialiased;
+  }
+  h1,
+  h2 {
+    @apply font-headline;
+  }
+}
+
+/* The atmospheric backdrop: one photograph per theme, fixed behind every page,
+   drifting slowly. The veil is the page surface at low opacity, which is what
+   keeps body text legible on top of it. See components/layout/Backdrop.tsx. */
+.app-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: -10;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.app-backdrop__image {
+  position: absolute;
+  inset: 0;
+  background-image: var(--backdrop-image);
+  background-size: cover;
+  background-position: center;
+  opacity: 0.95;
+  transform: scale(1.02);
+  animation: tranquil-drift 48s ease-in-out infinite alternate;
+}
+
+.app-backdrop__veil {
+  position: absolute;
+  inset: 0;
+  background-color: var(--backdrop-veil);
+}
+
+@keyframes tranquil-drift {
+  from {
+    transform: scale(1.02) translate3d(0, 0, 0);
+  }
+  to {
+    transform: scale(1.06) translate3d(-16px, -10px, 0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .app-backdrop__image {
+    animation: none;
   }
 }
 
