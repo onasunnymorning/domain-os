@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { usePathname } from 'next/navigation';
 import { NavRail } from '../NavRail';
 import { useShellStore } from '@/lib/stores/useShellStore';
+import { usePinsStore } from '@/lib/stores/usePinsStore';
 
 const initialState = useShellStore.getState();
 
@@ -129,5 +130,36 @@ describe('NavRail in a workspace without staff tools', () => {
     vi.mocked(usePathname).mockReturnValue('/tlds');
     render(<NavRail />);
     expect(screen.getByRole('link', { name: 'CO Registry home' })).toHaveAttribute('href', '/');
+  });
+});
+
+describe('NavRail pinned views', () => {
+  beforeEach(() => {
+    usePinsStore.setState({ pins: [] });
+    useShellStore.setState({
+      railCollapsed: false,
+      sectionOpen: { workspace: false, views: true, pinned: true },
+    });
+    vi.mocked(usePathname).mockReturnValue('/portfolio');
+  });
+
+  it('lists pins as links to the saved view', () => {
+    usePinsStore.setState({
+      pins: [{ href: '/portfolio?tld=club&period=90d', label: '.club · Last 90 days' }],
+    });
+    render(<NavRail />);
+    expect(screen.getByRole('link', { name: '.club · Last 90 days' })).toHaveAttribute(
+      'href',
+      '/portfolio?tld=club&period=90d'
+    );
+    expect(screen.queryByText(/Pin a view to keep/)).not.toBeInTheDocument();
+  });
+
+  it('removes a pin from the rail', async () => {
+    usePinsStore.setState({ pins: [{ href: '/portfolio', label: 'All TLDs · Month to date' }] });
+    render(<NavRail />);
+    await userEvent.click(screen.getByRole('button', { name: 'Unpin All TLDs · Month to date' }));
+    expect(usePinsStore.getState().pins).toEqual([]);
+    expect(screen.getByText(/Pin a view to keep/)).toBeInTheDocument();
   });
 });

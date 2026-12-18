@@ -7,6 +7,7 @@ import { ProtectedRoute } from '@/components/auth/protected-route';
 import { AgentPanel } from '@/components/agent/AgentPanel';
 import { WorkflowControlCenter } from '@/components/workflows/WorkflowControlCenter';
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet';
+import { usePinsStore } from '@/lib/stores/usePinsStore';
 import { useShellStore } from '@/lib/stores/useShellStore';
 import { workspaceForPath } from '@/lib/navigation/workspaces';
 import { Header } from './Header';
@@ -40,9 +41,10 @@ export function AppShell({ children, staffTools = true }: AppShellProps) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [agentPanelOpen, setAgentPanelOpen] = useState(false);
 
-  // The store skips hydration so the first render matches the server's.
+  // The stores skip hydration so the first render matches the server's.
   useEffect(() => {
     void useShellStore.persist.rehydrate();
+    void usePinsStore.persist.rehydrate();
   }, []);
 
   const bottomNav = workspace.views.length <= BOTTOM_NAV_MAX_VIEWS;

@@ -41,6 +41,31 @@ A panel that has to stay dark in both themes, such as the DNSSEC visualizer or t
 
 Two places still carry literal colours, both because the consumer cannot read a CSS variable: the Mermaid theme in `WorkflowDocViewer.tsx` (dark-palette hex values) and the Solarized console in `WorkflowControlCenter.tsx` (its own scheme, to be replaced when the admin pages are ported).
 
+## Building a view
+
+Views in the operator workspace are drawn as type over the backdrop, without cards. The pieces are in `frontend/components/editorial/`:
+
+| Component | For |
+|---|---|
+| `PageBar`, `PageBarDivider` | The line a view opens with: title, selectors, actions |
+| `InlineSelect` | A choice written into a line of text: TLD, period, comparison, a facet |
+| `InlineSearch` | Search without a box |
+| `MetricStat` | One figure, in three sizes (hero, co-hero, vital) |
+| `Delta` | A change, sage when good and terracotta when not |
+| `MoverRow` | A line of a movers list: holdings, share bar, movement |
+| `EditorialTable` | A hairline table for a directory |
+| `PinViewButton` | Save the view's address to the rail |
+| `NotBuiltYet` | Placeholder for a figure the backend cannot supply yet |
+| `DataRefusal` | What to show when figures could not be read |
+
+They know nothing about a route or an endpoint, because the admin and registrar workspaces are to be ported onto the same set.
+
+Three rules that go with them:
+
+- **The view lives in the address.** `usePortfolioView` reads and writes `?tld=&period=&compare=`. Build every link between operator views with its `hrefFor`, so the period survives a drill-down and the way back.
+- **A placeholder names what is missing.** Every `NotBuiltYet` takes an id from `frontend/lib/constants/notBuiltYet.ts`, the one list of what the backend still owes the interface.
+- **A new type size is registered.** `cn()` has to be told about each `--text-*` size (`frontend/lib/utils.ts`), or it will drop the size when a colour follows it. A test checks the list against the theme.
+
 ## The Stitch project
 
 Project "Registry Platform Design System", ID `3710785618252077842`. Screens are read with `npx @google/stitch get file <path> --project <id>`.

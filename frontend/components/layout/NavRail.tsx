@@ -2,11 +2,12 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { ChevronDown, ChevronRight, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
+import { ChevronDown, ChevronRight, PanelLeftClose, PanelLeftOpen, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { formatAppVersion } from '@/lib/env';
 import { AlpacaLogo } from '@/components/icons/AlpacaLogo';
 import { useShellStore, type RailSection } from '@/lib/stores/useShellStore';
+import { usePinsStore } from '@/lib/stores/usePinsStore';
 import { WORKSPACES, isViewActive, workspaceForPath } from '@/lib/navigation/workspaces';
 import { BrandMark } from './BrandMark';
 
@@ -140,9 +141,7 @@ export function NavRail({ onNavigate, onAskAlpaca, collapsible = true, className
             open={sectionOpen.pinned}
             onToggle={toggleSection}
           >
-            <p className="pl-3 text-label-sm text-muted-foreground/70">
-              Pin a view to keep its TLD and period here.
-            </p>
+            <PinnedViews onNavigate={onNavigate} />
           </RailSectionBlock>
         )}
       </div>
@@ -248,5 +247,56 @@ function RailSectionBlock({
         {children}
       </div>
     </div>
+  );
+}
+
+/**
+ * The user's pinned views. A pin is an address, so opening one is a plain
+ * link: the view comes back with the TLD, period and comparison it was saved
+ * with, showing today's figures.
+ */
+function PinnedViews({ onNavigate }: { onNavigate?: () => void }) {
+  const pins = usePinsStore((s) => s.pins);
+  const unpin = usePinsStore((s) => s.unpin);
+
+  if (pins.length === 0) {
+    return (
+      <p className="pl-3 text-label-sm text-muted-foreground/70">
+        Pin a view to keep its TLD and period here.
+      </p>
+    );
+  }
+
+  return (
+    <ul className="flex flex-col">
+      {pins.map((pin) => (
+        <li key={pin.href} className="group/pin flex items-center">
+          <Link
+            href={pin.href}
+            onClick={onNavigate}
+            title={pin.label}
+            className={cn(
+              'min-w-0 flex-1 truncate border-l border-transparent py-1.5 pl-3 text-sm text-muted-foreground',
+              'transition-colors duration-(--duration-state-change) hover:text-foreground',
+              'rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring'
+            )}
+          >
+            {pin.label}
+          </Link>
+          <button
+            type="button"
+            onClick={() => unpin(pin.href)}
+            aria-label={`Unpin ${pin.label}`}
+            className={cn(
+              'rounded-sm p-1 text-muted-foreground/60 opacity-0 hover:text-foreground',
+              'focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+              'group-hover/pin:opacity-100 group-focus-within/pin:opacity-100'
+            )}
+          >
+            <X aria-hidden="true" className="size-3.5" />
+          </button>
+        </li>
+      ))}
+    </ul>
   );
 }
