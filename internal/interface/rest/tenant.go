@@ -51,8 +51,9 @@ func OperatorScopeFromRequest(c *gin.Context) (entities.OperatorID, error) {
 	return scope, nil
 }
 
-// RegistryScopeFromRequest derives the scope for a destructive registry
-// operation — deleting a domain, NNDN, phase or TLD.
+// RegistryScopeFromRequest derives the scope for a registry operation that
+// must know whose TLDs it covers: a destructive one (deleting a domain, NNDN,
+// phase or TLD) or a read across a portfolio (analytics).
 //
 // With X-Tenant-ID the request acts for that operator, and the repositories
 // confine it to that operator's TLDs in SQL: a name in someone else's TLD is
