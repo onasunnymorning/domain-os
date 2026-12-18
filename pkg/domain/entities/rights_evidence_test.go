@@ -599,6 +599,17 @@ func TestTLD_SunriseSettlesFirst(t *testing.T) {
 	noPlan.LaunchPlan = nil
 	assert.NoError(t, noPlan.SunriseSettledFor(&noPlan.Phases[1], registrar, true, during), "a TLD with no plan is not gated")
 
+	t.Run("the sunrise phases whose applications keep it unsettled", func(t *testing.T) {
+		assert.Empty(t, tld.SunriseApplicationPhases(after), "a sunrise that registers at once holds none")
+		byApplication := guideExample()
+		byApplication.Phases[0].Launch.Model = RegistrationModelApplication
+		assert.Empty(t, byApplication.SunriseApplicationPhases(planDay(0)), "not before it starts")
+		assert.Equal(t, []ClIDType{"sunrise"}, byApplication.SunriseApplicationPhases(during))
+		assert.Equal(t, []ClIDType{"sunrise"}, byApplication.SunriseApplicationPhases(after), "and still once it has closed")
+		byApplication.LaunchPlan = nil
+		assert.Empty(t, byApplication.SunriseApplicationPhases(after), "a TLD with no plan is not gated")
+	})
+
 	t.Run("an End-Date sunrise allocates nothing before it closes", func(t *testing.T) {
 		endDate := guideExample()
 		endDate.LaunchPlan.SunriseType = SunriseTypeEndDate

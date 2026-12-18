@@ -198,6 +198,7 @@ Availability is the same for every registrar. A command costs two lookups howeve
 | Reserved (ADR 0011) | 2308 |
 | In a sunrise, a signed mark that fails verification for the name's label (the steps above). It is verified only for a name that can still be had, so a name already registered is 2302 whatever the mark | 2306 |
 | In a sunrise, Clearinghouse data the registry never fetched, let expire or holds too old a copy of; or a server not set up for sunrise | 2400 |
+| Sunrise settles first ([ADR 0026](../adr/0026-rights-protection-at-launch.md) decision 4): in a TLD with a launch plan, a registration outside a sunrise while a sunrise is open, or has an application not yet decided. The operator's own registrars (IANA IDs 9998 and 9999) are exempt, and a phase that collects applications still takes them. This is the last rule applied: the registration path decides it as it writes | 2306, *"the sunrise is not settled; nothing else is registered or allocated until it is"* |
 | A `<domain:contact>` without a type | 2003 |
 | Two contacts of one type | 2306 |
 | A contact the phase requires is missing (by default: registrant and tech) | 2003 |
