@@ -274,6 +274,69 @@ const docTemplate = `{
                 }
             }
         },
+        "/analytics/portfolio": {
+            "get": {
+                "description": "Registrations, deletions, net adds and domains under management over the window [from, to): in total, per TLD, per registrar in each TLD, and as a series with one point per bucket.\n\nWith X-Tenant-ID the answer covers that operator's TLDs. Without it the answer covers every TLD and the token needs the registry:platform:admin permission.\n\nA domain counts as deleted when it is purged. A domain is attributed to its sponsor today, or to its sponsor when it was purged, so a transfer inside the window is not shown as a move between registrars.\n\nTo compare with the previous period, ask again for the window before this one.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Analytics"
+                ],
+                "summary": "Portfolio movement over a period",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Operator (RyID) whose TLDs to cover",
+                        "name": "X-Tenant-ID",
+                        "in": "header"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Narrow to one TLD",
+                        "name": "tld",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Start of the window, included: RFC 3339 or YYYY-MM-DD (UTC). Default: 30 days before to",
+                        "name": "from",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "End of the window, not included: RFC 3339 or YYYY-MM-DD (UTC). Default: now",
+                        "name": "to",
+                        "in": "query"
+                    },
+                    {
+                        "enum": [
+                            "day",
+                            "month"
+                        ],
+                        "type": "string",
+                        "default": "day",
+                        "description": "Width of one point in the series",
+                        "name": "bucket",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/entities.PortfolioAnalytics"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request"
+                    },
+                    "500": {
+                        "description": "Internal Server Error"
+                    }
+                }
+            }
+        },
         "/api/v1/dnssec": {
             "get": {
                 "description": "Runs dnsviz to generate an interactive map of DNSSEC trust chains for the provided domain",
@@ -11237,6 +11300,17 @@ const docTemplate = `{
                 }
             }
         },
+        "entities.AnalyticsBucket": {
+            "type": "string",
+            "enum": [
+                "day",
+                "month"
+            ],
+            "x-enum-varnames": [
+                "AnalyticsBucketDay",
+                "AnalyticsBucketMonth"
+            ]
+        },
         "entities.ApplicationQuote": {
             "type": "object",
             "properties": {
@@ -12677,6 +12751,43 @@ const docTemplate = `{
                 }
             }
         },
+        "entities.Movement": {
+            "type": "object",
+            "properties": {
+                "deletions": {
+                    "type": "integer"
+                },
+                "domains_under_management": {
+                    "type": "integer"
+                },
+                "net_adds": {
+                    "type": "integer"
+                },
+                "registrations": {
+                    "type": "integer"
+                }
+            }
+        },
+        "entities.MovementBucket": {
+            "type": "object",
+            "properties": {
+                "deletions": {
+                    "type": "integer"
+                },
+                "domains_under_management": {
+                    "type": "integer"
+                },
+                "net_adds": {
+                    "type": "integer"
+                },
+                "registrations": {
+                    "type": "integer"
+                },
+                "start": {
+                    "type": "string"
+                }
+            }
+        },
         "entities.NNDN": {
             "type": "object",
             "properties": {
@@ -12862,6 +12973,49 @@ const docTemplate = `{
                 "PhaseTypeGA",
                 "PhaseTypeLaunch"
             ]
+        },
+        "entities.PortfolioAnalytics": {
+            "type": "object",
+            "properties": {
+                "active_registrars": {
+                    "description": "ActiveRegistrars counts the distinct registrars with at least one domain\nunder management at the end of the window.",
+                    "type": "integer"
+                },
+                "bucket": {
+                    "$ref": "#/definitions/entities.AnalyticsBucket"
+                },
+                "from": {
+                    "type": "string"
+                },
+                "registrars": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/entities.RegistrarMovement"
+                    }
+                },
+                "series": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/entities.MovementBucket"
+                    }
+                },
+                "tld": {
+                    "description": "TLD is the TLD the request was narrowed to, empty for the portfolio.",
+                    "type": "string"
+                },
+                "tlds": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/entities.TLDMovement"
+                    }
+                },
+                "to": {
+                    "type": "string"
+                },
+                "totals": {
+                    "$ref": "#/definitions/entities.Movement"
+                }
+            }
         },
         "entities.PremiumLabel": {
             "type": "object",
@@ -13530,6 +13684,29 @@ const docTemplate = `{
                 }
             }
         },
+        "entities.RegistrarMovement": {
+            "type": "object",
+            "properties": {
+                "deletions": {
+                    "type": "integer"
+                },
+                "domains_under_management": {
+                    "type": "integer"
+                },
+                "net_adds": {
+                    "type": "integer"
+                },
+                "registrar_clid": {
+                    "type": "string"
+                },
+                "registrations": {
+                    "type": "integer"
+                },
+                "tld": {
+                    "type": "string"
+                }
+            }
+        },
         "entities.RegistrarPostalInfo": {
             "type": "object",
             "properties": {
@@ -13774,10 +13951,6 @@ const docTemplate = `{
                     "description": "EnableDNS is a boolean indicating if the TLD has DNS enabled",
                     "type": "boolean"
                 },
-                "Name": {
-                    "description": "ASCII name of the TLD (aka A-label)",
-                    "type": "string"
-                },
                 "LaunchPlan": {
                     "description": "LaunchPlan is what the TLD owes in rights protection at launch and\nits claims window (ADR 0026); nil when it has no plan and owes\nnothing.",
                     "allOf": [
@@ -13785,6 +13958,10 @@ const docTemplate = `{
                             "$ref": "#/definitions/entities.LaunchPlan"
                         }
                     ]
+                },
+                "Name": {
+                    "description": "ASCII name of the TLD (aka A-label)",
+                    "type": "string"
                 },
                 "Phases": {
                     "description": "Phases is a slice of phases for the TLD",
@@ -13841,6 +14018,30 @@ const docTemplate = `{
                 },
                 "soa": {
                     "$ref": "#/definitions/dns.SOA"
+                }
+            }
+        },
+        "entities.TLDMovement": {
+            "type": "object",
+            "properties": {
+                "active_registrars": {
+                    "description": "ActiveRegistrars counts the registrars with at least one domain under\nmanagement in the TLD at the end of the window.",
+                    "type": "integer"
+                },
+                "deletions": {
+                    "type": "integer"
+                },
+                "domains_under_management": {
+                    "type": "integer"
+                },
+                "net_adds": {
+                    "type": "integer"
+                },
+                "registrations": {
+                    "type": "integer"
+                },
+                "tld": {
+                    "type": "string"
                 }
             }
         },
@@ -14831,6 +15032,16 @@ const docTemplate = `{
                 }
             }
         },
+        "rest.setTMCHTestedRequest": {
+            "type": "object",
+            "properties": {
+                "testedAt": {
+                    "description": "TestedAt is when the registrar completed TMCH integration testing;\nnow when left out. It may not lie in the future.",
+                    "type": "string",
+                    "example": "2026-11-03T00:00:00Z"
+                }
+            }
+        },
         "rest.signalWorkflowRequest": {
             "type": "object",
             "required": [
@@ -14934,16 +15145,6 @@ const docTemplate = `{
                 }
             }
         },
-        "rest.setTMCHTestedRequest": {
-            "type": "object",
-            "properties": {
-                "testedAt": {
-                    "description": "TestedAt is when the registrar completed TMCH integration testing;\nnow when left out. It may not lie in the future.",
-                    "type": "string",
-                    "example": "2026-11-03T00:00:00Z"
-                }
-            }
-        },
         "rest.tmchStatusResponse": {
             "type": "object",
             "properties": {
@@ -15036,8 +15237,12 @@ const docTemplate = `{
                 1000000000,
                 60000000000,
                 3600000000000,
-                -9223372036854775808,
-                9223372036854775807,
+                1,
+                1000,
+                1000000,
+                1000000000,
+                60000000000,
+                3600000000000,
                 1,
                 1000,
                 1000000,
@@ -15062,8 +15267,12 @@ const docTemplate = `{
                 "Second",
                 "Minute",
                 "Hour",
-                "minDuration",
-                "maxDuration",
+                "Nanosecond",
+                "Microsecond",
+                "Millisecond",
+                "Second",
+                "Minute",
+                "Hour",
                 "Nanosecond",
                 "Microsecond",
                 "Millisecond",
