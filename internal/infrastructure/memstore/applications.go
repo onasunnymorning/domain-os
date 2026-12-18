@@ -156,6 +156,20 @@ func (v registryApplications) QueuePollMessages(_ context.Context, msgs []*entit
 	return nil
 }
 
+func (v registryApplications) HasOpenApplications(_ context.Context, tld string, phases []string) (bool, error) {
+	v.r.mu.Lock()
+	defer v.r.mu.Unlock()
+	if v.r.err != nil {
+		return false, v.r.err
+	}
+	for _, a := range v.r.applications {
+		if a.TLDName.String() == tld && !a.Status.IsFinal() && slices.Contains(phases, a.PhaseName.String()) {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
 func (v registryApplications) CountApplicationsByPhase(_ context.Context, tld, phase string) (int64, error) {
 	v.r.mu.Lock()
 	defer v.r.mu.Unlock()
