@@ -20,7 +20,7 @@ func TestClearinghouseSignsMarksThatVerify(t *testing.T) {
 	require.NoError(t, err)
 	certs, _ := c.GetCertificates(context.Background())
 	crl, _ := c.GetCRL(context.Background())
-	trust := entities.SMDTrust{Certificates: certs, Revoked: crl, SMDRL: &entities.SMDRevocationList{}}
+	trust := entities.SMDTrust{Certificates: certs, Revoked: crl, SMDRL: &entities.SMDRevocationList{GeneratedAt: now}}
 	require.NoError(t, mark.Verify(trust, "ex-ample", now))
 	require.ErrorIs(t, mark.Verify(trust, "other", now), entities.ErrSMDLabelMismatch)
 }

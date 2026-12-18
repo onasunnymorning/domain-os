@@ -27,24 +27,24 @@ import (
 // Pricing, events and persistence details belong to DomainService and are
 // tested with it.
 type Registry struct {
-	mu           sync.Mutex
-	err          error
-	now          func() time.Time
-	nextID       int64
-	repository   entities.RepositoryID
-	phases       map[string][]*entities.Phase // by TLD
-	accredited   map[string]map[string]bool   // registrar → TLD
-	domains      map[string]*entities.Domain
-	contacts     map[string]*entities.Contact
-	hosts        map[hostKey]*entities.Host
-	reserved     map[string]bool
-	knownTLDs    map[string]bool
-	operators    map[string]string // TLD → its operator
-	Registered   []string          // names Register stored, in order
+	mu         sync.Mutex
+	err        error
+	now        func() time.Time
+	nextID     int64
+	repository entities.RepositoryID
+	phases     map[string][]*entities.Phase // by TLD
+	accredited map[string]map[string]bool   // registrar → TLD
+	domains    map[string]*entities.Domain
+	contacts   map[string]*entities.Contact
+	hosts      map[hostKey]*entities.Host
+	reserved   map[string]bool
+	knownTLDs  map[string]bool
+	operators  map[string]string // TLD → its operator
+	Registered []string          // names Register stored, in order
 	// TrademarkRecords are the records of the signed marks sunrise
 	// registrations rest on, in the order registered.
 	TrademarkRecords []*entities.TrademarkRecord
-	registerHook func(*commands.RegisterDomainCommand) error
+	registerHook     func(*commands.RegisterDomainCommand) error
 	// transfers are each domain's transfers, oldest first, by ROID.
 	transfers map[entities.RoidType][]*entities.DomainTransfer
 	// messages are the poll queues, in the order queued.
@@ -407,14 +407,20 @@ func (r *Registry) register(cmd *commands.RegisterDomainCommand, evidence *entit
 	}
 	dom.CreatedAt = r.now().UTC()
 	dom.ExpiryDate = dom.CreatedAt.AddDate(cmd.Years, 0, 0)
-	r.domains[cmd.Name] = dom
-	r.Registered = append(r.Registered, cmd.Name)
+	// The record is made before anything is stored: a registration on a
+	// mark is stored with its record or not at all.
+	var record *entities.TrademarkRecord
 	if evidence != nil {
-		record := *evidence
-		if err := record.Registered(dom.RoID, dom.CreatedAt); err != nil {
+		made := *evidence
+		if err := made.Registered(dom.RoID, dom.CreatedAt); err != nil {
 			return nil, err
 		}
-		r.TrademarkRecords = append(r.TrademarkRecords, &record)
+		record = &made
+	}
+	r.domains[cmd.Name] = dom
+	r.Registered = append(r.Registered, cmd.Name)
+	if record != nil {
+		r.TrademarkRecords = append(r.TrademarkRecords, record)
 	}
 	return dom, nil
 }

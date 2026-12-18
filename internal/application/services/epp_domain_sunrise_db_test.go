@@ -63,7 +63,7 @@ func TestEPPSunriseCreateOverPostgres(t *testing.T) {
 
 	t.Run("with nowhere to record the mark, nothing is registered", func(t *testing.T) {
 		_, err := svc.Create(ctx, scope, create("unrecorded", "0000001-65535"))
-		require.ErrorIs(t, err, entities.ErrLaunchModeUnsupported)
+		require.ErrorIs(t, err, entities.ErrSunriseNotConfigured)
 		_, err = f.domainRepo.GetDomainByName(ctx, "unrecorded."+f.tld, false)
 		require.ErrorIs(t, err, entities.ErrDomainNotFound)
 	})

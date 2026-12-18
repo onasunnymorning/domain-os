@@ -1163,7 +1163,8 @@ func (svc *DomainService) RegisterDomain(ctx context.Context, cmd *commands.Regi
 // the Clearinghouse is due (ADR 0026 decision 6): there is no sunrise
 // registration without its record, and no record of one that failed.
 // Evidence that is not for this name, registrar and phase is
-// entities.ErrInvalidTrademarkRecord.
+// entities.ErrInvalidTrademarkRecord; a service with no record store
+// (SetTrademarkRecordRepo) is entities.ErrSunriseNotConfigured.
 func (svc *DomainService) RegisterDomainOnMark(ctx context.Context, cmd *commands.RegisterDomainCommand, evidence *entities.TrademarkRecord) (_ *entities.Domain, err error) {
 	ctx, done := svc.begin(ctx)
 	defer done(&err)
@@ -1175,7 +1176,7 @@ func (svc *DomainService) RegisterDomainOnMark(ctx context.Context, cmd *command
 		return nil, fmt.Errorf("%w: %s", err, phase.Name)
 	}
 	if svc.trademarkRepo == nil {
-		return nil, fmt.Errorf("%w: %s: nowhere to record the signed mark", entities.ErrLaunchModeUnsupported, phase.Name)
+		return nil, fmt.Errorf("%w: %s: nowhere to record the signed mark", entities.ErrSunriseNotConfigured, phase.Name)
 	}
 	if evidence == nil || evidence.Kind != entities.TrademarkRecordSunrise || !evidence.Covers(*domainName, entities.ClIDType(cmd.ClID), phase) {
 		return nil, fmt.Errorf("%w: not a signed mark verified for %s by %s in %s", entities.ErrInvalidTrademarkRecord, domainName, cmd.ClID, phase.Name)

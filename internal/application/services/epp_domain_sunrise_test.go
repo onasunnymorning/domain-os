@@ -94,7 +94,8 @@ func TestEPPDomainCreateInSunrise(t *testing.T) {
 		{"a signed mark outside a sunrise", inLandrush, entities.ErrLaunchEvidenceUnsupported},
 		{"a sunrise that collects applications", sunriseCreate("applied.test", "sunrise-end-date", ch.Sign(t, "0000011-65535", "applied")), entities.ErrLaunchModeUnsupported},
 		{"a sunrise that takes code marks only", sunriseCreate("codes.test", "sunrise-codes", ch.Sign(t, "0000012-65535", "codes")), entities.ErrLaunchModeUnsupported},
-		{"a name already registered, after its mark verified", sunriseCreate("example.test", "sunrise", ch.Sign(t, "0000013-65535", "example")), entities.ErrDomainExists},
+		{"a name already registered", sunriseCreate("example.test", "sunrise", ch.Sign(t, "0000013-65535", "example")), entities.ErrDomainExists},
+		{"a name already registered, whatever its mark: the mark is not read", sunriseCreate("example.test", "sunrise", "QUJDRA=="), entities.ErrDomainExists},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			_, err := svc.Create(ctx, rar1, tc.cmd)
@@ -110,11 +111,17 @@ func TestEPPDomainCreateInSunrise(t *testing.T) {
 		_, err := svc.Create(ctx, rar1, sunriseCreate("blind.test", "sunrise", ch.Sign(t, "0000014-65535", "blind")))
 		require.ErrorIs(t, err, entities.ErrTMCHDataMissing)
 	})
-	t.Run("a registry not set up for sunrise refuses", func(t *testing.T) {
+	t.Run("a revocation list too old to say admits nothing", func(t *testing.T) {
+		ch.ListGeneratedAt = time.Now().Add(-entities.SMDRevocationListMaxAge - time.Minute)
+		defer func() { ch.ListGeneratedAt = time.Time{} }()
+		_, err := svc.Create(ctx, rar1, sunriseCreate("stale.test", "sunrise", ch.Sign(t, "0000016-65535", "stale")))
+		require.ErrorIs(t, err, entities.ErrSMDRevocationListStale)
+	})
+	t.Run("a registry not set up for sunrise refuses, as its own failure", func(t *testing.T) {
 		bare, _, _ := objectRegistry(t)
 		bare.phases, bare.tlds = svc.phases, svc.tlds
 		_, err := bare.Create(ctx, rar1, sunriseCreate("bare.test", "sunrise", ch.Sign(t, "0000015-65535", "bare")))
-		require.ErrorIs(t, err, entities.ErrLaunchModeUnsupported)
+		require.ErrorIs(t, err, entities.ErrSunriseNotConfigured)
 	})
 }
 
@@ -158,6 +165,9 @@ func TestEPPDomainCreateInSunrise_ICANNTestMarks(t *testing.T) {
 	require.NoError(t, err)
 	trust.smdrl, err = tmch.ParseSMDRL(strings.NewReader(string(read("smd-test-revocation-22nov22-en.csv"))), "testdata", now)
 	require.NoError(t, err)
+	// The published test list is of November 2022, and a list that old
+	// verifies nothing: it stands here for the day's list.
+	trust.smdrl.GeneratedAt = now.Add(-time.Hour)
 	svc, reg := sunriseRegistry(t, trust)
 	svc.now = func() time.Time { return now }
 

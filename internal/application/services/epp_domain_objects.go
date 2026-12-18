@@ -106,9 +106,10 @@ type createAdmission struct {
 // with a command the first in this order is the one reported: the name;
 // its TLD and phase; the registrar's accreditation for the TLD (ADR 0006);
 // what the phase admits (a registration or an application; in a sunrise
-// one signed mark, verified for the name by the eight steps of RFC 9361
-// §5.2.2; anywhere else no trademark evidence); the period; the phase's label rules; that the name
-// is neither registered nor reserved; the contacts (each typed, at most
+// one signed mark; anywhere else no trademark evidence); the period; the
+// phase's label rules; that the name is neither registered nor reserved;
+// in a sunrise, that the signed mark verifies for the name by the eight
+// steps of RFC 9361 §5.2.2; the contacts (each typed, at most
 // one of each type, the phase's contact policy, each existing and the
 // registrar's own); the nameservers (host objects, not attributes; no
 // repeats; at most entities.MaxHostsPerDomain; each one of the registrar's
@@ -175,11 +176,6 @@ func (s *EPPDomainService) admitCreate(ctx context.Context, scope entities.Regis
 		return nil, err
 	}
 	adm := &createAdmission{name: dn, phase: t.phase, c: eppCreate{registrant: cmd.RegistrantID}}
-	if t.phase.Launch.RequiresVerification() {
-		if adm.evidence, err = s.verifySignedMark(ctx, scope, dn, t.phase, cmd.Launch.EncodedSignedMarks[0]); err != nil {
-			return nil, err
-		}
-	}
 	if adm.c.years, err = createYears(cmd, t.phase.Lifecycle().MaxHorizonYears()); err != nil {
 		return nil, err
 	}
@@ -193,6 +189,15 @@ func (s *EPPDomainService) admitCreate(ctx context.Context, scope entities.Regis
 		return nil, entities.ErrDomainExists
 	case reserved[dn.String()]:
 		return nil, entities.ErrDomainBlocked
+	}
+	// The signed mark is verified only for a name that can still be had:
+	// it is the one costly rule (the Clearinghouse data read, two
+	// signatures checked), and a sunrise opens to many creates of names
+	// already taken.
+	if t.phase.Launch.RequiresVerification() {
+		if adm.evidence, err = s.verifySignedMark(ctx, scope, dn, t.phase, cmd.Launch.EncodedSignedMarks[0]); err != nil {
+			return nil, err
+		}
 	}
 	if err := adm.c.assignContacts(cmd.Contacts); err != nil {
 		return nil, err
@@ -294,14 +299,14 @@ func admitLaunchCreate(phase *entities.Phase, launch *commands.EPPLaunchCreate) 
 // verifySignedMark reads the signed mark a sunrise create carries and runs
 // the eight steps of RFC 9361 §5.2.2 on it for the name's label, against
 // the Clearinghouse data as stored now. It returns the record of what the
-// registration rests on. A registry not set up for sunrise refuses
-// (ErrLaunchModeUnsupported); one whose Clearinghouse data was never
-// fetched, or has expired in storage, cannot verify and admits nothing
-// (ErrTMCHDataMissing and the like, which are the registry's failure, not
-// the registrar's).
+// registration rests on. A registry not set up for sunrise
+// (ErrSunriseNotConfigured), or one whose Clearinghouse data was never
+// fetched, has expired in storage or is too old (ErrTMCHDataMissing and
+// the like), cannot verify and admits nothing: the registry's failure,
+// not the registrar's.
 func (s *EPPDomainService) verifySignedMark(ctx context.Context, scope entities.RegistrarClID, name *entities.DomainName, phase *entities.Phase, encoded string) (*entities.TrademarkRecord, error) {
 	if s.marks == nil || s.trust == nil {
-		return nil, fmt.Errorf("%w: %s", entities.ErrLaunchModeUnsupported, phase.Name)
+		return nil, fmt.Errorf("%w: %s", entities.ErrSunriseNotConfigured, phase.Name)
 	}
 	mark, err := s.marks.ParseEncodedSignedMark(encoded)
 	if err != nil {

@@ -161,10 +161,10 @@ The `<launch:phase>` the server sends back carries the phase's mode as its value
 | 4. The certificate is not on the CA's revocation list | `the signed mark's certificate has been revoked` |
 | 5. The signature verifies, and what it covers has not changed | `the signed mark's signature is not valid` |
 | 6. The signed mark is within its own validity | `the signed mark is not valid yet`, `the signed mark has expired` |
-| 7. The signed mark is not on the SMD revocation list | `the signed mark has been revoked` |
+| 7. The signed mark is not on the SMD revocation list, by a list generated within the last 72 hours | `the signed mark has been revoked` |
 | 8. The name's label is one of the mark's labels | `the signed mark does not cover this label` |
 
-The Clearinghouse data the steps use (the CA bundle, its certificate revocation list, the SMD revocation list) is the registry's stored copy, refreshed by the `refresh-tmch` schedule. When a set was never fetched, or the bundle or the certificate revocation list has expired in storage, the registry cannot verify and admits nothing: the create is 2400, the registry's failure and not the registrar's, and the cause is in the server's log ([runbook](RUNBOOK.md#tmch-data-is-stale)).
+The Clearinghouse data the steps use (the CA bundle, its certificate revocation list, the SMD revocation list) is the registry's stored copy, refreshed by the `refresh-tmch` schedule. When a set was never fetched, the bundle or the certificate revocation list has expired in storage, or the SMD revocation list was generated more than 72 hours ago (the Clearinghouse publishes one at least daily), the registry cannot verify and admits nothing: the create is 2400, the registry's failure and not the registrar's, and the cause is in the server's log ([runbook](RUNBOOK.md#tmch-data-is-stale)).
 
 **Allocation** is the operator's, through the admin API, not a registrar's command. When the operator validates, allocates or rejects an application, the applicant gets a poll message (`Application validated|invalid|allocated|rejected for <name>`, with the reason for an invalid or rejected one) whose `<extension>` carries `<launch:infData>` with the phase, the `applicationID` and the new status; there is no `<resData>`. An allocated name is registered to the applicant in the application's phase, with the application's contacts, nameservers, DS records and code, at the price quoted when it was filed; a plain `<domain:info>` then shows the domain. The other open applications for the name are rejected in the same transaction.
 
@@ -190,13 +190,14 @@ Availability is the same for every registrar. A command costs two lookups howeve
 | Not a valid domain name | 2005 |
 | TLD not served, or not open (no GA phase in force); or the launch phase named cannot be registered in | 2306 |
 | Registrar not accredited for the TLD | 2201 |
-| A sunrise that collects applications or accepts code marks only; the `type` attribute is not what the phase makes (`application` in a first-come phase, `registration` in an application phase); trademark evidence the phase does not take; in a sunrise, not exactly one signed mark, or one that fails verification for the name's label | 2306 |
-| In a sunrise, Clearinghouse data the registry never fetched or let expire | 2400 |
+| A sunrise that collects applications or accepts code marks only; the `type` attribute is not what the phase makes (`application` in a first-come phase, `registration` in an application phase); trademark evidence the phase does not take; in a sunrise, not exactly one signed mark | 2306 |
 | A period in months that is not whole years | 2306 |
 | Period outside 1 year to the phase's maximum horizon (10 by default); no period is 1 year | 2004 |
 | The phase's label rules exclude the name | 2306 |
 | Registered | 2302, also when another registrar registers it while the create runs |
 | Reserved (ADR 0011) | 2308 |
+| In a sunrise, a signed mark that fails verification for the name's label (the steps above). It is verified only for a name that can still be had, so a name already registered is 2302 whatever the mark | 2306 |
+| In a sunrise, Clearinghouse data the registry never fetched, let expire or holds too old a copy of; or a server not set up for sunrise | 2400 |
 | A `<domain:contact>` without a type | 2003 |
 | Two contacts of one type | 2306 |
 | A contact the phase requires is missing (by default: registrant and tech) | 2003 |

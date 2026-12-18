@@ -241,6 +241,21 @@ func NewSMDRevocationList(version int, generatedAt time.Time, entries []SMDRevoc
 	return &SMDRevocationList{Version: version, GeneratedAt: generatedAt.UTC(), Entries: sorted, Rejected: rejected, FetchedAt: now.UTC(), Source: source}, nil
 }
 
+// SMDRevocationListMaxAge is how long after its generation a stored SMD
+// revocation list still verifies signed marks. The Clearinghouse publishes
+// a list at least daily and a registry refreshes at least that often (RFC
+// 9361 §6.2); the list is reported stale at 36 hours (the runbook's
+// TMCHDataStale), which leaves an operator as long again to mend the feed
+// before sunrise registrations stop.
+const SMDRevocationListMaxAge = 72 * time.Hour
+
+// CurrentAt reports whether the list is recent enough at now to verify a
+// signed mark against: generated no more than SMDRevocationListMaxAge ago.
+// A list with no generation time is not.
+func (l *SMDRevocationList) CurrentAt(now time.Time) bool {
+	return l != nil && !l.GeneratedAt.IsZero() && now.Sub(l.GeneratedAt) <= SMDRevocationListMaxAge
+}
+
 // Revoked reports whether the signed mark with this ID is on the list.
 func (l *SMDRevocationList) Revoked(smdID string) bool {
 	smdID = strings.TrimSpace(smdID)

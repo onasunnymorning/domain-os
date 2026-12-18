@@ -50,6 +50,9 @@ type Clearinghouse struct {
 	Revoked map[string]bool
 	// NeverFetched says no SMD revocation list was ever stored.
 	NeverFetched bool
+	// ListGeneratedAt is when the stored SMD revocation list was
+	// generated; zero is the Clearinghouse's own time.
+	ListGeneratedAt time.Time
 }
 
 // New makes a Clearinghouse whose certificates are valid at now.
@@ -125,7 +128,11 @@ func (c *Clearinghouse) IsSMDRevoked(_ context.Context, smdID string) (bool, err
 func (c *Clearinghouse) Status(context.Context) (*entities.TMCHStatus, error) {
 	status := &entities.TMCHStatus{}
 	if !c.NeverFetched {
-		status.SMDRL = &entities.TMCHSetStatus{Set: entities.TMCHSetSMDRL, GeneratedAt: c.madeAt, FetchedAt: c.madeAt, Source: "test"}
+		generated := c.ListGeneratedAt
+		if generated.IsZero() {
+			generated = c.madeAt
+		}
+		status.SMDRL = &entities.TMCHSetStatus{Set: entities.TMCHSetSMDRL, GeneratedAt: generated, FetchedAt: c.madeAt, Source: "test"}
 	}
 	return status, nil
 }

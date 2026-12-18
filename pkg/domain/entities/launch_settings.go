@@ -19,6 +19,11 @@ var (
 	// admin API's), an application, or a sunrise that takes code marks
 	// only (roadmap 9c).
 	ErrLaunchModeUnsupported = errors.New("this is not yet supported in a sunrise phase")
+	// ErrSunriseNotConfigured: this process lacks what a sunrise
+	// registration needs (the signed mark reader, the Clearinghouse data or
+	// the trademark record store). It is the registry's fault, never the
+	// registrar's, so no interface maps it to a policy refusal.
+	ErrSunriseNotConfigured = errors.New("this registry process is not set up to take sunrise registrations")
 	// ErrSignedMarkRequired: a registration in a sunrise carries exactly
 	// one signed mark, as an <smd:encodedSignedMark> (RFC 8334 §2.6.3).
 	ErrSignedMarkRequired = errors.New("a registration in a sunrise phase carries one signed mark, as an <smd:encodedSignedMark>")
@@ -40,7 +45,7 @@ var (
 	// the registry does not take there: a mark outside a sunrise, or a
 	// code mark or claims notice, which nothing verifies yet (roadmap
 	// 9c-9d).
-	ErrLaunchEvidenceUnsupported = errors.New("this trademark evidence is not taken here: a signed mark belongs in a sunrise phase, and code marks and claims notices are not yet verified")
+	ErrLaunchEvidenceUnsupported = errors.New("this trademark evidence is not taken here: a signed mark is taken in a sunrise phase only, as an <smd:encodedSignedMark>, and code marks and claims notices are not yet verified")
 	// ErrLaunchCheckFormUnsupported: a <launch:check> of the claims or
 	// trademark form; only the availability form is served.
 	ErrLaunchCheckFormUnsupported = errors.New("only the availability check form (type=\"avail\") is served")
