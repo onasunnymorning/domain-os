@@ -28,7 +28,8 @@ interface MoverRowProps {
  * carries the direction.
  */
 export function MoverRow({ name, count, share, net, netFraction, href, selected, children }: MoverRowProps) {
-  const percent = Math.round(Math.max(0, Math.min(1, share)) * 100);
+  // A share of nothing (0 / 0) is not a number; it is drawn as no share.
+  const percent = Number.isFinite(share) ? Math.round(Math.max(0, Math.min(1, share)) * 100) : 0;
 
   const body = (
     <>

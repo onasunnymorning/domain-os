@@ -20,6 +20,9 @@ export function NotBuiltYet({ id, className }: { id: NotBuiltYetId; className?: 
             type="button"
             aria-label={`${entry.label}: not built yet`}
             data-not-built-yet={id}
+            // A placeholder often sits in a row that opens on click. Reading
+            // what is missing must not also open the row.
+            onClick={(e) => e.stopPropagation()}
             className={cn(
               'inline-flex cursor-help items-center gap-1.5 rounded-sm text-muted-foreground/70',
               'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',

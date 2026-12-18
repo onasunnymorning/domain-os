@@ -72,6 +72,11 @@ describe('MoverRow', () => {
     expect(screen.getByText('−62 (−8.9%)')).toHaveClass('text-destructive');
   });
 
+  it('draws a share of nothing as no share', () => {
+    render(<MoverRow name=".new" count={0} share={0 / 0} net={0} />);
+    expect(screen.getByText('0 · 0%')).toBeInTheDocument();
+  });
+
   it('is not a link without an address', () => {
     render(<MoverRow name="9002-lakeshore" count={150} share={0.2} net={-53} />);
     expect(screen.queryByRole('link')).not.toBeInTheDocument();
@@ -144,6 +149,23 @@ describe('NotBuiltYet', () => {
   it('names what is missing', () => {
     render(<NotBuiltYet id="renewal-rate" />);
     expect(screen.getByRole('button', { name: 'Renewal rate: not built yet' })).toBeInTheDocument();
+  });
+});
+
+describe('NotBuiltYet in a clickable row', () => {
+  it('does not open the row when pressed', async () => {
+    const onRowClick = vi.fn();
+    render(
+      <EditorialTable
+        caption="TLDs"
+        columns={[{ id: 'renewal', header: 'Renewal', cell: () => <NotBuiltYet id="renewal-rate" /> }]}
+        rows={[{ name: '.shop' }]}
+        rowKey={(r) => r.name}
+        onRowClick={onRowClick}
+      />
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Renewal rate: not built yet' }));
+    expect(onRowClick).not.toHaveBeenCalled();
   });
 });
 
