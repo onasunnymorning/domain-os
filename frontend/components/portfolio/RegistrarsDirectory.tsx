@@ -74,8 +74,10 @@ function AccreditedTLDs({ row }: { row: RegistrarRow }) {
  * families in the admin area at /registrars.
  */
 export function RegistrarsDirectory() {
-  const directory = useRegistrarDirectory();
   const { filter, setFilter, reset, isFiltered: filtered, href, searchRef } = useAddressFilter(FILTER_KEYS);
+  const directory = useRegistrarDirectory(filter.tld);
+  // Narrowed to a TLD, the figures are that TLD's, and the headers say so.
+  const within = filter.tld ? ` in .${filter.tld}` : '';
 
   const { rows } = directory;
   const shown = useMemo(() => filterRegistrarRows(rows, filter), [rows, filter]);
@@ -100,8 +102,13 @@ export function RegistrarsDirectory() {
         </span>
       ),
     },
-    { id: 'domains', header: 'Domains', numeric: true, cell: (r) => formatCount(r.domains) },
-    { id: 'net30', header: '30d net adds', numeric: true, cell: (r) => <Net30 row={r} /> },
+    {
+      id: 'domains',
+      header: `Domains${within}`,
+      numeric: true,
+      cell: (r) => (r.domains === null ? dash : formatCount(r.domains)),
+    },
+    { id: 'net30', header: `30d net adds${within}`, numeric: true, cell: (r) => <Net30 row={r} /> },
     { id: 'renewal', header: 'Renewal', from: 'lg', cell: () => <NotBuiltYet id="renewal-rate" /> },
     { id: 'standing', header: 'Standing', from: 'lg', cell: () => <NotBuiltYet id="registrar-standing" /> },
     { id: 'tlds', header: 'Accredited TLDs', from: 'md', cell: (r) => <AccreditedTLDs row={r} /> },
@@ -234,7 +241,11 @@ export function RegistrarsDirectory() {
                   </span>
                 </span>
                 <span className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground">
-                  <span className="font-mono tabular-nums">{formatCount(r.domains)} domains</span>
+                  {r.domains !== null && (
+                    <span className="font-mono tabular-nums">
+                      {formatCount(r.domains)} domains{within}
+                    </span>
+                  )}
                   {r.status !== 'ok' && <span>{registrarStatusLabel(r.status)}</span>}
                   <span>{ids(r)}</span>
                 </span>

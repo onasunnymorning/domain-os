@@ -8,8 +8,8 @@ const registrar = (ClID: string, Name: string, over: Partial<RegistrarListItem> 
 
 const analytics = {
   registrars: [
-    { tld: 'club', registrar_clid: 'lakeshore', net_adds: -53 },
-    { tld: 'shop', registrar_clid: 'lakeshore', net_adds: 22 },
+    { tld: 'club', registrar_clid: 'lakeshore', net_adds: -53, domains_under_management: 150 },
+    { tld: 'shop', registrar_clid: 'lakeshore', net_adds: 22, domains_under_management: 190 },
   ],
 } as unknown as PortfolioAnalytics;
 
@@ -35,6 +35,18 @@ describe('buildRegistrarRows', () => {
   it('shows a registrar the figures do not mention as unmoved, and none until they are in', () => {
     expect(rows[1]).toMatchObject({ net30: 0, domains: 0 });
     expect(buildRegistrarRows(list, undefined)[0].net30).toBeNull();
+  });
+});
+
+describe('buildRegistrarRows, narrowed to a TLD', () => {
+  it('shows that TLD\'s domains and movement, not the registrar\'s totals', () => {
+    const club = buildRegistrarRows(list, analytics, 'club');
+    expect(club[0]).toMatchObject({ clid: 'lakeshore', domains: 150, net30: -53 });
+    expect(club[1]).toMatchObject({ clid: 'northwind', domains: 0, net30: 0 });
+  });
+
+  it('has no domain count to show until the figures are in', () => {
+    expect(buildRegistrarRows(list, undefined, 'club')[0]).toMatchObject({ domains: null, net30: null });
   });
 });
 

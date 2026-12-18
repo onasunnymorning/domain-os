@@ -30,9 +30,13 @@ const directory = {
 };
 vi.mock('@/lib/hooks/useRegistrarDirectory', () => ({
   REGISTRAR_DIRECTORY_LIMIT: 1000,
-  useRegistrarDirectory: () => directory,
+  useRegistrarDirectory: (tld?: string) => {
+    askedFor.push(tld ?? '');
+    return directory;
+  },
 }));
 
+const askedFor: string[] = [];
 const replace = vi.fn();
 
 function renderAt(query: string) {
@@ -76,6 +80,10 @@ describe('RegistrarsDirectory', () => {
     expect(within(table()).getAllByRole('row')).toHaveLength(2);
     expect(screen.getByText('1 of 3')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'TLD: .club' })).toBeInTheDocument();
+    // The figures are asked for that TLD, and the headers say whose they are.
+    expect(askedFor.at(-1)).toBe('club');
+    expect(within(table()).getByRole('columnheader', { name: 'Domains in .club' })).toBeInTheDocument();
+    expect(within(table()).getByRole('columnheader', { name: '30d net adds in .club' })).toBeInTheDocument();
   });
 
   it('writes a facet choice to the address', async () => {
