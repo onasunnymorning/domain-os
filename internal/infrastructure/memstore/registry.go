@@ -27,21 +27,24 @@ import (
 // Pricing, events and persistence details belong to DomainService and are
 // tested with it.
 type Registry struct {
-	mu           sync.Mutex
-	err          error
-	now          func() time.Time
-	nextID       int64
-	repository   entities.RepositoryID
-	phases       map[string][]*entities.Phase // by TLD
-	accredited   map[string]map[string]bool   // registrar → TLD
-	domains      map[string]*entities.Domain
-	contacts     map[string]*entities.Contact
-	hosts        map[hostKey]*entities.Host
-	reserved     map[string]bool
-	knownTLDs    map[string]bool
-	operators    map[string]string // TLD → its operator
-	Registered   []string          // names Register stored, in order
-	registerHook func(*commands.RegisterDomainCommand) error
+	mu         sync.Mutex
+	err        error
+	now        func() time.Time
+	nextID     int64
+	repository entities.RepositoryID
+	phases     map[string][]*entities.Phase // by TLD
+	accredited map[string]map[string]bool   // registrar → TLD
+	domains    map[string]*entities.Domain
+	contacts   map[string]*entities.Contact
+	hosts      map[hostKey]*entities.Host
+	reserved   map[string]bool
+	knownTLDs  map[string]bool
+	operators  map[string]string // TLD → its operator
+	Registered []string          // names Register stored, in order
+	// TrademarkRecords are the records of the signed marks sunrise
+	// registrations rest on, in the order registered.
+	TrademarkRecords []*entities.TrademarkRecord
+	registerHook     func(*commands.RegisterDomainCommand) error
 	// transfers are each domain's transfers, oldest first, by ROID.
 	transfers map[entities.RoidType][]*entities.DomainTransfer
 	// messages are the poll queues, in the order queued.
@@ -325,6 +328,20 @@ func (r *Registry) Registrars() repositories.RegistrarRepository { return regist
 // RegisterDomain builds the domain in the TLD's current GA phase and
 // stores it, failing if the name is taken.
 func (r *Registry) RegisterDomain(_ context.Context, cmd *commands.RegisterDomainCommand) (*entities.Domain, error) {
+	return r.register(cmd, nil)
+}
+
+// RegisterDomainOnMark registers the domain in a sunrise phase that
+// registers at once, and keeps the record of the signed mark it rests on
+// (TrademarkRecords), as DomainService.RegisterDomainOnMark does.
+func (r *Registry) RegisterDomainOnMark(_ context.Context, cmd *commands.RegisterDomainCommand, evidence *entities.TrademarkRecord) (*entities.Domain, error) {
+	if evidence == nil {
+		return nil, entities.ErrInvalidTrademarkRecord
+	}
+	return r.register(cmd, evidence)
+}
+
+func (r *Registry) register(cmd *commands.RegisterDomainCommand, evidence *entities.TrademarkRecord) (*entities.Domain, error) {
 	r.mu.Lock()
 	hook := r.registerHook
 	r.registerHook = nil
@@ -355,10 +372,17 @@ func (r *Registry) RegisterDomain(_ context.Context, cmd *commands.RegisterDomai
 	if err != nil {
 		return nil, err
 	}
-	if err := rc.Phase.Launch.AdmitsRegistration(); err != nil {
+	phase := rc.Phase
+	admits := phase.Launch.AdmitsRegistration
+	if evidence != nil {
+		admits = phase.Launch.AdmitsRegistrationOnMark
+	}
+	if err := admits(); err != nil {
 		return nil, err
 	}
-	phase := rc.Phase
+	if evidence != nil && !evidence.Covers(dn, entities.ClIDType(cmd.ClID), phase) {
+		return nil, entities.ErrInvalidTrademarkRecord
+	}
 	r.nextID++
 	roid, err := entities.NewRoidType(r.nextID, entities.RoidTypeDomain, r.repository)
 	if err != nil {
@@ -383,8 +407,21 @@ func (r *Registry) RegisterDomain(_ context.Context, cmd *commands.RegisterDomai
 	}
 	dom.CreatedAt = r.now().UTC()
 	dom.ExpiryDate = dom.CreatedAt.AddDate(cmd.Years, 0, 0)
+	// The record is made before anything is stored: a registration on a
+	// mark is stored with its record or not at all.
+	var record *entities.TrademarkRecord
+	if evidence != nil {
+		made := *evidence
+		if err := made.Registered(dom.RoID, dom.CreatedAt); err != nil {
+			return nil, err
+		}
+		record = &made
+	}
 	r.domains[cmd.Name] = dom
 	r.Registered = append(r.Registered, cmd.Name)
+	if record != nil {
+		r.TrademarkRecords = append(r.TrademarkRecords, record)
+	}
 	return dom, nil
 }
 

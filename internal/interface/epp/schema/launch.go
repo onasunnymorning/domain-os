@@ -10,9 +10,9 @@ package schema
 // <launch:codeMark> with a <launch:code> are modelled. A decoded
 // <smd:signedMark> and an inline <mark:mark> are not: they are the mark
 // and XML Signature schemas in full, which sunrise support (roadmap 9b)
-// models when it verifies them; until then a frame carrying one is 2001,
-// and a frame carrying any evidence is refused by the handler (2306), since
-// none of it is verified yet. testdata/rst/PROVENANCE.md records the same.
+// models when it verifies them; until then a frame carrying one is 2001.
+// The registry verifies an <smd:encodedSignedMark> in a sunrise (ADR 0026)
+// and refuses the rest (2306). testdata/rst/PROVENANCE.md records the same.
 
 // Namespaces of launch-1.0 and the schemas it imports.
 const (

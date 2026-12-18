@@ -473,6 +473,10 @@ func TestParseSignedMark_ICANNTestRepository(t *testing.T) {
 	require.Len(t, crl.Serials, 1, "the pilot CA has revoked one validator certificate")
 	smdrl, err := ParseSMDRL(strings.NewReader(string(read("smd-test-revocation-22nov22-en.csv"))), "testdata", now)
 	require.NoError(t, err)
+	// The published test list is of November 2022 and a list that old
+	// verifies nothing (entities.SMDRevocationListMaxAge): it stands here
+	// for the day's list a registry would hold.
+	smdrl.GeneratedAt = now.Add(-time.Hour)
 	trust := entities.SMDTrust{Certificates: bundle, Revoked: crl, SMDRL: smdrl}
 
 	// encoded is the base64 between the file's markers: what a registrar

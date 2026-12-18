@@ -135,6 +135,13 @@ func NewClaimsTrademarkRecord(notice ClaimsNotice, name, clid string, phase *Pha
 	return r, nil
 }
 
+// Covers reports whether the record is the evidence for a registration of
+// name by clid in phase: a registration is made on the evidence verified
+// for it, never on another's.
+func (r *TrademarkRecord) Covers(name DomainName, clid ClIDType, phase *Phase) bool {
+	return r != nil && phase != nil && r.Name == name && r.ClID == clid && r.PhaseName == phase.Name
+}
+
 // ForApplication ties the record to the application its evidence came with.
 func (r *TrademarkRecord) ForApplication(id RoidType) error {
 	if err := id.Validate(); err != nil {

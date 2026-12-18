@@ -16,9 +16,9 @@ import (
 	"github.com/onasunnymorning/domain-os/internal/application/services"
 	"github.com/onasunnymorning/domain-os/internal/config"
 	"github.com/onasunnymorning/domain-os/internal/infrastructure/epp/lockout"
-	"github.com/onasunnymorning/domain-os/internal/infrastructure/ratelimit"
 	"github.com/onasunnymorning/domain-os/internal/infrastructure/memstore"
 	"github.com/onasunnymorning/domain-os/internal/infrastructure/passwordhash"
+	"github.com/onasunnymorning/domain-os/internal/infrastructure/ratelimit"
 	"github.com/onasunnymorning/domain-os/pkg/domain/entities"
 	"github.com/onasunnymorning/domain-os/pkg/domain/repositories"
 )
@@ -192,7 +192,7 @@ func newTestCredentials(t testing.TB) *testCredentials {
 		failed:   ratelimit.NewMemoryFailedCreates(),
 		events:   &testEvents{},
 		lockout:  lockout.NewMemory(lockout.Policy{MaxFailures: 5, Window: time.Minute, BaseLock: time.Minute, MaxLock: time.Hour, StrikeMemory: time.Hour}),
-		domains:  newTestDomains(),
+		domains:  newTestDomains(t),
 		audit:    memstore.NewEPPTransactions(),
 		policies: &testPolicies{},
 	}

@@ -3,10 +3,13 @@ package epp
 import (
 	"context"
 	"sync"
+	"testing"
 
 	"github.com/onasunnymorning/domain-os/internal/application/commands"
 	"github.com/onasunnymorning/domain-os/internal/application/services"
 	"github.com/onasunnymorning/domain-os/internal/infrastructure/memstore"
+	"github.com/onasunnymorning/domain-os/internal/infrastructure/tmch"
+	"github.com/onasunnymorning/domain-os/internal/infrastructure/tmch/tmchtest"
 	"github.com/onasunnymorning/domain-os/pkg/domain/entities"
 	"github.com/onasunnymorning/domain-os/pkg/domain/queries"
 )
@@ -23,6 +26,9 @@ import (
 type testDomains struct {
 	*services.EPPDomainService
 	registry *memstore.Registry
+	// clearinghouse signs the marks of sunrise tests and is the trust data
+	// the service verifies them against.
+	clearinghouse *tmchtest.Clearinghouse
 
 	mu    sync.Mutex
 	asked [][]string
@@ -33,7 +39,8 @@ type testDomains struct {
 // as a deployment's ROID_REPOSITORY_ID.
 const testRepositoryID = entities.RepositoryID("EPPTEST")
 
-func newTestDomains() *testDomains {
+func newTestDomains(t testing.TB) *testDomains {
+	t.Helper()
 	reg := memstore.NewRegistry(testRepositoryID)
 	reg.AddTLD("test", true)
 	reg.AddTLD("closed", false)
@@ -48,12 +55,14 @@ func newTestDomains() *testDomains {
 	}
 	reg.AddDomain(&entities.Domain{Name: "registered.test", ClID: "registrar2", RoID: entities.RoidType("1_DOM-" + testRepositoryID)})
 	reg.Reserve("reserved.test")
+	clearinghouse := tmchtest.Shared(t)
 	return &testDomains{
-		registry: reg,
+		registry: reg, clearinghouse: clearinghouse,
 		EPPDomainService: services.NewEPPDomainService(services.EPPDomainServiceDeps{
 			Domains: reg.Domains(), NNDNs: reg.NNDNs(), TLDs: reg.TLDs(), Phases: reg.Phases(),
 			Contacts: reg.Contacts(), Hosts: reg.Hosts(), Registrars: reg.Registrars(), Transfers: reg.Transfers(), Register: reg,
 			Applications: reg.Applications(), Roids: services.NewRoidService(reg, testRepositoryID),
+			SignedMarks: tmch.SignedMarkReader{}, Trust: clearinghouse,
 		}),
 	}
 }

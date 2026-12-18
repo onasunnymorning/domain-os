@@ -33,8 +33,19 @@ type DomainService struct {
 	eventPublisher   repositories.EventPublisher
 	tombstoneRepo    repositories.TombstoneRepository      // optional — for domain archival
 	transferRepo     repositories.DomainTransferRepository // optional — for the transfer writes (SetTransferRepo)
+	// trademarkRepo is optional: where a sunrise registration's signed
+	// mark is recorded (SetTrademarkRecordRepo). Without it no
+	// registration is made on a mark.
+	trademarkRepo repositories.TrademarkRecordRepository
 	// tx runs each domain change and its outbox events in one transaction.
 	tx repositories.Transactor
+}
+
+// SetTrademarkRecordRepo sets where the evidence behind rights-protected
+// registrations is recorded (ADR 0026). Only a process that takes sunrise
+// registrations needs it: the EPP server.
+func (s *DomainService) SetTrademarkRecordRepo(repo repositories.TrademarkRecordRepository) {
+	s.trademarkRepo = repo
 }
 
 // SetTombstoneRepo sets the optional tombstone repository for domain archival.
@@ -1132,15 +1143,71 @@ func (svc *DomainService) CheckDomain(ctx context.Context, q *queries.DomainChec
 func (svc *DomainService) RegisterDomain(ctx context.Context, cmd *commands.RegisterDomainCommand) (_ *entities.Domain, err error) {
 	ctx, done := svc.begin(ctx)
 	defer done(&err)
+	domainName, phase, err := svc.registrationPhase(ctx, cmd)
+	if err != nil {
+		return nil, err
+	}
+	// A phase that collects applications, or needs a signed mark verified,
+	// takes no plain registration: it would claim a name the phase means
+	// to allocate, or to give to a mark holder (RegisterDomainOnMark).
+	if err := phase.Launch.AdmitsRegistration(); err != nil {
+		return nil, fmt.Errorf("%w: %s", err, phase.Name)
+	}
+	return svc.registerIn(ctx, cmd, domainName, phase, registration{})
+}
+
+// RegisterDomainOnMark registers a domain in a sunrise phase that
+// registers at once, on the signed mark the caller verified for it (RFC
+// 9361 §5.2.2), which evidence records. The record is stored with the
+// domain, in the registration's transaction, and from then its report to
+// the Clearinghouse is due (ADR 0026 decision 6): there is no sunrise
+// registration without its record, and no record of one that failed.
+// Evidence that is not for this name, registrar and phase is
+// entities.ErrInvalidTrademarkRecord; a service with no record store
+// (SetTrademarkRecordRepo) is entities.ErrSunriseNotConfigured.
+func (svc *DomainService) RegisterDomainOnMark(ctx context.Context, cmd *commands.RegisterDomainCommand, evidence *entities.TrademarkRecord) (_ *entities.Domain, err error) {
+	ctx, done := svc.begin(ctx)
+	defer done(&err)
+	domainName, phase, err := svc.registrationPhase(ctx, cmd)
+	if err != nil {
+		return nil, err
+	}
+	if err := phase.Launch.AdmitsRegistrationOnMark(); err != nil {
+		return nil, fmt.Errorf("%w: %s", err, phase.Name)
+	}
+	if svc.trademarkRepo == nil {
+		return nil, fmt.Errorf("%w: %s: nowhere to record the signed mark", entities.ErrSunriseNotConfigured, phase.Name)
+	}
+	if evidence == nil || evidence.Kind != entities.TrademarkRecordSunrise || !evidence.Covers(*domainName, entities.ClIDType(cmd.ClID), phase) {
+		return nil, fmt.Errorf("%w: not a signed mark verified for %s by %s in %s", entities.ErrInvalidTrademarkRecord, domainName, cmd.ClID, phase.Name)
+	}
+	dom, err := svc.registerIn(ctx, cmd, domainName, phase, registration{})
+	if err != nil {
+		return nil, err
+	}
+	record := *evidence
+	if err := record.Registered(dom.RoID, dom.CreatedAt); err != nil {
+		return nil, err
+	}
+	if _, err := svc.trademarkRepo.CreateTrademarkRecord(ctx, &record); err != nil {
+		return nil, fmt.Errorf("record the signed mark %s was registered on: %w", dom.Name, err)
+	}
+	return dom, nil
+}
+
+// registrationPhase is the start of every registration made at once: the
+// registrar's accreditation for the TLD, and the phase that governs the
+// registration, loaded with its prices.
+func (svc *DomainService) registrationPhase(ctx context.Context, cmd *commands.RegisterDomainCommand) (*entities.DomainName, *entities.Phase, error) {
 	// Check if the registrar is accredited for the TLD
 	domName := entities.DomainName(cmd.Name)
 	isAccredited, err := svc.rarRepo.IsRegistrarAccreditedForTLD(ctx, domName.ParentDomain(), cmd.ClID)
 	if err != nil {
-		return nil, errors.Join(entities.ErrCouldNotDetermineAccreditation, err)
+		return nil, nil, errors.Join(entities.ErrCouldNotDetermineAccreditation, err)
 	}
 	if !isAccredited {
 		dom := entities.DomainName(cmd.Name)
-		return nil, errors.Join(entities.ErrRegistrarNotAccredited, fmt.Errorf("Registrar.ClID: %s, TLD: %s", cmd.ClID, dom.ParentDomain()))
+		return nil, nil, errors.Join(entities.ErrRegistrarNotAccredited, fmt.Errorf("Registrar.ClID: %s, TLD: %s", cmd.ClID, dom.ParentDomain()))
 	}
 
 	// The TLD, with its phases, prices and fees, is read once here: the
@@ -1149,26 +1216,20 @@ func (svc *DomainService) RegisterDomain(ctx context.Context, cmd *commands.Regi
 	// apiece, on every registration.
 	domainName, err := entities.NewDomainName(cmd.Name)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	tld, err := svc.tldRepo.GetByName(ctx, domainName.ParentDomain(), true)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	// One rule for which phase governs a registration (ADR 0024): the GA
 	// phase in force, or the active launch phase named. Naming a GA phase,
 	// a phase that has ended or one yet to start is refused.
 	rc, err := tld.RegistrationContextAt(entities.PhaseRef{Name: entities.ClIDType(cmd.PhaseName)}, time.Now().UTC())
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	// A phase that collects applications, or needs marks or notices
-	// verified, takes no registrations until those exist: a registration
-	// here would claim a name the phase means to allocate.
-	if err := rc.Phase.Launch.AdmitsRegistration(); err != nil {
-		return nil, fmt.Errorf("%w: %s", err, rc.Phase.Name)
-	}
-	return svc.registerIn(ctx, cmd, domainName, rc.Phase, registration{})
+	return domainName, rc.Phase, nil
 }
 
 // registration is what registerIn takes beyond the command when a

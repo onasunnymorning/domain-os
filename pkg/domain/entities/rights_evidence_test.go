@@ -237,6 +237,24 @@ func TestSignedMark_Verify(t *testing.T) {
 		})
 	}
 
+	t.Run("7: an SMD revocation list too old to say refuses", func(t *testing.T) {
+		// The certificate revocation list is the day's at each instant,
+		// so only the age of the SMD revocation list can refuse.
+		at := func(when time.Time) SMDTrust {
+			trust := f.trust
+			trust.Revoked = f.crl(t, when)
+			return trust
+		}
+		limit := now.Add(SMDRevocationListMaxAge)
+		require.NoError(t, mark(nil).Verify(at(limit), "brand", limit), "at its age limit the list still says")
+		late := limit.Add(time.Second)
+		assert.ErrorIs(t, mark(nil).Verify(at(late), "brand", late), ErrSMDRevocationListStale)
+		assert.ErrorIs(t, mark(func(m *SignedMark) { m.ID = "revoked-1" }).Verify(at(late), "brand", late), ErrSMDRevocationListStale, "and is not asked")
+		undated := at(now)
+		undated.SMDRL = &SMDRevocationList{}
+		assert.ErrorIs(t, mark(nil).Verify(undated, "brand", now), ErrSMDRevocationListStale, "a list with no generation time says nothing")
+	})
+
 	t.Run("a bundle that expired in storage refuses", func(t *testing.T) {
 		// The validator's certificate outlives the CA here, so only the
 		// bundle's own dates can refuse.

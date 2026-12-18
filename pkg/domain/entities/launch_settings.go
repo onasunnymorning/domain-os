@@ -14,9 +14,19 @@ var (
 	ErrLaunchSettingsOnGA       = errors.New("launch settings apply to launch phases only")
 	ErrLaunchModeFrozen         = errors.New("the launch mode cannot change once the phase has started")
 	ErrLaunchModelFrozen        = errors.New("the registration model cannot change once the phase has started or has applications")
-	// ErrLaunchModeUnsupported: the phase is a sunrise, whose registrations
-	// need a signed mark verified, and nothing verifies one yet (roadmap 9c).
-	ErrLaunchModeUnsupported = errors.New("registrations in sunrise phases are not yet supported")
+	// ErrLaunchModeUnsupported: the phase is a sunrise, and what was asked
+	// of it is not served yet: a registration without a signed mark (the
+	// admin API's), an application, or a sunrise that takes code marks
+	// only (roadmap 9c).
+	ErrLaunchModeUnsupported = errors.New("this is not yet supported in a sunrise phase")
+	// ErrSunriseNotConfigured: this process lacks what a sunrise
+	// registration needs (the signed mark reader, the Clearinghouse data or
+	// the trademark record store). It is the registry's fault, never the
+	// registrar's, so no interface maps it to a policy refusal.
+	ErrSunriseNotConfigured = errors.New("this registry process is not set up to take sunrise registrations")
+	// ErrSignedMarkRequired: a registration in a sunrise carries exactly
+	// one signed mark, as an <smd:encodedSignedMark> (RFC 8334 §2.6.3).
+	ErrSignedMarkRequired = errors.New("a registration in a sunrise phase carries one signed mark, as an <smd:encodedSignedMark>")
 	// ErrClaimsNotAPhase: claims is coverage on the TLD (its launch plan's
 	// claims window), not a mode a phase can be stored with (ADR 0026).
 	ErrClaimsNotAPhase = errors.New("claims is not a launch phase; set the claims window in the TLD's launch plan")
@@ -32,9 +42,10 @@ var (
 	// phase (RFC 8334 §3.3).
 	ErrLaunchCreateTypeMismatch = errors.New("the launch create type does not match the phase's registration model")
 	// ErrLaunchEvidenceUnsupported: a create carried trademark evidence
-	// (marks, codes or claims notices) and the registry cannot verify it
-	// yet (roadmap 9c-9d).
-	ErrLaunchEvidenceUnsupported = errors.New("trademark evidence (marks and claims notices) is not yet verified; give none")
+	// the registry does not take there: a mark outside a sunrise, or a
+	// code mark or claims notice, which nothing verifies yet (roadmap
+	// 9c-9d).
+	ErrLaunchEvidenceUnsupported = errors.New("this trademark evidence is not taken here: a signed mark is taken in a sunrise phase only, as an <smd:encodedSignedMark>, and code marks and claims notices are not yet verified")
 	// ErrLaunchCheckFormUnsupported: a <launch:check> of the claims or
 	// trademark form; only the availability form is served.
 	ErrLaunchCheckFormUnsupported = errors.New("only the availability check form (type=\"avail\") is served")
@@ -151,7 +162,8 @@ func (s LaunchSettings) Validate() error {
 
 // AdmitsRegistration reports whether a registration (a domain created at
 // once) may be made under these settings: not in a phase needing
-// verification (ErrLaunchModeUnsupported, until roadmap 9c) and not in
+// verification, where a registration rests on a signed mark
+// (ErrLaunchModeUnsupported; AdmitsRegistrationOnMark), and not in
 // an application phase (ErrPhaseCollectsApplications: its names are won by
 // allocation, LaunchApplication). The zero value, a GA phase's, admits.
 func (s LaunchSettings) AdmitsRegistration() error {
@@ -160,6 +172,22 @@ func (s LaunchSettings) AdmitsRegistration() error {
 		return ErrLaunchModeUnsupported
 	case s.Model == RegistrationModelApplication:
 		return ErrPhaseCollectsApplications
+	}
+	return nil
+}
+
+// AdmitsRegistrationOnMark reports whether a registration resting on a
+// verified signed mark may be made under these settings: in a sunrise that
+// registers at once and accepts signed marks. A sunrise that collects
+// applications, or takes code marks only, is ErrLaunchModeUnsupported
+// until those are served; any other phase takes no mark
+// (ErrLaunchEvidenceUnsupported).
+func (s LaunchSettings) AdmitsRegistrationOnMark() error {
+	switch {
+	case !s.RequiresVerification():
+		return ErrLaunchEvidenceUnsupported
+	case s.Mode != LaunchModeSunrise, s.Model == RegistrationModelApplication, !s.AcceptSignedMarks:
+		return ErrLaunchModeUnsupported
 	}
 	return nil
 }
@@ -178,8 +206,7 @@ func (s LaunchSettings) AdmitsApplication() error {
 }
 
 // RequiresVerification reports whether registrations in this phase need a
-// signed mark verified: a sunrise. Nothing verifies one yet, so a sunrise
-// refuses registrations over EPP. Whether a registration needs a claims
+// signed mark verified: a sunrise. Whether a registration needs a claims
 // notice is not the phase's to say (TLD.ClaimsRequiredAt).
 //
 // A phase still stored with the retired mode claims answers true as well.

@@ -58,6 +58,11 @@ var (
 	// its nextUpdate may be missing a revocation the CA has since
 	// published, so nothing is verified against it.
 	ErrTMVRevocationListExpired = errors.New("the TMCH certificate revocation list is outside its validity")
+	// ErrSMDRevocationListStale: the stored SMD revocation list was
+	// generated more than SMDRevocationListMaxAge ago. The Clearinghouse
+	// publishes one at least daily, so a list this old may be missing a
+	// revocation, and nothing is verified against it.
+	ErrSMDRevocationListStale = errors.New("the SMD revocation list is too old to verify against")
 )
 
 // SignatureCheck verifies a parsed file's XML signature with the public key
@@ -151,7 +156,12 @@ func (m *SignedMark) Verify(trust SMDTrust, label string, now time.Time) error {
 	if !now.Before(m.NotAfter) {
 		return fmt.Errorf("%w: on %s", ErrSMDExpired, m.NotAfter.UTC().Format(time.RFC3339))
 	}
-	// 7. The signed mark has not been revoked.
+	// 7. The signed mark has not been revoked, by a list recent enough to
+	// say so: the list carries no expiry of its own, so its age is bounded
+	// here.
+	if !trust.SMDRL.CurrentAt(now) {
+		return fmt.Errorf("%w: generated %s", ErrSMDRevocationListStale, trust.SMDRL.GeneratedAt.UTC().Format(time.RFC3339))
+	}
 	if trust.SMDRL.Revoked(m.ID) {
 		return ErrSMDRevoked
 	}

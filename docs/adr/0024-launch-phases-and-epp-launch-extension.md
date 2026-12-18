@@ -248,7 +248,10 @@ A `LaunchVerifier` port (verify a signed mark against the stored bundle and
 SMDRL, verify a claims notice) will sit in the domain layer with its
 implementation in infrastructure, reading the repository above. Until then
 sunrise- and claims-mode phases exist, can be priced and planned, and
-refuse registrations over EPP with 2306.
+refuse registrations over EPP with 2306. (Since superseded:
+[ADR 0026](0026-rights-protection-at-launch.md) retires the claims mode and
+puts verification in the domain itself, and a sunrise that registers at
+once now takes registrations over EPP on a verified signed mark.)
 
 ## Consequences
 

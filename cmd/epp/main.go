@@ -28,6 +28,7 @@ import (
 	"github.com/onasunnymorning/domain-os/internal/infrastructure/passwordhash"
 	"github.com/onasunnymorning/domain-os/internal/infrastructure/ratelimit"
 	"github.com/onasunnymorning/domain-os/internal/infrastructure/snowflakeidgenerator"
+	"github.com/onasunnymorning/domain-os/internal/infrastructure/tmch"
 	"github.com/onasunnymorning/domain-os/internal/interface/epp"
 	"github.com/onasunnymorning/domain-os/pkg/domain/entities"
 )
@@ -176,11 +177,15 @@ func run(cfg config.EPP, repositoryID entities.RepositoryID, logger *slog.Logger
 	// queue its messages in the same transaction.
 	transfers := postgres.NewDomainTransferRepository(db, repositoryID)
 	registry.SetTransferRepo(transfers)
+	// Sunrise (ADR 0026): a registration on a signed mark is recorded with
+	// the domain, and the mark is verified against the stored TMCH data.
+	registry.SetTrademarkRecordRepo(postgres.NewTrademarkRecordRepository(db, repositoryID))
 	domains := services.NewEPPDomainService(services.EPPDomainServiceDeps{
 		Domains: domainRepo, NNDNs: nndnRepo, TLDs: tldRepo, Phases: phaseRepo,
 		Contacts: postgres.NewContactRepository(db, repositoryID), Hosts: hostRepo, Registrars: registrarRepo,
 		Transfers: transfers, Register: registry,
 		Applications: postgres.NewLaunchApplicationRepository(db, repositoryID), Roids: roids,
+		SignedMarks: tmch.SignedMarkReader{}, Trust: postgres.NewTMCHRepository(db),
 	})
 	hosts := services.NewEPPHostService(services.EPPHostServiceDeps{
 		Hosts: hostRepo, Domains: domainRepo, TLDs: tldRepo, Roids: roids, Events: events,
