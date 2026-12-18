@@ -37,8 +37,65 @@ type DomainService struct {
 	// mark is recorded (SetTrademarkRecordRepo). Without it no
 	// registration is made on a mark.
 	trademarkRepo repositories.TrademarkRecordRepository
+	// sunriseApplications is optional: it says whether a sunrise still has
+	// an application to decide (SetSunriseApplications).
+	sunriseApplications SunriseApplications
 	// tx runs each domain change and its outbox events in one transaction.
 	tx repositories.Transactor
+}
+
+// SunriseApplications says whether phases of a TLD hold an application
+// that is not final: the part of repositories.LaunchApplicationRepository
+// the rule that sunrise settles first asks.
+type SunriseApplications interface {
+	HasOpenApplications(ctx context.Context, tld string, phases []string) (bool, error)
+}
+
+// SetSunriseApplications sets where the rule that sunrise settles first
+// (ADR 0026 decision 4) learns whether a sunrise that collects
+// applications still has one to decide. A process that registers or
+// allocates names needs it; without it, a registration in a TLD with such
+// a sunrise is entities.ErrSunriseNotConfigured, since the rule could not
+// be checked.
+func (s *DomainService) SetSunriseApplications(a SunriseApplications) {
+	s.sunriseApplications = a
+}
+
+// sunriseSettled applies the rule that sunrise settles first (ADR 0026
+// decision 4, TMCH Requirements §2.2.4) to a registration or allocation in
+// phase of tld by the registrar clid: entities.ErrSunriseUnsettled while a
+// sunrise of the TLD is open or has an application that is not final,
+// unless phase is itself a sunrise or the registrar is the operator's own.
+// A TLD with no launch plan is not gated, and costs nothing here.
+func (s *DomainService) sunriseSettled(ctx context.Context, tld *entities.TLD, phase *entities.Phase, clid string, now time.Time) error {
+	if tld.LaunchPlan == nil || phase.IsSunrise() {
+		return nil
+	}
+	open := false
+	if phases := tld.SunriseApplicationPhases(now); len(phases) > 0 {
+		if s.sunriseApplications == nil {
+			return fmt.Errorf("%w: %s: nowhere to ask whether its sunrise applications are decided", entities.ErrSunriseNotConfigured, tld.Name)
+		}
+		names := make([]string, len(phases))
+		for i, p := range phases {
+			names[i] = p.String()
+		}
+		var err error
+		if open, err = s.sunriseApplications.HasOpenApplications(ctx, tld.Name.String(), names); err != nil {
+			return fmt.Errorf("read the sunrise applications of %s: %w", tld.Name, err)
+		}
+	}
+	unsettled := tld.SunriseSettledFor(phase, nil, open, now)
+	if unsettled == nil {
+		return nil
+	}
+	// Only a refusal reads the registrar: the operator's own registrars
+	// are exempt, and every other registration should not pay for asking.
+	rar, err := s.rarRepo.GetByClID(ctx, clid, false)
+	if err != nil {
+		return fmt.Errorf("read registrar %s: %w", clid, err)
+	}
+	return tld.SunriseSettledFor(phase, rar, open, now)
 }
 
 // SetTrademarkRecordRepo sets where the evidence behind rights-protected
@@ -1225,8 +1282,14 @@ func (svc *DomainService) registrationPhase(ctx context.Context, cmd *commands.R
 	// One rule for which phase governs a registration (ADR 0024): the GA
 	// phase in force, or the active launch phase named. Naming a GA phase,
 	// a phase that has ended or one yet to start is refused.
-	rc, err := tld.RegistrationContextAt(entities.PhaseRef{Name: entities.ClIDType(cmd.PhaseName)}, time.Now().UTC())
+	now := time.Now().UTC()
+	rc, err := tld.RegistrationContextAt(entities.PhaseRef{Name: entities.ClIDType(cmd.PhaseName)}, now)
 	if err != nil {
+		return nil, nil, err
+	}
+	// Sunrise settles first: nothing is registered in another phase while
+	// a sunrise of the TLD is open or has an application to decide.
+	if err := svc.sunriseSettled(ctx, tld, rc.Phase, cmd.ClID, now); err != nil {
 		return nil, nil, err
 	}
 	return domainName, rc.Phase, nil
@@ -1252,12 +1315,31 @@ type registration struct {
 // loaded with its prices; the phase may have ended. The domain gets the
 // application's contacts, nameservers, DS records, period and code, and the
 // domain.registered event carries the quote from filing. The registrar's
-// accreditation was checked when the application was filed.
+// accreditation was checked when the application was filed. While a
+// sunrise of the TLD is unsettled the allocation is
+// entities.ErrSunriseUnsettled, and in an End-Date sunrise that has not
+// closed entities.ErrSunriseStillOpen.
 func (svc *DomainService) RegisterApplication(ctx context.Context, app *entities.LaunchApplication, phase *entities.Phase) (_ *entities.Domain, err error) {
 	ctx, done := svc.begin(ctx)
 	defer done(&err)
 	if phase == nil || phase.Name != app.PhaseName {
 		return nil, fmt.Errorf("%w: the application's phase is %s", entities.ErrPhaseNotProvided, app.PhaseName)
+	}
+	// An allocation is a registration to the rules of launch (ADR 0026
+	// decision 4): an End-Date sunrise allocates nothing before it closes,
+	// and no other phase allocates while a sunrise is unsettled. Both are
+	// asked of the TLD as it stands now, inside the allocation's
+	// transaction.
+	tld, err := svc.tldRepo.GetByName(ctx, app.TLDName.String(), true)
+	if err != nil {
+		return nil, err
+	}
+	now := time.Now().UTC()
+	if err := tld.SunriseAllocatesAt(phase, now); err != nil {
+		return nil, err
+	}
+	if err := svc.sunriseSettled(ctx, tld, phase, app.ClID.String(), now); err != nil {
+		return nil, err
 	}
 	quote := entities.NewQuote(app.Quote.Currency)
 	quote.DomainName, quote.Clid, quote.Years, quote.Class = app.Name, app.ClID, app.Years, app.Quote.Class

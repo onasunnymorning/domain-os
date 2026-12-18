@@ -213,6 +213,9 @@ func applicationError(ctx *gin.Context, err error) {
 		errors.Is(err, entities.ErrApplicationChanged), errors.Is(err, entities.ErrDomainAlreadyExists),
 		errors.Is(err, entities.ErrDomainExists), errors.Is(err, entities.ErrApplicationContactGone),
 		errors.Is(err, entities.ErrApplicationHostGone),
+		// The rules of launch (ADR 0026 decision 4): no allocation while a
+		// sunrise is unsettled, none in an End-Date sunrise still open.
+		errors.Is(err, entities.ErrSunriseUnsettled), errors.Is(err, entities.ErrSunriseStillOpen),
 		// A host or contact gone between the allocation's check and its
 		// write: the same repairable conflict, however it surfaces.
 		errors.Is(err, entities.ErrHostNotFound), errors.Is(err, entities.ErrContactNotFound):
