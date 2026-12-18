@@ -1,9 +1,13 @@
-import { ViewNotBuilt } from '@/components/portfolio/ViewNotBuilt';
+import { Suspense } from 'react';
+import { PortfolioOverview } from '@/components/portfolio/PortfolioOverview';
 
 export default function PortfolioOverviewPage() {
+  // The view reads its TLD, period and comparison from the address, which is
+  // only known in the browser; the boundary lets the rest of the shell render
+  // first.
   return (
-    <ViewNotBuilt title="Portfolio Overview">
-      Net adds, registrations and deletions across your TLDs, and the registrars behind them.
-    </ViewNotBuilt>
+    <Suspense fallback={null}>
+      <PortfolioOverview />
+    </Suspense>
   );
 }

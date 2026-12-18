@@ -29,7 +29,7 @@ interface MetricStatProps {
   compareLabel?: string;
   size?: MetricSize;
   loading?: boolean;
-  /** When given, the metric is a button; pressed shows its definition. */
+  /** When given, the label is a button; pressed, the caller shows the definition. */
   onSelect?: () => void;
   selected?: boolean;
   /** Drawn under the figure: the hero's chart. */
@@ -54,30 +54,52 @@ export function MetricStat({
   children,
   className,
 }: MetricStatProps) {
-  const body = (
-    <>
-      <span className="flex items-center gap-1.5">
-        <span
-          className={cn(
-            labelClass[size],
-            'text-foreground/90 transition-colors duration-(--duration-state-change)',
-            onSelect && 'group-hover:text-primary',
-            selected && 'text-primary'
-          )}
+  const labelText = (
+    <span
+      className={cn(
+        labelClass[size],
+        'text-foreground/90 transition-colors duration-(--duration-state-change)',
+        onSelect && 'group-hover/label:text-primary',
+        selected && 'text-primary'
+      )}
+    >
+      {label}
+    </span>
+  );
+
+  const delta_ = !loading && delta && (
+    <span className="flex flex-wrap items-baseline gap-x-1.5 text-mono-sm">
+      {delta}
+      {compareLabel && <span className="font-mono text-muted-foreground">{compareLabel}</span>}
+    </span>
+  );
+
+  return (
+    <div className={cn('flex flex-col text-left', size === 'vital' ? 'gap-1' : 'gap-2', className)}>
+      {/* Only the label is the button. The figure may hold a control of its
+          own (a placeholder's explanation), and a button cannot hold another. */}
+      {onSelect ? (
+        <button
+          type="button"
+          onClick={onSelect}
+          aria-pressed={selected ?? false}
+          aria-label={`${label}: what this counts`}
+          className="group/label flex items-center gap-1.5 self-start rounded-sm text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
-          {label}
-        </span>
-        {onSelect && (
+          {labelText}
           <Info
             aria-hidden="true"
             className={cn(
-              'size-3.5 text-muted-foreground/80 group-hover:text-primary',
+              'size-3.5 shrink-0 text-muted-foreground/80 group-hover/label:text-primary',
               selected && 'text-primary'
             )}
           />
-        )}
-      </span>
-      <span className={cn('flex flex-wrap items-baseline', size === 'hero' ? 'gap-4' : 'gap-x-3 gap-y-1')}>
+        </button>
+      ) : (
+        labelText
+      )}
+      {/* The hero sets its change beside the figure; the smaller sizes set it beneath. */}
+      <span className={cn('flex', size === 'hero' ? 'flex-wrap items-baseline gap-4' : 'flex-col gap-1')}>
         {loading ? (
           <Skeleton className={cn(size === 'hero' ? 'h-11 w-56' : size === 'co-hero' ? 'h-7 w-28' : 'h-7 w-20')} />
         ) : (
@@ -85,35 +107,9 @@ export function MetricStat({
             {value}
           </span>
         )}
-        {!loading && delta && (
-          <span className="flex items-baseline gap-1.5 text-mono-sm">
-            {delta}
-            {compareLabel && (
-              <span className="font-mono text-muted-foreground">{compareLabel}</span>
-            )}
-          </span>
-        )}
+        {delta_}
       </span>
       {children}
-    </>
-  );
-
-  const layout = cn('group flex flex-col text-left', size === 'vital' ? 'gap-1' : 'gap-2', className);
-
-  if (!onSelect) {
-    return <div className={layout}>{body}</div>;
-  }
-  return (
-    <button
-      type="button"
-      onClick={onSelect}
-      aria-pressed={selected ?? false}
-      className={cn(
-        layout,
-        'rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring'
-      )}
-    >
-      {body}
-    </button>
+    </div>
   );
 }
