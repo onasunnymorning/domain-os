@@ -2009,6 +2009,9 @@ const docTemplate = `{
                     "403": {
                         "description": "Forbidden"
                     },
+                    "409": {
+                        "description": "A sunrise of the TLD is not settled (ADR 0026)"
+                    },
                     "500": {
                         "description": "Internal Server Error"
                     }

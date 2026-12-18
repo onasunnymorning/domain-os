@@ -45,6 +45,12 @@ type LaunchApplicationRepository interface {
 	// a TLD, of every status: a phase with any cannot change its
 	// registration model (entities.Phase.SetLaunchSettings).
 	CountApplicationsByPhase(ctx context.Context, tld, phase string) (int64, error)
+	// HasOpenApplications reports whether any of the named phases of a TLD
+	// holds an application that is not final
+	// (entities.ApplicationStatus.IsFinal), in the transaction ctx carries
+	// if any: while a sunrise has one, nothing is registered or allocated
+	// in another phase (entities.TLD.SunriseSettledFor).
+	HasOpenApplications(ctx context.Context, tld string, phases []string) (bool, error)
 	// UpdateApplicationIfUnchanged writes a, with its nameservers and DS
 	// records, if the stored application still has the version a was read
 	// with (else entities.ErrApplicationChanged), and returns it as
