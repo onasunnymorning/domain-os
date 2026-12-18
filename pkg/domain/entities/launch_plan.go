@@ -573,6 +573,23 @@ func (t *TLD) SunriseSettledFor(phase *Phase, registrar *Registrar, openSunriseA
 	return nil
 }
 
+// SunriseApplicationPhases names the sunrise phases of the TLD that have
+// started and collect applications: the phases whose applications, while
+// any is not final, keep the sunrise unsettled (SunriseSettledFor). A TLD
+// with no plan is not gated and names none.
+func (t *TLD) SunriseApplicationPhases(now time.Time) []ClIDType {
+	if t.LaunchPlan == nil {
+		return nil
+	}
+	var names []ClIDType
+	for _, s := range t.sunrisePhases() {
+		if s.HasStartedAt(now) && s.Launch.Model == RegistrationModelApplication {
+			names = append(names, s.Name)
+		}
+	}
+	return names
+}
+
 // SunriseAllocatesAt reports whether a name may be allocated in phase at
 // now: an End-Date sunrise allocates nothing before it closes
 // (ErrSunriseStillOpen, TMCH Requirements §2.2.1). Every other phase, and a
