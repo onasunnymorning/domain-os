@@ -49,10 +49,17 @@ describe('MetricStat', () => {
   it('is a toggle when it has one', async () => {
     const onSelect = vi.fn();
     render(<MetricStat label="Net adds" value="+29" onSelect={onSelect} selected />);
-    const button = screen.getByRole('button', { name: /Net adds/ });
+    const button = screen.getByRole('button', { name: 'Net adds: what this counts' });
     expect(button).toHaveAttribute('aria-pressed', 'true');
     await userEvent.click(button);
     expect(onSelect).toHaveBeenCalledOnce();
+  });
+
+  it('can hold a control of its own in the figure', () => {
+    render(<MetricStat label="Renewal rate" value={<NotBuiltYet id="renewal-rate" />} onSelect={() => {}} />);
+    const label = screen.getByRole('button', { name: 'Renewal rate: what this counts' });
+    const placeholder = screen.getByRole('button', { name: 'Renewal rate: not built yet' });
+    expect(label).not.toContainElement(placeholder);
   });
 
   it('holds the figure back while loading', () => {
@@ -120,6 +127,15 @@ describe('InlineSelect', () => {
     { value: 'mtd', label: 'Month to date' },
     { value: '90d', label: 'Last 90 days', hint: '90' },
   ];
+
+  it('scrolls a long list instead of running off the screen', async () => {
+    const many = Array.from({ length: 80 }, (_, i) => ({ value: `tld${i}`, label: `.tld${i}` }));
+    render(<InlineSelect label="TLD" value="tld0" options={many} onChange={() => {}} />);
+    await userEvent.click(screen.getByRole('button', { name: 'TLD: .tld0' }));
+    const list = screen.getByRole('listbox', { name: 'TLD' });
+    expect(list.className).toMatch(/max-h-/);
+    expect(list).toHaveClass('overflow-y-auto');
+  });
 
   it('shows the current choice and changes it', async () => {
     const onChange = vi.fn();
