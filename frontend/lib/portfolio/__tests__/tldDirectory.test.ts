@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import type { PortfolioAnalytics } from '@/lib/api/analytics';
 import type { TLD } from '@/lib/api/tlds';
 import type { Phase } from '@/lib/types/phase';
-import { NO_FILTER, buildTLDRows, facet, filterTLDRows, isFiltered, tldRowsToCSV } from '../tldDirectory';
+import { facet } from '../table';
+import { NO_FILTER, buildTLDRows, filterTLDRows, isFiltered, tldRowsToCSV } from '../tldDirectory';
 
 const tld = (Name: string, over: Partial<TLD> = {}) =>
   ({ Name, Type: 'generic', EnableDNS: false, DomainCount: 0, RegistrarCount: 0, ...over }) as TLD;
@@ -70,6 +71,14 @@ describe('filterTLDRows', () => {
 });
 
 describe('facet', () => {
+  it('counts a row once under each of its values', () => {
+    const accredited = [{ tlds: ['shop', 'club'] }, { tlds: ['shop', 'shop'] }, { tlds: [] }];
+    expect(facet(accredited, (r) => r.tlds, (v) => `.${v}`)).toEqual([
+      { value: 'shop', label: '.shop', count: 2 },
+      { value: 'club', label: '.club', count: 1 },
+    ]);
+  });
+
   it('counts each value, most first', () => {
     expect(facet(rows, (r) => r.type, (v) => v)).toEqual([
       { value: 'generic', label: 'generic', count: 2 },
