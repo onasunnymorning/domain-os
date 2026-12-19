@@ -368,9 +368,11 @@ services:
     networks:
       - dos
 
-  # MinIO (S3-compatible)
+  # MinIO (S3-compatible). The pgsty images are a community fork, for local
+  # development only: MinIO's own images (minio/minio and minio/mc) were removed
+  # from Docker Hub and can no longer be pulled.
   minio:
-    image: minio/minio:RELEASE.2025-09-07T16-13-09Z
+    image: pgsty/minio:RELEASE.2026-08-04T00-00-00Z
     restart: unless-stopped
     profiles: [ infra, essential, full ]
     environment:
@@ -407,7 +409,7 @@ services:
   minio-setup:
     # Pinned, not :latest — a floating tag here means two collaborators can
     # provision buckets with different mc versions on the same compose file.
-    image: minio/mc:RELEASE.2025-08-13T08-35-41Z
+    image: pgsty/mc:RELEASE.2026-12-07T07-00-00Z
     restart: "no"
     profiles: [ infra, essential, full ]
     depends_on:
