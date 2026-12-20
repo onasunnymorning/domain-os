@@ -1,0 +1,65 @@
+package queries
+
+import (
+	"net/url"
+	"time"
+
+	"github.com/onasunnymorning/domain-os/pkg/domain/entities"
+)
+
+// ListReferenceOperatorsQuery filters and pages the operators known from
+// the reference sources (ADR 0027). Search matches anywhere in the name,
+// case-insensitively; PageCursor is the last name of the page before.
+type ListReferenceOperatorsQuery struct {
+	Search     string
+	PageSize   int
+	PageCursor string
+}
+
+// ToQueryParams is the filter as the next page's link carries it.
+func (q ListReferenceOperatorsQuery) ToQueryParams() string {
+	if q.Search == "" {
+		return ""
+	}
+	return "&search=" + url.QueryEscape(q.Search)
+}
+
+// Outcomes of refreshing one reference source.
+const (
+	ReferenceRefreshed = "refreshed" // a newer generation was fetched and stored
+	ReferenceUnchanged = "unchanged" // the publisher still has the stored generation
+	ReferenceDisabled  = "disabled"  // the installation turned the source off
+	ReferenceFailed    = "failed"    // the fetch or the store failed; what was stored stands
+)
+
+// ReferenceSourceRefresh is one source's outcome in a refresh run.
+type ReferenceSourceRefresh struct {
+	Source  string                       `json:"source"`
+	Outcome string                       `json:"outcome"`
+	Error   string                       `json:"error,omitempty"`
+	Status  *entities.ReferenceSetStatus `json:"status,omitempty"`
+}
+
+// ReferenceRefreshResult is a refresh run over every source: what each one
+// did, with the status now stored.
+type ReferenceRefreshResult struct {
+	StartedAt   time.Time                `json:"startedAt"`
+	CompletedAt time.Time                `json:"completedAt"`
+	Sources     []ReferenceSourceRefresh `json:"sources"`
+}
+
+// Failed counts the sources whose refresh failed.
+func (r ReferenceRefreshResult) Failed() int { return r.count(ReferenceFailed) }
+
+// Refreshed counts the sources replaced by a newer generation.
+func (r ReferenceRefreshResult) Refreshed() int { return r.count(ReferenceRefreshed) }
+
+func (r ReferenceRefreshResult) count(outcome string) int {
+	n := 0
+	for _, s := range r.Sources {
+		if s.Outcome == outcome {
+			n++
+		}
+	}
+	return n
+}

@@ -1,0 +1,149 @@
+// Package reference fetches the ecosystem reference sources (ADR 0027):
+// what ICANN and IANA publish about TLDs and their operators. It is the
+// application layer's reference fetcher; nothing here stores anything.
+package reference
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"time"
+
+	"github.com/onasunnymorning/domain-os/pkg/domain/entities"
+)
+
+// Config is where each source is published. The values are deployment
+// settings (ADR 0018: environment, read at the composition root). An empty
+// URL means the installation turned that source off.
+type Config struct {
+	// GTLDsURL is ICANN's gtlds.json.
+	GTLDsURL string
+	// Timeout bounds one download; zero means DefaultTimeout.
+	Timeout time.Duration
+	// MaxBytes bounds one download; zero means DefaultMaxBytes.
+	MaxBytes int64
+}
+
+const (
+	DefaultTimeout = 2 * time.Minute
+	// DefaultMaxBytes bounds one download. gtlds.json is about half a
+	// megabyte; the body is held in memory while it is parsed.
+	DefaultMaxBytes int64 = 16 << 20
+	// userAgent names the client and nothing about the installation.
+	userAgent = "domain-os-reference/1"
+)
+
+// The refusals are the domain's sentinels (INV-09).
+var (
+	ErrDisabled    = entities.ErrReferenceSourceDisabled
+	ErrFetch       = entities.ErrReferenceFetch
+	ErrTooLarge    = entities.ErrReferenceResponseLarge
+	ErrNotModified = entities.ErrReferenceNotModified
+)
+
+// Sources downloads and parses the reference sources. It implements the
+// application layer's reference fetcher port.
+type Sources struct {
+	cfg  Config
+	http *http.Client
+	now  func() time.Time
+}
+
+// NewSources builds the fetcher; client may be nil for a default client
+// with the configured timeout that follows a redirect only to the same host
+// and scheme.
+func NewSources(cfg Config, client *http.Client) *Sources {
+	if cfg.Timeout == 0 {
+		cfg.Timeout = DefaultTimeout
+	}
+	if cfg.MaxBytes == 0 {
+		cfg.MaxBytes = DefaultMaxBytes
+	}
+	if client == nil {
+		client = &http.Client{Timeout: cfg.Timeout, CheckRedirect: sameOrigin}
+	}
+	return &Sources{cfg: cfg, http: client, now: func() time.Time { return time.Now().UTC() }}
+}
+
+// sameOrigin refuses a redirect that leaves the request's host or scheme.
+func sameOrigin(req *http.Request, via []*http.Request) error {
+	if len(via) >= 5 {
+		return errors.New("too many redirects")
+	}
+	first := via[0].URL
+	if req.URL.Scheme != first.Scheme || req.URL.Host != first.Host {
+		return fmt.Errorf("redirect from %s to %s refused", redacted(first.String()), redacted(req.URL.String()))
+	}
+	return nil
+}
+
+// Enabled reports whether the installation fetches this source.
+func (s *Sources) Enabled(source string) bool {
+	return s.url(source) != ""
+}
+
+func (s *Sources) url(source string) string {
+	switch source {
+	case entities.ReferenceSourceICANNGTLDs:
+		return s.cfg.GTLDsURL
+	default:
+		return ""
+	}
+}
+
+// redacted is a URL as the status and the errors show it: without any
+// userinfo it carries.
+func redacted(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return raw
+	}
+	u.User = nil
+	return u.String()
+}
+
+// utf8BOM is what some publishers and tools prepend to a text file.
+var utf8BOM = []byte{0xEF, 0xBB, 0xBF}
+
+// get downloads one source. With a stored generation it asks only for
+// something newer (If-Modified-Since), and a publisher that has nothing
+// newer is ErrNotModified.
+func (s *Sources) get(ctx context.Context, source, accept string, stored *entities.ReferenceSetStatus) ([]byte, error) {
+	target := s.url(source)
+	if target == "" {
+		return nil, fmt.Errorf("%w: %s", ErrDisabled, source)
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrFetch, err)
+	}
+	req.Header.Set("Accept", accept)
+	req.Header.Set("User-Agent", userAgent)
+	if stored != nil && !stored.GeneratedAt.IsZero() {
+		req.Header.Set("If-Modified-Since", stored.GeneratedAt.UTC().Format(http.TimeFormat))
+	}
+	resp, err := s.http.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrFetch, err)
+	}
+	defer resp.Body.Close()
+	switch resp.StatusCode {
+	case http.StatusOK:
+	case http.StatusNotModified:
+		return nil, fmt.Errorf("%w: %s", ErrNotModified, source)
+	default:
+		return nil, fmt.Errorf("%w: %s answered %s", ErrFetch, redacted(target), resp.Status)
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, s.cfg.MaxBytes+1))
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrFetch, err)
+	}
+	if int64(len(body)) > s.cfg.MaxBytes {
+		return nil, fmt.Errorf("%w: %s", ErrTooLarge, redacted(target))
+	}
+	return bytes.TrimPrefix(body, utf8BOM), nil
+}

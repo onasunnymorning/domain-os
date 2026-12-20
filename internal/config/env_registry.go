@@ -268,6 +268,12 @@ var Registry = []EnvVar{
 	{Name: "TMCH_PASSWORD", Services: []Service{ServiceWorker, ServiceAPI}, Secret: true, Description: "The registry's TMDB password for the SMDRL and DNL downloads"},
 	{Name: "TMCH_REFRESH_INTERVAL", Services: []Service{ServiceWorker}, Default: "6h", Description: "How often refresh-tmch fetches the TMCH data sets (Go duration, at least 1h). Applied to the schedule when the worker starts"},
 
+	// ─── Ecosystem reference data (ADR 0027) ───
+	// What ICANN and IANA publish about TLDs and operators, refreshed by the
+	// refresh-reference-data schedule and used only for suggestions.
+	{Name: "ICANN_GTLDS_URL", Services: []Service{ServiceWorker, ServiceAPI}, Default: "https://www.icann.org/resources/registries/gtlds/v2/gtlds.json", Description: "Where ICANN publishes gtlds.json, the list of contracted gTLDs and their operators (public). Set to off to disable the source: the installation then makes no request to ICANN and offers no suggestions from it"},
+	{Name: "REFERENCE_REFRESH_INTERVAL", Services: []Service{ServiceWorker}, Default: "24h", Description: "How often refresh-reference-data fetches the reference sources (Go duration, at least 8h, the cache lifetime ICANN sets on gtlds.json). Applied to the schedule when the worker starts"},
+
 	{Name: "ESCROW_INTAKE_SWEEP_INTERVAL", Services: []Service{ServiceWorker}, Default: "2m", Description: "How often the sFTP intake sweep looks for new deposits (Go duration, at least 30s). Applied to the schedule when the worker starts"},
 
 	// ─── Escrow key store (EVE key registry, issue #429, ADR-0009) ───

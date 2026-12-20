@@ -1,6 +1,6 @@
 {
   "schema_version": "4",
-  "generated": "2026-12-16T16:01:01Z",
+  "generated": "2026-12-20T23:22:21Z",
   "services": {
     "admin-api": {
       "image": "gprins/domain-os-api",
@@ -303,6 +303,11 @@
             "name": "TMCH_PASSWORD",
             "secret": true,
             "description": "The registry's TMDB password for the SMDRL and DNL downloads"
+          },
+          {
+            "name": "ICANN_GTLDS_URL",
+            "default": "https://www.icann.org/resources/registries/gtlds/v2/gtlds.json",
+            "description": "Where ICANN publishes gtlds.json, the list of contracted gTLDs and their operators (public). Set to off to disable the source: the installation then makes no request to ICANN and offers no suggestions from it"
           },
           {
             "name": "ESCROW_CUSTODY_BACKEND",
@@ -1200,6 +1205,16 @@
             "name": "TMCH_REFRESH_INTERVAL",
             "default": "6h",
             "description": "How often refresh-tmch fetches the TMCH data sets (Go duration, at least 1h). Applied to the schedule when the worker starts"
+          },
+          {
+            "name": "ICANN_GTLDS_URL",
+            "default": "https://www.icann.org/resources/registries/gtlds/v2/gtlds.json",
+            "description": "Where ICANN publishes gtlds.json, the list of contracted gTLDs and their operators (public). Set to off to disable the source: the installation then makes no request to ICANN and offers no suggestions from it"
+          },
+          {
+            "name": "REFERENCE_REFRESH_INTERVAL",
+            "default": "24h",
+            "description": "How often refresh-reference-data fetches the reference sources (Go duration, at least 8h, the cache lifetime ICANN sets on gtlds.json). Applied to the schedule when the worker starts"
           },
           {
             "name": "ESCROW_INTAKE_SWEEP_INTERVAL",

@@ -38,6 +38,9 @@ type Options struct {
 	EscrowIntakeSweepInterval time.Duration
 	// TMCHRefreshInterval is how often refresh-tmch runs; see config.LoadTMCH.
 	TMCHRefreshInterval time.Duration
+	// ReferenceRefreshInterval is how often refresh-reference-data runs; see
+	// config.LoadReference.
+	ReferenceRefreshInterval time.Duration
 }
 
 // desiredSchedules returns the canonical list of schedules that must exist.
@@ -104,6 +107,16 @@ func desiredSchedules(opts Options) []scheduleSpec {
 			Args:          []interface{}{workflows.RefreshTMCHParams{}},
 			CatchupWindow: opts.TMCHRefreshInterval,
 			Note:          "Refreshes the TMCH CA bundle, SMD revocation list and DNL list (ADR 0024 §4) — managed by bootstrap",
+		},
+		{
+			ID:            "refresh-reference-data",
+			Workflow:      workflows.RefreshReferenceData,
+			Queue:         temporal.QueueScheduled,
+			Interval:      opts.ReferenceRefreshInterval,
+			Offset:        3 * time.Hour,
+			Args:          []interface{}{workflows.RefreshReferenceDataParams{}},
+			CatchupWindow: opts.ReferenceRefreshInterval,
+			Note:          "Refreshes the ICANN and IANA reference data used for suggestions (ADR 0027) — managed by bootstrap",
 		},
 		{
 			ID:            "update-fx",

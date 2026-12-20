@@ -186,6 +186,21 @@ func GetWorkflowRegistry() []WorkflowMeta {
 			docFile: "refreshTMCH.doc.md",
 		},
 		{
+			Key:          "refresh-reference-data",
+			Name:         "Refresh Reference Data",
+			Description:  "Fetches what ICANN and IANA publish about TLDs and operators (gtlds.json) and stores each newer generation; used only for suggestions (ADR 0027)",
+			Queue:        temporal.QueueScheduled,
+			Category:     "data",
+			Tags:         []string{"data", "reference", "icann", "iana"},
+			Scheduled:    true,
+			ScheduleInfo: "Every REFERENCE_REFRESH_INTERVAL (default 24h)",
+			ScheduleID:   "refresh-reference-data",
+			Steps: []WorkflowStep{
+				{Key: "refresh-reference-data", Label: "Refresh reference data (conditional fetch → replace newer sources)", ActivityName: "RefreshReferenceData"},
+			},
+			docFile: "refreshReferenceData.doc.md",
+		},
+		{
 			Key:          "sync-spec5",
 			Name:         "Sync Spec5 Labels",
 			Description:  "Pulls the XML Spec5 reserved names from ICANN and refreshes the database",

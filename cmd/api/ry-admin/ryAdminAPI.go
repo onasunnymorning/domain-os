@@ -24,6 +24,7 @@ import (
 	"github.com/onasunnymorning/domain-os/internal/infrastructure/epp/sessionstore"
 	"github.com/onasunnymorning/domain-os/internal/infrastructure/passwordhash"
 	"github.com/onasunnymorning/domain-os/internal/infrastructure/ratelimit"
+	"github.com/onasunnymorning/domain-os/internal/infrastructure/reference"
 	"github.com/onasunnymorning/domain-os/internal/infrastructure/secrets"
 	"github.com/onasunnymorning/domain-os/internal/infrastructure/snowflakeidgenerator"
 	"github.com/onasunnymorning/domain-os/internal/infrastructure/storage"
@@ -304,6 +305,14 @@ func main() {
 		Username: tmchCfg.Username, Password: tmchCfg.Password,
 	}, nil), "domain-os/api")
 	prometheus.MustRegister(rest.NewTMCHCollector(tmchService))
+	// Ecosystem reference data (ADR 0027): the sources from the environment
+	// (INV-17). The admin API answers lookups from what the worker stored
+	// and refreshes on request.
+	referenceCfg, err := sharedconfig.LoadReference()
+	if err != nil {
+		logger.Warn("Reference data configuration", zap.Error(err))
+	}
+	referenceService := appservices.NewReferenceService(postgres.NewReferenceRepository(gormDB), reference.NewSources(reference.Config{GTLDsURL: referenceCfg.GTLDsURL}, nil))
 	// Sync
 	ianaRepo := ianaregistrars.NewIANARRepository()
 	icannRepo := icannspec5.NewICANNRepo()
@@ -470,6 +479,7 @@ func main() {
 	rest.NewPremiumController(r, premiumListService, premiumLabelService, authMiddleware)
 	rest.NewFXController(r, fxService, authMiddleware)
 	rest.NewTMCHController(r, tmchService, authMiddleware)
+	rest.NewReferenceController(r, referenceService, authMiddleware)
 	rest.NewWhoisController(r, whoisService, authMiddleware)
 	rest.NewDnssecController(r, dnssecService, authMiddleware)
 	// Workflows

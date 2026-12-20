@@ -14,6 +14,7 @@ import (
 	"github.com/onasunnymorning/domain-os/internal/config"
 	"github.com/onasunnymorning/domain-os/internal/infrastructure/bootstrap"
 	"github.com/onasunnymorning/domain-os/internal/infrastructure/db/postgres"
+	"github.com/onasunnymorning/domain-os/internal/infrastructure/reference"
 	"github.com/onasunnymorning/domain-os/internal/infrastructure/snowflakeidgenerator"
 	"github.com/onasunnymorning/domain-os/internal/infrastructure/storage"
 	"github.com/onasunnymorning/domain-os/internal/infrastructure/temporal"
@@ -75,7 +76,11 @@ func main() {
 	if err != nil {
 		log.Printf("WARNING: %v", err) // #nosec G706 -- the value is quoted with %q, which escapes control characters
 	}
-	bootstrap.EnsureTemporalInfrastructure(client, bootstrap.Options{EscrowIntakeSweepInterval: sweepInterval, TMCHRefreshInterval: tmchCfg.RefreshInterval})
+	referenceCfg, err := config.LoadReference()
+	if err != nil {
+		log.Printf("WARNING: %v", err) // #nosec G706 -- the value is quoted with %q, which escapes control characters
+	}
+	bootstrap.EnsureTemporalInfrastructure(client, bootstrap.Options{EscrowIntakeSweepInterval: sweepInterval, TMCHRefreshInterval: tmchCfg.RefreshInterval, ReferenceRefreshInterval: referenceCfg.RefreshInterval})
 
 	// Self-healing infrastructure: ensure all storage buckets exist.
 	// Idempotent — safe to run on every startup/deploy.
@@ -146,6 +151,7 @@ func main() {
 	scheduledWorker.RegisterWorkflow(workflows.EventRelay)
 	scheduledWorker.RegisterWorkflow(workflows.EventPrune)
 	scheduledWorker.RegisterWorkflow(workflows.RefreshTMCH)
+	scheduledWorker.RegisterWorkflow(workflows.RefreshReferenceData)
 	scheduledWorker.RegisterWorkflowWithOptions(workflows.Spec5SweepWorkflow, workflow.RegisterOptions{Name: workflows.Spec5SweepTypeName})
 	scheduledWorker.RegisterWorkflowWithOptions(workflows.SyncRegistrarsWorkflow, workflow.RegisterOptions{Name: workflows.SyncRegistrarsTypeName})
 	scheduledWorker.RegisterWorkflowWithOptions(workflows.EscrowIntakeSweepWorkflow, workflow.RegisterOptions{Name: workflows.EscrowIntakeSweepTypeName})
@@ -207,6 +213,13 @@ func main() {
 		CertificatesURL: tmchCfg.CertificatesURL, CRLURL: tmchCfg.CRLURL, SMDRLURL: tmchCfg.SMDRLURL, DNLURL: tmchCfg.DNLURL,
 		Username: tmchCfg.Username, Password: tmchCfg.Password,
 	}))
+	// Ecosystem reference data (ADR 0027): the sources' URLs come from the
+	// environment (INV-17); a source set to off is not fetched.
+	scheduledWorker.RegisterActivity(activities.NewReferenceActivities(db, reference.Config{GTLDsURL: referenceCfg.GTLDsURL}))
+	if referenceCfg.GTLDsURL == "" {
+		log.Printf("unified-worker reference source icann-gtlds is off (ICANN_GTLDS_URL=off); refresh-reference-data does not fetch it")
+	}
+
 	if tmchCfg.Configured() {
 		log.Printf("unified-worker TMCH feed configured; refresh-tmch runs every %s", tmchCfg.RefreshInterval)
 	} else {
