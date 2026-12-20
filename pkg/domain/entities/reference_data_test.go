@@ -10,17 +10,17 @@ import (
 )
 
 func TestNormalizeReferenceTLDName(t *testing.T) {
-	for in, want := range map[string]string{
-		"amsterdam":     "amsterdam",
-		" .Amsterdam. ": "amsterdam",
-		"COM":           "com",
-		"在线":            "xn--3ds443g",
-		"xn--3ds443g":   "xn--3ds443g",
-		"рф":            "xn--p1ai",
+	for _, tc := range []struct{ in, want string }{
+		{"amsterdam", "amsterdam"},
+		{" .Amsterdam. ", "amsterdam"},
+		{"COM", "com"},
+		{"在线", "xn--3ds443g"},
+		{"xn--3ds443g", "xn--3ds443g"},
+		{"рф", "xn--p1ai"},
 	} {
-		got, err := NormalizeReferenceTLDName(in)
-		require.NoError(t, err, in)
-		assert.Equal(t, want, got, in)
+		got, err := NormalizeReferenceTLDName(tc.in)
+		require.NoError(t, err, tc.in)
+		assert.Equal(t, tc.want, got, tc.in)
 	}
 	for _, in := range []string{"", " . ", "co.uk", "a b", strings.Repeat("a", 64)} {
 		_, err := NormalizeReferenceTLDName(in)
