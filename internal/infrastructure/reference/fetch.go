@@ -95,14 +95,18 @@ func (s *Sources) url(source string) string {
 	}
 }
 
-// redacted is a URL as the status and the errors show it: without any
-// userinfo it carries.
+// redacted is a URL as the status and the errors show it: without the
+// userinfo, query string or fragment it carries, any of which can hold a
+// credential for a mirror. What it returns is stored and served to every
+// authenticated caller, so a URL that cannot be parsed is not shown at all.
 func redacted(raw string) string {
 	u, err := url.Parse(raw)
 	if err != nil {
-		return raw
+		return "(unparseable URL)"
 	}
 	u.User = nil
+	u.RawQuery, u.ForceQuery = "", false
+	u.Fragment, u.RawFragment = "", ""
 	return u.String()
 }
 

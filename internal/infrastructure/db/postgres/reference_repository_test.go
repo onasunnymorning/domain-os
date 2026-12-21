@@ -107,9 +107,12 @@ func TestReferenceRepository(t *testing.T) {
 		}
 		all, err := repo.ListGTLDOperators(ctx, queries.ListReferenceOperatorsQuery{})
 		require.NoError(t, err)
-		assert.Equal(t, []string{"100%_Registry", "Beijing TLD Registry Technology Limited", "Charleston Road Registry Inc.", "VeriSign, Inc."}, names(all),
-			"by name; a terminated agreement and one not yet delegated have no operator to offer")
-		verisign := all[3]
+		assert.Equal(t, []string{"100%_Registry", "Beijing TLD Registry Technology Limited", "Charleston Road Registry Inc.", "HOTEL Top-Level-Domain S.a.r.l", "VeriSign, Inc."}, names(all),
+			"by name; a terminated agreement has no operator to offer, one signed and not yet delegated does")
+		require.Len(t, all[3].TLDs, 1)
+		assert.Equal(t, "hotel", all[3].TLDs[0].Name)
+		assert.Nil(t, all[3].TLDs[0].DelegatedOn)
+		verisign := all[4]
 		require.Len(t, verisign.TLDs, 2)
 		assert.Equal(t, "com", verisign.TLDs[0].Name)
 		assert.Equal(t, "net", verisign.TLDs[1].Name)
@@ -127,7 +130,10 @@ func TestReferenceRepository(t *testing.T) {
 		assert.Len(t, first, 3, "one past the page size says there is a next page")
 		next, err := repo.ListGTLDOperators(ctx, queries.ListReferenceOperatorsQuery{PageSize: 2, PageCursor: first[1].Name})
 		require.NoError(t, err)
-		assert.Equal(t, []string{"Charleston Road Registry Inc.", "VeriSign, Inc."}, names(next))
+		assert.Equal(t, []string{"Charleston Road Registry Inc.", "HOTEL Top-Level-Domain S.a.r.l", "VeriSign, Inc."}, names(next), "the second page, and one past it")
+		last, err := repo.ListGTLDOperators(ctx, queries.ListReferenceOperatorsQuery{PageSize: 2, PageCursor: next[1].Name})
+		require.NoError(t, err)
+		assert.Equal(t, []string{"VeriSign, Inc."}, names(last))
 	})
 
 	t.Run("the same generation again only records the fetch", func(t *testing.T) {

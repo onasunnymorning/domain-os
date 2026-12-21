@@ -48,8 +48,10 @@ func TestNewGTLDContract(t *testing.T) {
 
 	_, err = NewGTLDContract(GTLDContract{Name: ""})
 	assert.ErrorIs(t, err, ErrReferenceEntryInvalid)
-	_, err = NewGTLDContract(GTLDContract{Name: "example", OperatorCountryCode: "NLD"})
-	assert.ErrorIs(t, err, ErrReferenceEntryInvalid)
+	odd, err := NewGTLDContract(GTLDContract{Name: "example", RegistryOperator: "Example B.V.", OperatorCountryCode: "NLD"})
+	require.NoError(t, err, "a country code in a form this registry does not store does not cost the entry")
+	assert.Empty(t, odd.OperatorCountryCode)
+	assert.Equal(t, "Example B.V.", odd.RegistryOperator)
 	_, err = NewGTLDContract(GTLDContract{Name: "example", RegistryOperator: strings.Repeat("x", 256)})
 	assert.ErrorIs(t, err, ErrReferenceEntryInvalid)
 }
@@ -67,6 +69,8 @@ func TestNewGTLDContractSet(t *testing.T) {
 	assert.ErrorIs(t, err, ErrReferenceMalformed)
 	_, err = NewGTLDContractSet([]GTLDContract{{Name: "com"}, {Name: "com"}}, 0, gen, "u", now)
 	assert.ErrorIs(t, err, ErrReferenceMalformed)
+	_, err = NewGTLDContractSet(nil, 0, gen, "u", now)
+	assert.ErrorIs(t, err, ErrReferenceMalformed, "an empty file would wipe what is stored")
 	_, err = NewGTLDContractSet([]GTLDContract{{Name: "com"}}, 2, gen, "u", now)
 	assert.ErrorIs(t, err, ErrReferenceEntriesRejects)
 }

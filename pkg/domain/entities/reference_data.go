@@ -90,7 +90,8 @@ type GTLDContract struct {
 	// RegistryOperator is the contracted party's name as ICANN writes it;
 	// empty for a terminated agreement.
 	RegistryOperator string `json:"registryOperator,omitempty"`
-	// OperatorCountryCode is published empty for every entry today.
+	// OperatorCountryCode is published empty for every entry today; it is
+	// kept only when it is a two-letter code.
 	OperatorCountryCode string `json:"operatorCountryCode,omitempty"`
 	// ApplicationID is the 2012 round application the TLD came from; empty
 	// for a legacy gTLD.
@@ -110,7 +111,8 @@ type GTLDContract struct {
 
 // NewGTLDContract validates and normalises an entry (INV-08): the name is
 // required and must be one DNS label; text is trimmed; an IDN name with no
-// U-label gets the one its A-label decodes to.
+// U-label gets the one its A-label decodes to; a country code that is not
+// two letters is dropped, not refused.
 func NewGTLDContract(c GTLDContract) (*GTLDContract, error) {
 	name, err := NormalizeReferenceTLDName(c.Name)
 	if err != nil {
@@ -125,8 +127,10 @@ func NewGTLDContract(c GTLDContract) (*GTLDContract, error) {
 	}
 	c.RegistryOperator = strings.TrimSpace(c.RegistryOperator)
 	c.OperatorCountryCode = strings.ToUpper(strings.TrimSpace(c.OperatorCountryCode))
-	if len(c.OperatorCountryCode) != 0 && len(c.OperatorCountryCode) != 2 {
-		return nil, fmt.Errorf("%w: %s: country code %q", ErrReferenceEntryInvalid, name, c.OperatorCountryCode)
+	if len(c.OperatorCountryCode) != 2 {
+		// ICANN publishes the field empty today, so its form is not known.
+		// Whatever is not a two-letter code is left out; the entry stands.
+		c.OperatorCountryCode = ""
 	}
 	c.ApplicationID = strings.TrimSpace(c.ApplicationID)
 	if len(c.RegistryOperator) > 255 || len(c.ApplicationID) > 32 || len(c.ULabel) > 255 {
@@ -175,11 +179,15 @@ type GTLDContractSet struct {
 }
 
 // NewGTLDContractSet builds the set from entries already validated. It
-// refuses a file with no generation time, one that lost more entries than
-// it kept, and one that names a TLD twice. The entries are sorted by name.
+// refuses a file with no generation time, one with no entries, one that
+// lost more entries than it kept, and one that names a TLD twice. The entries are sorted by name.
 func NewGTLDContractSet(contracts []GTLDContract, rejected int, generatedAt time.Time, url string, now time.Time) (*GTLDContractSet, error) {
 	if generatedAt.IsZero() {
 		return nil, fmt.Errorf("%w: gtlds.json has no updatedOn", ErrReferenceMalformed)
+	}
+	if len(contracts) == 0 {
+		// An empty file would replace everything stored with nothing.
+		return nil, fmt.Errorf("%w: gtlds.json lists no gTLD", ErrReferenceMalformed)
 	}
 	if rejected > len(contracts) {
 		return nil, fmt.Errorf("%w: %d rejected, %d kept", ErrReferenceEntriesRejects, rejected, len(contracts))
@@ -217,7 +225,7 @@ type TLDReference struct {
 
 // ReferenceOperator is a registry operator as the reference sources know
 // it: the contracted party's name and the gTLDs it holds an agreement for
-// that is in force.
+// that is in force, delegated yet or not.
 type ReferenceOperator struct {
 	Name string `json:"name"`
 	// TLDs are the operator's contracted gTLDs, by name.

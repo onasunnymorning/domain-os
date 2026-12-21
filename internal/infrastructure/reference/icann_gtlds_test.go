@@ -97,6 +97,7 @@ func TestParseGTLDs_Refusals(t *testing.T) {
 	}{
 		"not json":           {`<html>`, entities.ErrReferenceMalformed},
 		"another version":    {`{"version":3,"updatedOn":"2026-12-20T13:47:42.308+0000","gTLDs":[]}`, entities.ErrReferenceMalformed},
+		"no entries":         {`{"version":2,"updatedOn":"2026-12-20T13:47:42.308+0000","gTLDs":[]}`, entities.ErrReferenceMalformed},
 		"no generation time": {`{"version":2,"gTLDs":[` + entry("example") + `]}`, entities.ErrReferenceMalformed},
 		"listed twice":       {`{"version":2,"updatedOn":"2026-12-20T13:47:42.308+0000","gTLDs":[` + entry("example") + `,` + entry("EXAMPLE") + `]}`, entities.ErrReferenceMalformed},
 		"mostly invalid":     {`{"version":2,"updatedOn":"2026-12-20T13:47:42.308+0000","gTLDs":[` + entry("example") + `,` + entry("") + `,` + entry("a.b") + `]}`, entities.ErrReferenceEntriesRejects},
@@ -115,6 +116,13 @@ func TestParseGTLDs_Refusals(t *testing.T) {
 		assert.Len(t, set.Contracts, 2)
 		assert.Equal(t, 1, set.Rejected)
 	})
+}
+
+func TestRedacted(t *testing.T) {
+	assert.Equal(t, "https://mirror.example/gtlds.json", redacted("https://user:secret@mirror.example/gtlds.json?token=abc#frag"),
+		"what is stored and shown carries no credential")
+	assert.Equal(t, "https://www.icann.org/resources/registries/gtlds/v2/gtlds.json", redacted("https://www.icann.org/resources/registries/gtlds/v2/gtlds.json"))
+	assert.NotContains(t, redacted("https://mirror.example/%zz?token=abc"), "abc", "a URL that cannot be parsed is not shown")
 }
 
 func TestSources_FetchGTLDContracts(t *testing.T) {

@@ -166,10 +166,13 @@ func (r *ReferenceRepository) GetGTLDContract(ctx context.Context, name string) 
 	return &c, nil
 }
 
-// inForce selects the agreements in force for a TLD in the root, which is
-// entities.GTLDContract.Active.
+// inForce selects the agreements in force that name their operator: not
+// terminated and not removed from the root. Delegation is not asked for (so
+// this is wider than entities.GTLDContract.Active): an operator setting up
+// a TLD it has signed for and that is not in the root yet is exactly who
+// the suggestions are for.
 func inForce(db *gorm.DB) *gorm.DB {
-	return db.Where("contract_terminated = ? AND delegated_on IS NOT NULL AND removed_on IS NULL AND registry_operator <> ''", false)
+	return db.Where("contract_terminated = ? AND removed_on IS NULL AND registry_operator <> ''", false)
 }
 
 // escapeLike escapes what LIKE treats as a pattern in a search string.
