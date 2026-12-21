@@ -4,6 +4,8 @@ import { useReducer, useRef, useEffect, useState, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import { useCreateTLD } from '@/lib/hooks/useTLDs';
 import { useRegistryOperators } from '@/lib/hooks/useRegistryOperators';
+import { useDebounce } from '@/lib/hooks/useDebounce';
+import { TLDReferenceHint } from '@/components/reference/TLDReferenceHint';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -174,9 +176,11 @@ interface TLDCreateDialogProps {
   onOpenChange: (open: boolean) => void;
   /** Pre-select a registry operator (e.g., from the RO create dialog) */
   defaultRyId?: string;
+  /** Pre-fill the TLD name (e.g., a gTLD ICANN lists for the operator); the user still confirms it */
+  defaultName?: string;
 }
 
-export function TLDCreateDialog({ open, onOpenChange, defaultRyId }: TLDCreateDialogProps) {
+export function TLDCreateDialog({ open, onOpenChange, defaultRyId, defaultName }: TLDCreateDialogProps) {
   const [state, dispatch] = useReducer(reducer, initialState);
   const { mutate } = useCreateTLD();
   const router = useRouter();
@@ -194,6 +198,12 @@ export function TLDCreateDialog({ open, onOpenChange, defaultRyId }: TLDCreateDi
   const [createRegistrars, setCreateRegistrars] = useState(true);
   const [allowEscrow, setAllowEscrow] = useState(true);
 
+  // What ICANN knows about the name (ADR 0027): looked up as it is typed,
+  // shown beside the form, never applied.
+  const typedName = useDebounce(nameInput.trim().toLowerCase(), 300);
+  const referenceName = state.step === 'name' ? typedName : state.name;
+  const chosenOperatorName = operators.find((o) => o.RyID === state.ryid)?.Name;
+
   // Scroll container ref
   const scrollRef = useRef<HTMLDivElement>(null);
 
@@ -208,7 +218,7 @@ export function TLDCreateDialog({ open, onOpenChange, defaultRyId }: TLDCreateDi
   useEffect(() => {
     if (open) {
       dispatch({ type: 'RESET' });
-      setNameInput('');
+      setNameInput(defaultName ?? '');
       setNameError(null);
       setCreateRegistrars(true);
       setAllowEscrow(true);
@@ -220,7 +230,7 @@ export function TLDCreateDialog({ open, onOpenChange, defaultRyId }: TLDCreateDi
         setSelectedRyId('');
       }
     }
-  }, [open, defaultRyId]);
+  }, [open, defaultRyId, defaultName]);
 
   // Auto-advance when operator is pre-selected and list loads
   useEffect(() => {
@@ -408,6 +418,10 @@ export function TLDCreateDialog({ open, onOpenChange, defaultRyId }: TLDCreateDi
                 </p>
               )}
             </div>
+          )}
+
+          {(state.step === 'name' || state.step === 'defaults') && referenceName && (
+            <TLDReferenceHint name={referenceName} operatorName={chosenOperatorName} />
           )}
 
           {/* Step 3: Defaults */}
