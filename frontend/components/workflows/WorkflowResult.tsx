@@ -8,6 +8,7 @@ import { cn } from '@/lib/utils';
 import { getWorkflowResult, getStorageDownloadURL, signalWorkflow } from '@/lib/api/workflows';
 import { QAReportViewer } from './QAReportViewer';
 import { RegistrarOverrideForm } from './RegistrarOverrideForm';
+import { RegistrarReadinessAcknowledgement } from './RegistrarReadinessAcknowledgement';
 import { Button } from '@/components/ui/button';
 import { toast } from 'sonner';
 import posthog from 'posthog-js';
@@ -759,6 +760,15 @@ export function WorkflowResult({ workflowId, workflowType, status, signalName, o
                 onSignalSent={() => { /* override signal sent — don't lock the confirmation gate */ }}
               />
             </div>
+          )}
+
+          {/* Registrars that are not ready: accepted before the import can be confirmed (ADR 0028) */}
+          {state.phase === 'pending_acknowledgement' && (
+            <RegistrarReadinessAcknowledgement
+              workflowId={workflowId}
+              findings={state.acknowledgements || []}
+              provisioned={state.provisionedRegistrars || []}
+            />
           )}
 
           {/* Inline Approve/Reject buttons — shown immediately when phase is pending_confirmation */}

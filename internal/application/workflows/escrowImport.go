@@ -20,7 +20,7 @@ type EscrowImportParams struct {
 
 // EscrowImportState tracks the real-time progress and QA status of the escrow import
 type EscrowImportState struct {
-	Phase                 string                         `json:"phase"` // "validating", "parsing", "staging_db", "cleaning_orphans", "resolving", "pending_registrar_overrides", "applying_mappings", "qa_check", "pending_confirmation", "ingesting", "verifying", "completed", "aborted", "qa_failed", "failed"
+	Phase                 string                         `json:"phase"` // "validating", "parsing", "staging_db", "cleaning_orphans", "resolving", "pending_registrar_overrides", "applying_mappings", "qa_check", "pending_acknowledgement", "pending_confirmation", "ingesting", "verifying", "completed", "aborted", "qa_failed", "failed"
 	TLD                   string                         `json:"tld"`
 	ObjectKey             string                         `json:"objectKey"`
 	RunPrefix             string                         `json:"runPrefix"`
@@ -37,25 +37,35 @@ type EscrowImportState struct {
 	RejectedOverrides     []activities.RejectedOverride  `json:"rejectedOverrides,omitempty"`
 	VerificationPassed    *bool                          `json:"verificationPassed,omitempty"`
 	VerificationReportKey string                         `json:"verificationReportKey,omitempty"`
+	// ProvisionedRegistrars are the registrars the import created from the
+	// directory of IANA registrars; Acknowledgements is what QA asks
+	// somebody to accept before the import is offered for confirmation,
+	// and Acknowledged says they did (ADR 0028, decision 6).
+	ProvisionedRegistrars []activities.ProvisionedRegistrar `json:"provisionedRegistrars,omitempty"`
+	Acknowledgements      []activities.QAAcknowledgement    `json:"acknowledgements,omitempty"`
+	Acknowledged          bool                              `json:"acknowledged,omitempty"`
 }
 
 // EscrowImportResult is the final output of the unified EscrowImportWorkflow
 type EscrowImportResult struct {
-	TLD                   string                         `json:"tld"`
-	ObjectKey             string                         `json:"objectKey"`
-	RunPrefix             string                         `json:"runPrefix"`
-	DBKey                 string                         `json:"dbKey,omitempty"`
-	StagedDBKey           string                         `json:"stagedDbKey"`
-	QAPassed              bool                           `json:"qaPassed"`
-	QAReportKey           string                         `json:"qaReportKey"`
-	Confirmed             bool                           `json:"confirmed"`
-	IngestedCounts        map[string]int64               `json:"ingestedCounts,omitempty"`
-	TotalRegistrars       int                            `json:"totalRegistrars,omitempty"`
-	MappedRegistrars      int                            `json:"mappedRegistrars,omitempty"`
-	UnmappedRegistrars    []activities.UnmappedRegistrar `json:"unmappedRegistrars,omitempty"`
-	OverridesProvided     map[string]string              `json:"overridesProvided,omitempty"`
-	VerificationPassed    bool                           `json:"verificationPassed"`
-	VerificationReportKey string                         `json:"verificationReportKey,omitempty"`
+	TLD                   string                            `json:"tld"`
+	ObjectKey             string                            `json:"objectKey"`
+	RunPrefix             string                            `json:"runPrefix"`
+	DBKey                 string                            `json:"dbKey,omitempty"`
+	StagedDBKey           string                            `json:"stagedDbKey"`
+	QAPassed              bool                              `json:"qaPassed"`
+	QAReportKey           string                            `json:"qaReportKey"`
+	Confirmed             bool                              `json:"confirmed"`
+	IngestedCounts        map[string]int64                  `json:"ingestedCounts,omitempty"`
+	TotalRegistrars       int                               `json:"totalRegistrars,omitempty"`
+	MappedRegistrars      int                               `json:"mappedRegistrars,omitempty"`
+	UnmappedRegistrars    []activities.UnmappedRegistrar    `json:"unmappedRegistrars,omitempty"`
+	OverridesProvided     map[string]string                 `json:"overridesProvided,omitempty"`
+	VerificationPassed    bool                              `json:"verificationPassed"`
+	VerificationReportKey string                            `json:"verificationReportKey,omitempty"`
+	ProvisionedRegistrars []activities.ProvisionedRegistrar `json:"provisionedRegistrars,omitempty"`
+	Acknowledgements      []activities.QAAcknowledgement    `json:"acknowledgements,omitempty"`
+	Acknowledged          bool                              `json:"acknowledged,omitempty"`
 }
 
 // EscrowImportWorkflow manages the entire escrow import lifecycle.
@@ -213,6 +223,7 @@ func EscrowImportWorkflow(ctx workflow.Context, params EscrowImportParams) (Escr
 	// Propagate mapping summary to state so the UI can surface it
 	state.TotalRegistrars = mapOut.TotalRegistrars
 	state.MappedRegistrars = mapOut.MappedCount
+	state.ProvisionedRegistrars = mapOut.ProvisionedRegistrars
 	if mapOut.HasIssues {
 		state.UnmappedRegistrars = mapOut.UnmappedRegistrars
 	}
@@ -276,6 +287,9 @@ func EscrowImportWorkflow(ctx workflow.Context, params EscrowImportParams) (Escr
 			mapOut = reMapOut
 			state.TotalRegistrars = reMapOut.TotalRegistrars
 			state.MappedRegistrars = reMapOut.MappedCount
+			// A second run finds the registrars the first one provisioned
+			// by their IANA ID, so it reports only the ones it adds.
+			state.ProvisionedRegistrars = append(state.ProvisionedRegistrars, reMapOut.ProvisionedRegistrars...)
 			if reMapOut.HasIssues {
 				state.UnmappedRegistrars = reMapOut.UnmappedRegistrars
 			} else {
@@ -352,7 +366,56 @@ func EscrowImportWorkflow(ctx workflow.Context, params EscrowImportParams) (Escr
 			MappedRegistrars:   mapOut.MappedCount,
 			UnmappedRegistrars: mapOut.UnmappedRegistrars,
 			OverridesProvided:  state.OverridesProvided,
+
+			ProvisionedRegistrars: state.ProvisionedRegistrars,
 		}, nil
+	}
+
+	// aborted is the result of an import somebody declined, at either gate.
+	// Declining is an application-level outcome, not an infrastructure
+	// error: returning it with a nil error lets Temporal mark the workflow
+	// COMPLETED so the result (with artifacts) is accessible in the UI, the
+	// same pattern as a QA failure.
+	aborted := func() EscrowImportResult {
+		state.Phase = "aborted"
+		return EscrowImportResult{
+			TLD:                params.TLD,
+			ObjectKey:          params.ObjectKey,
+			RunPrefix:          assetsOut.RunPrefix,
+			DBKey:              collateOut.DBKey,
+			StagedDBKey:        stageOut.StagedDBKey,
+			QAPassed:           true,
+			QAReportKey:        qaOut.QAReportKey,
+			Confirmed:          false,
+			TotalRegistrars:    mapOut.TotalRegistrars,
+			MappedRegistrars:   mapOut.MappedCount,
+			UnmappedRegistrars: mapOut.UnmappedRegistrars,
+			OverridesProvided:  state.OverridesProvided,
+
+			ProvisionedRegistrars: state.ProvisionedRegistrars,
+			Acknowledgements:      state.Acknowledgements,
+			Acknowledged:          state.Acknowledged,
+		}
+	}
+
+	// 5b. Registrars that are not ready (ADR 0028, decision 6). QA passed,
+	// but the import would put domains under registrars it provisioned
+	// itself, or under registrars that cannot log in yet. That is allowed as
+	// a decision, so the workflow waits for one before it offers the import
+	// for confirmation. The signal is its own, so the decision is on record
+	// in the workflow's history apart from the confirmation.
+	if len(qaOut.Acknowledge) > 0 {
+		state.Acknowledgements = qaOut.Acknowledge
+		state.Phase = "pending_acknowledgement"
+		workflow.GetLogger(ctx).Info("QA passed with findings to acknowledge. Waiting for AcknowledgeRegistrarReadiness signal.",
+			"findings", len(qaOut.Acknowledge))
+
+		var acknowledged bool
+		workflow.GetSignalChannel(ctx, "AcknowledgeRegistrarReadiness").Receive(ctx, &acknowledged)
+		if !acknowledged {
+			return aborted(), nil
+		}
+		state.Acknowledged = true
 	}
 
 	// 6. Pause and wait for user confirmation via the ConfirmEscrowImport signal
@@ -371,24 +434,7 @@ func EscrowImportWorkflow(ctx workflow.Context, params EscrowImportParams) (Escr
 	selector.Select(ctx)
 
 	if !confirmed {
-		state.Phase = "aborted"
-		// Rejection is an application-level outcome, not an infrastructure error.
-		// Returning nil lets Temporal mark the workflow COMPLETED so the result
-		// (with artifacts) is accessible in the UI — same pattern as QA failure.
-		return EscrowImportResult{
-			TLD:                params.TLD,
-			ObjectKey:          params.ObjectKey,
-			RunPrefix:          assetsOut.RunPrefix,
-			DBKey:              collateOut.DBKey,
-			StagedDBKey:        stageOut.StagedDBKey,
-			QAPassed:           true,
-			QAReportKey:        qaOut.QAReportKey,
-			Confirmed:          false,
-			TotalRegistrars:    mapOut.TotalRegistrars,
-			MappedRegistrars:   mapOut.MappedCount,
-			UnmappedRegistrars: mapOut.UnmappedRegistrars,
-			OverridesProvided:  state.OverridesProvided,
-		}, nil
+		return aborted(), nil
 	}
 
 	// 7. Ingestion Phase
@@ -580,5 +626,8 @@ func EscrowImportWorkflow(ctx workflow.Context, params EscrowImportParams) (Escr
 		OverridesProvided:     state.OverridesProvided,
 		VerificationPassed:    verifyOut.Passed,
 		VerificationReportKey: verifyOut.ReportKey,
+		ProvisionedRegistrars: state.ProvisionedRegistrars,
+		Acknowledgements:      state.Acknowledgements,
+		Acknowledged:          state.Acknowledged,
 	}, nil
 }

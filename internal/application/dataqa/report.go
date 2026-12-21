@@ -20,18 +20,21 @@ const SchemaVersion = "1.0"
 // MaxSampledItems caps QACheck.SampledItems: the report is for triage, not replay.
 const MaxSampledItems = 50
 
-// Severity levels. Only an error-severity failure flips the gate.
+// Severity levels. Only an error-severity failure flips the gate. An
+// acknowledge-severity failure leaves the gate open and names a decision:
+// the pipeline may go on only once somebody has accepted it.
 const (
-	SeverityError   = "error"
-	SeverityWarning = "warning"
-	SeverityInfo    = "info"
+	SeverityError       = "error"
+	SeverityAcknowledge = "acknowledge"
+	SeverityWarning     = "warning"
+	SeverityInfo        = "info"
 )
 
 // QACheck represents a single quality check result.
 type QACheck struct {
 	Rule          string      `json:"rule"`
 	Description   string      `json:"description"`
-	Severity      string      `json:"severity"` // "error", "warning", "info"
+	Severity      string      `json:"severity"` // "error", "acknowledge", "warning", "info"
 	Passed        bool        `json:"passed"`
 	AffectedCount int         `json:"affectedCount"`
 	Message       string      `json:"message"`
@@ -83,6 +86,18 @@ func (r *QAReport) Failed() []QACheck {
 		}
 	}
 	return failed
+}
+
+// NeedsAcknowledgement returns the acknowledge-severity checks that did not
+// pass: what somebody has to accept before the pipeline goes on.
+func (r *QAReport) NeedsAcknowledgement() []QACheck {
+	var out []QACheck
+	for _, c := range r.Checks {
+		if !c.Passed && c.Severity == SeverityAcknowledge {
+			out = append(out, c)
+		}
+	}
+	return out
 }
 
 // WriteFile writes the report as indented JSON to path.

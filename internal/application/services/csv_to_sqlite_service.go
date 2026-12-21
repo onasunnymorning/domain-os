@@ -654,7 +654,8 @@ func (svc *CSVToSQLiteService) createSchema() error {
 		escrow_id TEXT PRIMARY KEY,
 		name TEXT,
 		gurid INTEGER,
-		registrar_clid TEXT
+		registrar_clid TEXT,
+		provisioned INTEGER NOT NULL DEFAULT 0 -- 1: the import created this registrar from the directory (ADR 0028)
 	);
 
 	-- Contacts (linked contacts only are exported by the analyzer)

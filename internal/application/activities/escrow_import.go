@@ -157,6 +157,10 @@ type UnmappedRegistrar struct {
 	SuggestedVoice  string                        `json:"suggestedVoice,omitempty"`
 	SuggestedURL    string                        `json:"suggestedUrl,omitempty"`
 	SuggestedPostal []UnmappedRegistrarPostalInfo `json:"suggestedPostal,omitempty"`
+
+	// ProvisionNote says why the import did not provision the registrar
+	// from the directory of IANA registrars, when it tried (ADR 0028).
+	ProvisionNote string `json:"provisionNote,omitempty"`
 }
 
 // UnmappedRegistrarPostalInfo holds a single postal address suggestion from the escrow data.
@@ -193,6 +197,9 @@ type ResolveRegistrarsResult struct {
 	UnmappedRegistrars  []UnmappedRegistrar  // Registrars that couldn't be auto-mapped
 	AutoFixedRegistrars []AutoFixedRegistrar // Host-only registrars auto-resolved
 	RejectedOverrides   []RejectedOverride   // Overrides that were provided but rejected
+	// ProvisionedRegistrars are the registrars this run created from the
+	// directory of IANA registrars (ADR 0028).
+	ProvisionedRegistrars []ProvisionedRegistrar
 }
 
 // autoFixHostOnlyRegistrars resolves unmapped registrars that only manage hosts
@@ -728,10 +735,14 @@ func (a *EscrowImportActivities) ResolveRegistrars(ctx context.Context, args Res
 		escrow_id TEXT PRIMARY KEY,
 		registrar_clid TEXT,
 		name TEXT,
-		gurid INTEGER
+		gurid INTEGER,
+		provisioned INTEGER NOT NULL DEFAULT 0
 	)`)
 	if err != nil {
 		return ResolveRegistrarsResult{}, fmt.Errorf("create mapping table failed: %w", err)
+	}
+	if err := ensureProvisionedColumn(db); err != nil {
+		return ResolveRegistrarsResult{}, err
 	}
 
 	// Read Registrars with actual object counts computed from data tables.
@@ -814,10 +825,34 @@ func (a *EscrowImportActivities) ResolveRegistrars(ctx context.Context, args Res
 	mappedCount := 0
 	var unmapped []UnmappedRegistrar
 	var rejected []RejectedOverride
+	var provisioned []ProvisionedRegistrar
+
+	// postalFor reads the addresses the deposit holds for a registrar.
+	postalFor := func(escrowID string) []UnmappedRegistrarPostalInfo {
+		var out []UnmappedRegistrarPostalInfo
+		piRows, piErr := db.Query(
+			`SELECT COALESCE(type,'int'), COALESCE(street1,''), COALESCE(city,''), COALESCE(state_province,''), COALESCE(postal_code,''), COALESCE(country_code,'') FROM registrar_postal_info WHERE registrar_id = ?`,
+			escrowID,
+		)
+		if piErr != nil {
+			return nil
+		}
+		defer piRows.Close()
+		for piRows.Next() {
+			var pi UnmappedRegistrarPostalInfo
+			if scanErr := piRows.Scan(&pi.Type, &pi.Street1, &pi.City, &pi.StateProvince, &pi.PostalCode, &pi.CountryCode); scanErr == nil {
+				out = append(out, pi)
+			}
+		}
+		return out
+	}
 
 	for _, r := range registrars {
 		mappedID := ""
 		sourceName := strings.TrimSpace(r.Name)
+		holdsObjects := r.DomainCount > 0 || r.HostCount > 0 || r.ContactCount > 0
+		provisionNote := ""
+		provisionedNow := false
 
 		// 1. Check override
 		if args.Overrides != nil {
@@ -852,13 +887,39 @@ func (a *EscrowImportActivities) ResolveRegistrars(ctx context.Context, args Res
 		}
 
 		// 2. Auto-map by GURID (Primary Strategy - "90% accurate")
+		noRegistrarWithGurID := false
 		if mappedID == "" && r.GurID > 0 {
 			rid, err := fetchRegistrarByGurID(client, baseURL, token, r.GurID)
 			if err == nil && rid != "" {
 				mappedID = rid
 				activity.GetLogger(ctx).Info("Auto-mapped by GURID", "gurid", r.GurID, "id", rid)
 			} else {
+				noRegistrarWithGurID = err == nil
 				activity.GetLogger(ctx).Info("Failed GURID lookup", "gurid", r.GurID, "error", err, "rid", rid)
+			}
+		}
+
+		// 2b. Provision from the directory (ADR 0028). The deposit names an
+		// IANA ID that no registrar here has: if the directory lists it, the
+		// registrar is created as a sponsor of record. This comes before the
+		// name match, which would file the objects under a registrar with a
+		// different IANA ID. Only a registrar that holds something is made.
+		if mappedID == "" && noRegistrarWithGurID && holdsObjects {
+			rid, note, err := provisionFromDirectory(client, baseURL, token, r.GurID, r.Email, r.Voice, r.URL, postalFor(r.ClID))
+			if err != nil {
+				_ = tx.Rollback() // nothing is kept; the retry starts from the stored database
+				return ResolveRegistrarsResult{}, err
+			}
+			provisionNote = note
+			if rid != "" {
+				mappedID = rid
+				provisionedNow = true
+				provisioned = append(provisioned, ProvisionedRegistrar{
+					EscrowID: r.ClID, Name: r.Name, GurID: r.GurID, ClID: rid, DomainCount: r.DomainCount,
+				})
+				activity.GetLogger(ctx).Info("Provisioned from the directory", "gurid", r.GurID, "id", rid)
+			} else {
+				activity.GetLogger(ctx).Warn("Not provisioned from the directory", "gurid", r.GurID, "note", note)
 			}
 		}
 
@@ -875,8 +936,7 @@ func (a *EscrowImportActivities) ResolveRegistrars(ctx context.Context, args Res
 
 		// Insert mapping (mapped or NULL for unmapped)
 		if mappedID != "" {
-			_, err := tx.Exec(`INSERT OR REPLACE INTO registrar_mapping (escrow_id, registrar_clid, name, gurid) VALUES (?, ?, ?, ?)`,
-				r.ClID, mappedID, r.Name, r.GurID)
+			_, err := tx.Exec(upsertRegistrarMapping, r.ClID, mappedID, r.Name, r.GurID, provisionedNow)
 			if err != nil {
 				activity.GetLogger(ctx).Error("Failed to insert mapping", "err", err)
 				return ResolveRegistrarsResult{}, fmt.Errorf("failed to insert mapping: %w", err)
@@ -889,25 +949,12 @@ func (a *EscrowImportActivities) ResolveRegistrars(ctx context.Context, args Res
 			// row would cause EXISTS to match and set clID = NULL.
 
 			// Track unmapped registrars that actually manage objects
-			if r.DomainCount > 0 || r.HostCount > 0 || r.ContactCount > 0 {
+			if holdsObjects {
 				activity.GetLogger(ctx).Warn("Registrar unmapped", "name", r.Name, "clid", r.ClID, "gurid", r.GurID, "domain_count", r.DomainCount, "host_count", r.HostCount, "contact_count", r.ContactCount)
 
 				// Enrich with postal info from the already-open SQLite DB so the
 				// operator doesn't have to look it up manually in the form.
-				var suggestedPostal []UnmappedRegistrarPostalInfo
-				piRows, piErr := db.Query(
-					`SELECT COALESCE(type,'int'), COALESCE(street1,''), COALESCE(city,''), COALESCE(state_province,''), COALESCE(postal_code,''), COALESCE(country_code,'') FROM registrar_postal_info WHERE registrar_id = ?`,
-					r.ClID,
-				)
-				if piErr == nil {
-					for piRows.Next() {
-						var pi UnmappedRegistrarPostalInfo
-						if scanErr := piRows.Scan(&pi.Type, &pi.Street1, &pi.City, &pi.StateProvince, &pi.PostalCode, &pi.CountryCode); scanErr == nil {
-							suggestedPostal = append(suggestedPostal, pi)
-						}
-					}
-					piRows.Close()
-				}
+				suggestedPostal := postalFor(r.ClID)
 
 				unmapped = append(unmapped, UnmappedRegistrar{
 					EscrowID:        r.ClID,
@@ -920,6 +967,7 @@ func (a *EscrowImportActivities) ResolveRegistrars(ctx context.Context, args Res
 					SuggestedVoice:  r.Voice,
 					SuggestedURL:    r.URL,
 					SuggestedPostal: suggestedPostal,
+					ProvisionNote:   provisionNote,
 				})
 			} else {
 				activity.GetLogger(ctx).Warn("Ignoring unmapped empty registrar", "name", r.Name, "clid", r.ClID, "gurid", r.GurID)
@@ -998,6 +1046,7 @@ func (a *EscrowImportActivities) ResolveRegistrars(ctx context.Context, args Res
 		"mappedCount": mappedCount,
 		"unmapped":    len(unmapped),
 		"autoFixed":   len(autoFixed),
+		"provisioned": len(provisioned),
 	}
 	if tmp, err := os.CreateTemp("", "map-manifest-*.json"); err == nil {
 		if encErr := json.NewEncoder(tmp).Encode(manifest); encErr != nil {
@@ -1011,13 +1060,14 @@ func (a *EscrowImportActivities) ResolveRegistrars(ctx context.Context, args Res
 	}
 
 	return ResolveRegistrarsResult{
-		DBKey:               args.DBKey,
-		HasIssues:           len(unmapped) > 0,
-		TotalRegistrars:     len(registrars),
-		MappedCount:         mappedCount,
-		UnmappedRegistrars:  unmapped,
-		AutoFixedRegistrars: autoFixed,
-		RejectedOverrides:   rejected,
+		DBKey:                 args.DBKey,
+		HasIssues:             len(unmapped) > 0,
+		TotalRegistrars:       len(registrars),
+		MappedCount:           mappedCount,
+		UnmappedRegistrars:    unmapped,
+		AutoFixedRegistrars:   autoFixed,
+		RejectedOverrides:     rejected,
+		ProvisionedRegistrars: provisioned,
 	}, nil
 }
 
@@ -2143,6 +2193,9 @@ type QAStagedDatabaseArgs struct {
 type QAStagedDatabaseResult struct {
 	Passed      bool   `json:"passed"`
 	QAReportKey string `json:"qaReportKey"`
+	// Acknowledge lists what did not fail the gate but has to be accepted
+	// before the import goes on (ADR 0028, decision 6).
+	Acknowledge []QAAcknowledgement `json:"acknowledge,omitempty"`
 }
 
 // QAStagedDatabase validates the staged database and produces a QA report
@@ -2562,6 +2615,33 @@ func (a *EscrowImportActivities) QAStagedDatabase(ctx context.Context, args QASt
 		report.AddCheck(check)
 	}
 
+	// --- Registrars that are not ready (ADR 0028, decision 6) ---
+	// Neither fails the gate: importing under a registrar that cannot log in
+	// yet is allowed, as a decision somebody makes. The connection state is
+	// read now and not when the registrars were mapped, which can be days
+	// earlier.
+	{
+		check, err := checkProvisionedByImport(db)
+		if err != nil {
+			return QAStagedDatabaseResult{}, err
+		}
+		report.AddCheck(check)
+
+		token, err := GetBearerToken()
+		if err != nil {
+			return QAStagedDatabaseResult{}, err
+		}
+		client := &http.Client{Timeout: 10 * time.Second}
+		baseURL := buildAdminAPIURL()
+		check, err = checkSponsorsNotConnected(db, func(clid string) (registrarOnPlatform, error) {
+			return fetchRegistrarOnPlatform(client, baseURL, token, clid)
+		})
+		if err != nil {
+			return QAStagedDatabaseResult{}, err
+		}
+		report.AddCheck(check)
+	}
+
 	// --- Serialize and upload QA report ---
 	reportJSON, err := json.MarshalIndent(report, "", "  ")
 	if err != nil {
@@ -2593,6 +2673,7 @@ func (a *EscrowImportActivities) QAStagedDatabase(ctx context.Context, args QASt
 	return QAStagedDatabaseResult{
 		Passed:      report.Passed,
 		QAReportKey: qaReportKey,
+		Acknowledge: acknowledgements(report),
 	}, nil
 }
 
