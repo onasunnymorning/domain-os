@@ -48,3 +48,30 @@ IANA's RDAP records of three TLDs, fetched whole and unchanged from `https://rda
 | `amsterdam` | a gTLD whose contacts are its back-end provider's (SIDN), not its manager's (Gemeente Amsterdam); an RDAP server link beside the registry's site |
 | `be` | a ccTLD; a contact with a voice and a fax number |
 | `xn--p1ai` | an IDN ccTLD, with `unicodeName`; a technical contact with no organisation |
+
+## gtld-applications.csv
+
+Twenty-nine applications of ICANN's 2026 round, from the CSV that the "Download CSV" button at `https://newgtldprogram-aps.icann.org/applications` exports, downloaded by hand on 2026-12-20 (file `gtld-applications-2026-12-20T22-30-36-991Z.csv`; the site's `robots.txt` disallows fetching the data by program, see ADR 0027). The byte order mark, the CRLF line ends, the disclaimer, the blank line, the header and the kept rows are ICANN's, byte for byte and in ICANN's order; the other 2,754 rows were left out. `.gitattributes` keeps git from converting the line ends.
+
+Every application for a kept string is kept, so each string's set of applicants is the real one.
+
+| String | Rows | Why |
+|---|---|---|
+| `abion` | 1 | a brand; one active applicant |
+| `about` | 2 | `Replacement String`, `Deactivated`: replacement strings that were not chosen, from two applicants |
+| `ada`, `cardano` | 2 | a community application and the same applicant's deactivated replacement string (ID ending in `-R`) |
+| `agnt` | 2 | two active applicants for one string |
+| `mcp` | 5 | four active applicants and one `Withdrawn`; one applicant, Charleston Road Registry Inc., also holds Registry Agreements in the `gtlds.json` fixture |
+| `inn` | 5 | `New gTLD` with status `Deactivated`; the `GAC Early Warning` label |
+| `airliquide` | 1 | `Withdrawn`; an applicant name with a comma, an apostrophe and accents, quoted in the CSV |
+| `euro` | 1 | an applicant name with a trailing space; the `CoC Exemption` label |
+| `olympic` | 1 | the `Reserved Name` label |
+| `indigenous` | 1 | an applicant name starting with a digit; the `RVC` and `Applicant Support` labels |
+| `campania` | 1 | geographic, self-designated |
+| `xn--qubec-csa` | 1 | an IDN in Latin script (`québec`), geographic |
+| `xn--3ds443g` | 1 | `Existing gTLD with Variants`: the IDN gTLD of the `gtlds.json` fixture applying for a variant |
+| `xn--3et971b` | 1 | `New gTLD with Variants`, a brand |
+| `xn--kbt444f` | 3 | one string with a withdrawn and an active application that include a variant and an active one that does not |
+| `xn--04q76x2mcuuv` | 1 | an IDN replacement string, deactivated |
+
+Together they cover every application type (`New gTLD`, `Replacement String`, `Existing gTLD with Variants`, `New gTLD with Variants`) and every status (`Active`, `Deactivated`, `Withdrawn`) in the export.

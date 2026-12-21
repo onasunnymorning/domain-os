@@ -5,7 +5,14 @@ import { ExternalLink } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useTLDReference } from '@/lib/hooks/useReference';
-import { ianaRootUrl, icannAgreementUrl, isReferenceLookupName, sameOperatorName } from '@/lib/utils/reference';
+import {
+  GTLD_APPLICATIONS_PAGE,
+  ianaRootUrl,
+  icannAgreementUrl,
+  isReferenceLookupName,
+  sameOperatorName,
+} from '@/lib/utils/reference';
+import { GTLDApplicationsFacts } from './GTLDApplicationsFacts';
 import { GTLDContractFacts, GTLDContractStateBadge, ReferenceSourceLine } from './GTLDContractFacts';
 import { RootTLDFacts } from './RootTLDFacts';
 
@@ -99,12 +106,21 @@ export function TLDEcosystemCard({ tld, operatorName }: TLDEcosystemCardProps) {
                 <RootTLDFacts reference={data} />
               </div>
             )}
+            {data.icannGtldApplications !== undefined && (
+              <div className="space-y-2.5 border-t pt-4">
+                <h3 className="text-xs font-medium text-foreground">2026 round applications</h3>
+                <GTLDApplicationsFacts reference={data} />
+              </div>
+            )}
           </>
         )}
         {lookable && (
           <div className="flex flex-wrap gap-x-5 gap-y-1 border-t pt-4">
             {contract && <External href={icannAgreementUrl(name)}>Registry Agreement at ICANN</External>}
             <External href={ianaRootUrl(name)}>Root zone record at IANA</External>
+            {(data?.gtldApplications?.length ?? 0) > 0 && (
+              <External href={GTLD_APPLICATIONS_PAGE}>2026 round applications at ICANN</External>
+            )}
           </div>
         )}
       </CardContent>

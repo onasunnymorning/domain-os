@@ -54,4 +54,24 @@ describe('referenceApi', () => {
     post.mockRejectedValue(refused);
     await expect(referenceApi.refresh()).rejects.toBe(refused);
   });
+
+  it('uploads the applications export as a multipart form, under the field the API reads', async () => {
+    const result = { source: 'icann-gtld-applications', stored: 2783, rejected: 0, problems: [], status: null };
+    post.mockResolvedValue({ data: result });
+    const file = new File(['Priority,Primary String'], 'gtld-applications.csv', { type: 'text/csv' });
+
+    await expect(referenceApi.uploadGTLDApplications(file)).resolves.toEqual(result);
+
+    const [path, body, config] = post.mock.calls[0];
+    expect(path).toBe('/reference/gtld-applications');
+    expect(body).toBeInstanceOf(FormData);
+    expect((body as FormData).get('file')).toBe(file);
+    expect(config).toEqual({ headers: { 'Content-Type': 'multipart/form-data' } });
+  });
+
+  it('lets a refused upload reach the caller with the API\'s reason', async () => {
+    const refused = { response: { status: 400, data: { error: 'the uploaded reference data file has no header row' } } };
+    post.mockRejectedValue(refused);
+    await expect(referenceApi.uploadGTLDApplications(new File(['x'], 'x.csv'))).rejects.toBe(refused);
+  });
 });

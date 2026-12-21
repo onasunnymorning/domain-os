@@ -1,4 +1,4 @@
-import type { GTLDContract, ReferenceTLDType } from '@/lib/api/reference';
+import type { GTLDApplication, GTLDContract, ReferenceOperator, ReferenceTLDType } from '@/lib/api/reference';
 
 /** Where a contracted gTLD stands, from the dates and flags ICANN publishes. */
 export type GTLDContractState = 'terminated' | 'removed' | 'delegated' | 'contracted';
@@ -74,7 +74,48 @@ export const REFERENCE_SOURCES: Record<string, { label: string; publisher: strin
     about:
       "IANA's record of each TLD: manager, contacts, name servers and DS records. Read one TLD a second on the schedule only, so Fetch now leaves it as it is.",
   },
+  'icann-gtld-applications': {
+    label: '2026 round applications',
+    publisher: 'ICANN',
+    file: 'applications CSV',
+    about:
+      'The strings applied for in the 2026 round of new gTLDs and who applied for them. Uploaded by an administrator: Fetch now leaves it as it is.',
+  },
 };
+
+/** The key of the one source that is uploaded instead of fetched. */
+export const GTLD_APPLICATIONS_SOURCE = 'icann-gtld-applications';
+
+/** Where ICANN shows the 2026 round applications and offers the CSV. */
+export const GTLD_APPLICATIONS_PAGE = 'https://newgtldprogram-aps.icann.org/applications';
+
+/** The largest export the API takes, in bytes. */
+export const GTLD_APPLICATIONS_MAX_BYTES = 8 * 1024 * 1024;
+
+/** ICANN's status for an application that is still in the round. */
+export const GTLD_APPLICATION_ACTIVE = 'Active';
+
+/**
+ * The applications still in the round. Only these feed a suggestion: a
+ * withdrawn or deactivated application is history.
+ */
+export function activeGTLDApplications(applications?: GTLDApplication[] | null): GTLDApplication[] {
+  return (applications ?? []).filter((a) => a.status === GTLD_APPLICATION_ACTIVE);
+}
+
+/**
+ * Whether the reference data knows an organisation only as an applicant of
+ * the 2026 round: it holds no Registry Agreement, so it is not an operator
+ * yet. An API that does not say is taken to list contracted operators only.
+ */
+export function isApplicantOnly(operator: ReferenceOperator): boolean {
+  return operator.contracted === false;
+}
+
+/** The file name an upload was stored under, from its status URL. */
+export function uploadedFileName(url?: string | null): string {
+  return url?.startsWith('upload:') ? url.slice('upload:'.length) : '';
+}
 
 /** A TLD type as it is written on a badge. */
 export function tldTypeLabel(type?: string | null): string {

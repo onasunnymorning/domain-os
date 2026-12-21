@@ -23,6 +23,7 @@ type fakeReferenceRepo struct {
 	failRead  error
 	marked    []time.Time
 	fakeRootStore
+	fakeApplicationsStore
 }
 
 func (r *fakeReferenceRepo) ReplaceGTLDContracts(_ context.Context, set *entities.GTLDContractSet) error {
@@ -67,6 +68,9 @@ func (r *fakeReferenceRepo) MarkFetched(_ context.Context, _ string, at time.Tim
 func (r *fakeReferenceRepo) SourceStatus(_ context.Context, source string) (*entities.ReferenceSetStatus, error) {
 	if r.failRead != nil {
 		return nil, r.failRead
+	}
+	if source == entities.ReferenceSourceICANNGTLDApplications {
+		return r.applicationsStatus(), nil
 	}
 	if source != entities.ReferenceSourceICANNGTLDs {
 		return r.rootStatus(source), nil

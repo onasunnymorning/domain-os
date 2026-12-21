@@ -32,6 +32,7 @@ type fakeReference struct {
 	refresh    *queries.ReferenceRefreshResult
 	refreshErr error
 	refreshes  int
+	fakeReferenceUpload
 }
 
 func (f *fakeReference) Status(context.Context) ([]entities.ReferenceSourceStatus, error) {

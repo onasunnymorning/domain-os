@@ -2,6 +2,7 @@ package rest
 
 import (
 	"errors"
+	"io"
 	"net/http"
 
 	"github.com/gin-gonic/gin"
@@ -15,7 +16,8 @@ import (
 // ReferenceController serves the ecosystem reference data (ADR 0027): what
 // ICANN and IANA publish about TLDs and operators, for suggestions only.
 // Reading is open to any authenticated caller (the data is public);
-// refreshing is a platform action under registry:policy:admin.
+// refreshing, and uploading the source that has to be uploaded, are
+// platform actions under registry:policy:admin.
 type ReferenceController struct {
 	svc interfaces.ReferenceService
 }
@@ -34,6 +36,7 @@ func NewReferenceController(e *gin.Engine, svc interfaces.ReferenceService, hand
 		g.GET("/tlds/:name", ctrl.LookupTLD)
 		g.GET("/operators", ctrl.SearchOperators)
 		g.POST("/refresh", permitted, ctrl.Refresh)
+		g.POST("/gtld-applications", permitted, ctrl.UploadGTLDApplications)
 	}
 	return ctrl
 }
@@ -45,7 +48,7 @@ type referenceStatusResponse struct {
 
 // Status godoc
 // @Summary The freshness of the reference sources
-// @Description Every reference source this version knows (ADR 0027: icann-gtlds, iana-tlds, iana-rdap-bootstrap, iana-rdap): whether the installation fetches it, when its publisher generated what is stored, when this registry last fetched it, from where, and how many entries it holds. A source never fetched has a null stored status.
+// @Description Every reference source this version knows (ADR 0027: icann-gtlds, iana-tlds, iana-rdap-bootstrap, iana-rdap, icann-gtld-applications): whether the installation fetches it, when its publisher generated what is stored, when this registry last fetched it, from where, and how many entries it holds. A source never fetched has a null stored status. icann-gtld-applications is uploaded by an administrator, not fetched (uploaded is true): both its times are the upload time and its url names the uploaded file.
 // @Tags Reference
 // @Produce json
 // @Success 200 {object} referenceStatusResponse
@@ -62,7 +65,7 @@ func (ctrl *ReferenceController) Status(ctx *gin.Context) {
 
 // LookupTLD godoc
 // @Summary What the reference sources say about a TLD
-// @Description Looks a TLD up (A-label or Unicode, with or without a dot) in the stored reference sources: its Registry Agreement from ICANN's gtlds.json (gtldContract) and what IANA publishes about it in the root (rootTld: U-label, RDAP base URL, and IANA's RDAP record with the manager, the administrative and technical contacts, name servers, DS records and the registry's URL). Each fact comes with the freshness of its source, and the RDAP record with its own fetch time. It answers from what is stored and never asks a publisher. A TLD a source does not list is not an error: that fact is null, and a source never fetched has a null status too. suggestedType is generic for a TLD with a Registry Agreement and country-code for a root TLD without one that is two letters or an IDN. The contacts are the TLD's, often its back-end provider's and not its operator's. Suggestions only: nothing here changes or restricts what the registry does.
+// @Description Looks a TLD up (A-label or Unicode, with or without a dot) in the stored reference sources: its Registry Agreement from ICANN's gtlds.json (gtldContract) and what IANA publishes about it in the root (rootTld: U-label, RDAP base URL, and IANA's RDAP record with the manager, the administrative and technical contacts, name servers, DS records and the registry's URL). gtldApplications lists the 2026 round applications for the string, whatever their status (each carries its own; only an Active one is still in the round), with the upload they came from in icannGtldApplications; it is null until the applications have been uploaded. Each fact comes with the freshness of its source, and the RDAP record with its own fetch time. It answers from what is stored and never asks a publisher. A TLD a source does not list is not an error: that fact is null, and a source never fetched has a null status too. suggestedType is generic for a TLD with a Registry Agreement and country-code for a root TLD without one that is two letters or an IDN. The contacts are the TLD's, often its back-end provider's and not its operator's. Suggestions only: nothing here changes or restricts what the registry does.
 // @Tags Reference
 // @Produce json
 // @Param name path string true "TLD name"
@@ -83,8 +86,8 @@ func (ctrl *ReferenceController) LookupTLD(ctx *gin.Context) {
 }
 
 // SearchOperators godoc
-// @Summary Registry operators known from the reference sources
-// @Description The operators holding a Registry Agreement in force according to ICANN's gtlds.json, by name, each with its contracted gTLDs. search matches anywhere in the name, case-insensitively. Paged by cursor.
+// @Summary Registry operators and applicants known from the reference sources
+// @Description The organisations holding a Registry Agreement in force according to ICANN's gtlds.json (contracted is true), each with its contracted gTLDs, and the applicants of the 2026 round (contracted is false when they hold no agreement), each with its applications whose status is Active; withdrawn and deactivated applications are not counted. An applicant is not a contracted operator: it operates nothing yet. search matches anywhere in the name, case-insensitively. Paged by cursor.
 // @Tags Reference
 // @Produce json
 // @Param search query string false "Part of the operator's name"
@@ -125,7 +128,7 @@ func (ctrl *ReferenceController) SearchOperators(ctx *gin.Context) {
 
 // Refresh godoc
 // @Summary Refresh the reference sources now
-// @Description Fetches every enabled reference source that is published as a file (gtlds.json, IANA's root list, the RDAP bootstrap file) and stores each one its publisher has regenerated, as the refresh-reference-data schedule does. IANA's RDAP records are one request per TLD at one a second, so they are fetched only by the schedule: that source is reported as deferred, with what is stored. Needs the registry:policy:admin permission. 502 when a source could not be fetched or stored (the result says which); the sources that succeeded in the same run are stored.
+// @Description Fetches every enabled reference source that is published as a file (gtlds.json, IANA's root list, the RDAP bootstrap file) and stores each one its publisher has regenerated, as the refresh-reference-data schedule does. IANA's RDAP records are one request per TLD at one a second, so they are fetched only by the schedule: that source is reported as deferred, with what is stored. The 2026 round applications are never fetched: that source is reported as uploaded. Needs the registry:policy:admin permission. 502 when a source could not be fetched or stored (the result says which); the sources that succeeded in the same run are stored.
 // @Tags Reference
 // @Produce json
 // @Success 200 {object} queries.ReferenceRefreshResult
@@ -139,4 +142,64 @@ func (ctrl *ReferenceController) Refresh(ctx *gin.Context) {
 		return
 	}
 	ctx.JSON(http.StatusOK, result)
+}
+
+// uploadEnvelope is what a multipart request adds around the file: the
+// boundaries and the part's headers.
+const uploadEnvelope = 64 << 10
+
+// UploadGTLDApplications godoc
+// @Summary Upload the 2026 round gTLD applications
+// @Description Stores the applications of ICANN's 2026 round from the CSV its New gTLD Program site exports ("Download CSV" at https://newgtldprogram-aps.icann.org/applications), in place of the set stored. It is an upload because the site offers no file and its robots.txt disallows the API behind the page, so the registry never fetches it. The file is refused whole, and what is stored stands, when it is larger than 8 MB (413), has no header row, lacks a column the registry stores, holds no applications, or loses more rows than it keeps (400). A row that is not a valid application is left out and counted in rejected, with the first few described in problems. The upload time becomes the source's age. Needs the registry:policy:admin permission.
+// @Tags Reference
+// @Accept multipart/form-data
+// @Produce json
+// @Param file formData file true "The CSV export"
+// @Success 200 {object} queries.ReferenceUploadResult
+// @Failure 400 {object} map[string]string
+// @Failure 403 {object} map[string]string
+// @Failure 413 {object} map[string]string
+// @Failure 500 {object} map[string]string
+// @Router /reference/gtld-applications [post]
+func (ctrl *ReferenceController) UploadGTLDApplications(ctx *gin.Context) {
+	const limit = entities.GTLDApplicationsUploadMax
+	tooLarge := func() {
+		ctx.JSON(http.StatusRequestEntityTooLarge, gin.H{"error": entities.ErrReferenceUploadLarge.Error()})
+	}
+	// The whole request is bounded before any of it is read, so a file far
+	// over the limit is never buffered.
+	ctx.Request.Body = http.MaxBytesReader(ctx.Writer, ctx.Request.Body, limit+uploadEnvelope)
+	file, header, err := ctx.Request.FormFile("file")
+	var over *http.MaxBytesError
+	switch {
+	case errors.As(err, &over):
+		tooLarge()
+		return
+	case err != nil:
+		ctx.JSON(http.StatusBadRequest, gin.H{"error": "a multipart form with the CSV export in its \"file\" field is required"})
+		return
+	}
+	defer func() { _ = file.Close() }()
+	if header.Size > limit {
+		tooLarge()
+		return
+	}
+	body, err := io.ReadAll(io.LimitReader(file, limit+1))
+	if err != nil {
+		ctx.JSON(http.StatusBadRequest, gin.H{"error": "the uploaded file could not be read"})
+		return
+	}
+	result, err := ctrl.svc.UploadGTLDApplications(ctx.Request.Context(), header.Filename, body)
+	switch {
+	case errors.Is(err, entities.ErrReferenceUploadLarge):
+		tooLarge()
+	case errors.Is(err, entities.ErrReferenceUploadNoHeader), errors.Is(err, entities.ErrReferenceUploadColumnsMissing),
+		errors.Is(err, entities.ErrReferenceUploadEmpty), errors.Is(err, entities.ErrReferenceMalformed),
+		errors.Is(err, entities.ErrReferenceEntriesRejects):
+		ctx.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+	case err != nil:
+		ctx.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+	default:
+		ctx.JSON(http.StatusOK, result)
+	}
 }
