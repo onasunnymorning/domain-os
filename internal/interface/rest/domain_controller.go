@@ -998,6 +998,7 @@ func (ctrl *DomainController) CountDomains(ctx *gin.Context) {
 // @Param before query int false "List domains that expire before the provided time in RFC3339 format (optional, default=current UTC time)"
 // @Param clid query string false "Registrar ClID (optional, default=empty=all registrars)"
 // @Param tld query string false "TLD Name (optional, default=empty=all TLDs)"
+// @Param held query string false "Domains of a registrar whose expiry processing is held (not connected and past an auto-renew bound): include (default) lists them with the rest, exclude leaves them out as the expiry loop does, only lists them alone"
 // @Param pageSize query int false "Page Size"
 // @Param cursor query string false "Cursor"
 // @Success 200 {array} response.ListItemResult
@@ -1011,6 +1012,10 @@ func (ctrl *DomainController) ListExpiringDomains(ctx *gin.Context) {
 
 	q, err := queries.NewExpiringDomainsQuery(ctx.Query("clid"), ctx.Query("before"), ctx.Query("tld"))
 	if err != nil {
+		ctx.JSON(400, gin.H{"error": err.Error()})
+		return
+	}
+	if q.Held, err = entities.ParseHeldFilter(ctx.Query("held")); err != nil {
 		ctx.JSON(400, gin.H{"error": err.Error()})
 		return
 	}
@@ -1063,6 +1068,7 @@ func (ctrl *DomainController) ListExpiringDomains(ctx *gin.Context) {
 // @Param before query int false "List domains that expire before the provided time in RFC3339 format (optional, default=current UTC time)"
 // @Param clid query string false "Registrar ClID (optional)"
 // @Param tld query string false "TLD Name (optional, default=empty=all TLDs)"
+// @Param held query string false "Domains of a registrar whose expiry processing is held: include (default), exclude or only"
 // @Success 200 {object} response.CountResult
 // @Failure 400
 // @Failure 500
@@ -1071,6 +1077,10 @@ func (ctrl *DomainController) CountExpiringDomains(ctx *gin.Context) {
 
 	q, err := queries.NewExpiringDomainsQuery(ctx.Query("clid"), ctx.Query("before"), ctx.Query("tld"))
 	if err != nil {
+		ctx.JSON(400, gin.H{"error": err.Error()})
+		return
+	}
+	if q.Held, err = entities.ParseHeldFilter(ctx.Query("held")); err != nil {
 		ctx.JSON(400, gin.H{"error": err.Error()})
 		return
 	}

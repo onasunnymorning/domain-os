@@ -7,6 +7,7 @@ import (
 	"github.com/onasunnymorning/domain-os/internal/application/activities"
 	"github.com/onasunnymorning/domain-os/internal/application/services"
 	"github.com/onasunnymorning/domain-os/internal/interface/rest/response"
+	"github.com/onasunnymorning/domain-os/pkg/domain/entities"
 	"github.com/onasunnymorning/domain-os/pkg/domain/queries"
 	"go.temporal.io/sdk/temporal"
 	"go.temporal.io/sdk/workflow"
@@ -124,9 +125,13 @@ func ExpiryLoop(ctx workflow.Context, params ExpiryLoopParams) (ExpiryLoopResult
 	result.ReferenceTime = referenceTime
 
 	// Build the query with a locked reference time — both count and list will use the same cutoff.
+	// Domains of a registrar whose expiry processing is held are left out
+	// (ADR 0028): the loop neither renews nor expires them, and listed
+	// they would fill every batch.
 	query := queries.ExpiringDomainsQuery{
 		Before:   referenceTime,
 		PageSize: params.BatchSize,
+		Held:     entities.HeldExclude,
 	}
 
 	// RetryPolicy specifies how to automatically handle retries if an Activity fails.

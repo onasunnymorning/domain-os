@@ -44,19 +44,33 @@ type UnconnectedRegistrarStateRecord struct {
 // TableName implements gorm's Tabler.
 func (UnconnectedRegistrarStateRecord) TableName() string { return "unconnected_registrar_states" }
 
-// notHeldFilter leaves out of the expiry listing the domains of a registrar
-// whose expiry processing is held (ADR 0028, decision 5): they are neither
-// renewed nor expired until the hold is released. A hold counts only while
+// heldFilter is true of a domain whose registrar's expiry processing is
+// held (ADR 0028, decision 5): the expiry loop leaves such domains out of
+// its listing, so they are neither renewed nor expired until the hold is
+// released. A hold counts only while
 // the registrar is not connected: connecting a registrar releases its hold
 // (RegistrarService.SetConnection), and this condition covers a registrar
 // whose state was changed some other way.
-const notHeldFilter = `NOT EXISTS (
+const heldFilter = `EXISTS (
 	SELECT 1 FROM unconnected_registrar_states s
 	JOIN registrars r ON r.cl_id = s.cl_id
 	WHERE s.cl_id = domains.cl_id
 	  AND s.held_at IS NOT NULL
 	  AND COALESCE(r.connection, 'provisioned') <> 'connected'
 )`
+
+// heldScope applies a HeldFilter to a query on domains.
+func heldScope(held entities.HeldFilter) func(*gorm.DB) *gorm.DB {
+	return func(db *gorm.DB) *gorm.DB {
+		switch held {
+		case entities.HeldExclude:
+			return db.Where("NOT " + heldFilter)
+		case entities.HeldOnly:
+			return db.Where(heldFilter)
+		}
+		return db
+	}
+}
 
 // UnconnectedRegistrarRepository is the Postgres
 // repositories.UnconnectedRegistrarRepository.
@@ -145,9 +159,17 @@ func (r *UnconnectedRegistrarRepository) Release(ctx context.Context, clid strin
 
 // ListHeld implements repositories.UnconnectedRegistrarRepository.
 func (r *UnconnectedRegistrarRepository) ListHeld(ctx context.Context) ([]entities.UnconnectedRegistrarState, error) {
-	var rows []UnconnectedRegistrarStateRecord
+	var rows []struct {
+		UnconnectedRegistrarStateRecord
+		ExpiredDomains int
+	}
 	err := dbFrom(ctx, r.db).Raw(`
-		SELECT s.* FROM unconnected_registrar_states s
+		SELECT s.*, (
+			SELECT COUNT(*) FROM domains d
+			WHERE d.cl_id = s.cl_id AND d.expiry_date <= NOW()
+			  AND COALESCE(d.pending_delete, false) = false
+		) AS expired_domains
+		FROM unconnected_registrar_states s
 		JOIN registrars r ON r.cl_id = s.cl_id
 		WHERE s.held_at IS NOT NULL AND COALESCE(r.connection, 'provisioned') <> 'connected'
 		ORDER BY s.held_at, s.cl_id`).Scan(&rows).Error
@@ -157,6 +179,7 @@ func (r *UnconnectedRegistrarRepository) ListHeld(ctx context.Context) ([]entiti
 	held := make([]entities.UnconnectedRegistrarState, len(rows))
 	for i := range rows {
 		held[i] = rows[i].toEntity()
+		held[i].ExpiredDomains = rows[i].ExpiredDomains
 	}
 	return held, nil
 }

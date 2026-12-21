@@ -30,6 +30,9 @@ func GetExpiredDomainCount(ctx context.Context, correlationID string, query quer
 	if query.TLD.String() != "" {
 		qParams["tld"] = query.TLD.String()
 	}
+	if query.Held != "" {
+		qParams["held"] = string(query.Held)
+	}
 	URL, err := getURLAndSetQueryParams(COUNT_ENDPOINT, qParams)
 	if err != nil {
 		return nil, fmt.Errorf("failed to add query params: %w", err)

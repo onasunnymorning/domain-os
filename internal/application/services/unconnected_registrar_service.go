@@ -95,7 +95,7 @@ func (s *UnconnectedRegistrarService) Standing(ctx context.Context) (*queries.Un
 	}
 	for _, h := range held {
 		standing.Held = append(standing.Held, queries.HeldRegistrar{
-			ClID: h.ClID, HeldAt: h.HeldAt.UTC().Format(time.RFC3339), Reason: h.HeldReason, AutoRenewals: h.AutoRenewals,
+			ClID: h.ClID, HeldAt: h.HeldAt.UTC().Format(time.RFC3339), Reason: h.HeldReason, AutoRenewals: h.AutoRenewals, ExpiredDomains: h.ExpiredDomains,
 		})
 	}
 	return standing, nil

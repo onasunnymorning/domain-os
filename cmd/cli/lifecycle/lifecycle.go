@@ -12,12 +12,11 @@ import (
 
 	"github.com/onasunnymorning/domain-os/internal/application/activities"
 	"github.com/onasunnymorning/domain-os/internal/application/commands"
+	"github.com/onasunnymorning/domain-os/pkg/domain/entities"
 	"github.com/onasunnymorning/domain-os/pkg/domain/queries"
 	"github.com/pborman/uuid"
 	"github.com/urfave/cli/v2"
 )
-
-
 
 func main() {
 	start := time.Now()
@@ -68,7 +67,6 @@ func main() {
 				Usage:   "process pendingRestore domains using the ",
 				Action:  restore,
 			},
-
 		},
 	}
 
@@ -89,7 +87,7 @@ func main() {
 func expire(c *cli.Context) error {
 	// Query the API for the amount of expired domains
 	log.Println("Querying expired domain count...")
-	countResult, err := activities.GetExpiredDomainCount(context.Background(), getCorrelationIDFromContext(c), queries.ExpiringDomainsQuery{})
+	countResult, err := activities.GetExpiredDomainCount(context.Background(), getCorrelationIDFromContext(c), queries.ExpiringDomainsQuery{Held: entities.HeldExclude})
 	if err != nil {
 		return err
 	}
@@ -107,6 +105,8 @@ func expire(c *cli.Context) error {
 	if err != nil {
 		return err
 	}
+	// Held registrars' domains are neither renewed nor expired (ADR 0028).
+	q.Held = entities.HeldExclude
 	log.Println("Querying expired domains...")
 	domains, err := activities.ListExpiringDomains(context.Background(), getCorrelationIDFromContext(c), *q)
 	if err != nil {
@@ -183,7 +183,6 @@ func purge(c *cli.Context) error {
 
 	return nil
 }
-
 
 func getCorrelationIDFromContext(c *cli.Context) string {
 	if c.App.Metadata["correlationID"] != nil {

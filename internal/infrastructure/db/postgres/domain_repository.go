@@ -608,15 +608,15 @@ const activeGAPhaseFilter = `EXISTS (
 )`
 
 // ListExpiringDomains returns a list of domains that are expiring before the given time. These domain objects have minimal properties filled: RoID, Name and ExpiryDate.
-// It is the listing the expiry loop works from, so it leaves out what the loop must not touch: domains in a TLD with no active GA phase, and domains of a registrar whose expiry processing is held (notHeldFilter).
-func (dr *DomainRepository) ListExpiringDomains(ctx context.Context, before time.Time, pagesize int, clid, tld, cursor string) ([]*entities.Domain, error) {
+// Domains in a TLD with no active GA phase are never listed. held says what to do with the domains of a registrar whose expiry processing is held (ADR 0028): the expiry loop works from this listing and asks for them to be left out.
+func (dr *DomainRepository) ListExpiringDomains(ctx context.Context, before time.Time, pagesize int, clid, tld, cursor string, held entities.HeldFilter) ([]*entities.Domain, error) {
 	roidInt, err := getInt64RoidFromDomainRoidString(cursor)
 	if err != nil {
 		return nil, err
 	}
 
 	var dbDomains []*Domain
-	err = dbFrom(ctx, dr.db).Order("ro_id ASC").Select("ro_id", "name", "expiry_date").Where(&Domain{ClID: clid, TLDName: tld}).Where("expiry_date <= ? AND COALESCE(pending_delete, false) = false AND COALESCE(pending_renew, false) = false AND COALESCE(pending_restore, false) = false", before).Where(activeGAPhaseFilter).Where(notHeldFilter).Limit(pagesize).Find(&dbDomains, "ro_id > ?", roidInt).Error
+	err = dbFrom(ctx, dr.db).Order("ro_id ASC").Select("ro_id", "name", "expiry_date").Where(&Domain{ClID: clid, TLDName: tld}).Where("expiry_date <= ? AND COALESCE(pending_delete, false) = false AND COALESCE(pending_renew, false) = false AND COALESCE(pending_restore, false) = false", before).Where(activeGAPhaseFilter).Scopes(heldScope(held)).Limit(pagesize).Find(&dbDomains, "ro_id > ?", roidInt).Error
 	if err != nil {
 		return nil, err
 	}
@@ -630,9 +630,9 @@ func (dr *DomainRepository) ListExpiringDomains(ctx context.Context, before time
 }
 
 // CountExiringDomains returns the number of domains that are expiring within the given number of days
-func (dr *DomainRepository) CountExpiringDomains(ctx context.Context, before time.Time, clid, tld string) (int64, error) {
+func (dr *DomainRepository) CountExpiringDomains(ctx context.Context, before time.Time, clid, tld string, held entities.HeldFilter) (int64, error) {
 	var count int64
-	err := dbFrom(ctx, dr.db).Model(&Domain{}).Where(&Domain{ClID: clid, TLDName: tld}).Where("expiry_date <= ? AND COALESCE(pending_delete, false) = false AND COALESCE(pending_renew, false) = false AND COALESCE(pending_restore, false) = false", before).Where(activeGAPhaseFilter).Where(notHeldFilter).Count(&count).Error
+	err := dbFrom(ctx, dr.db).Model(&Domain{}).Where(&Domain{ClID: clid, TLDName: tld}).Where("expiry_date <= ? AND COALESCE(pending_delete, false) = false AND COALESCE(pending_renew, false) = false AND COALESCE(pending_restore, false) = false", before).Where(activeGAPhaseFilter).Scopes(heldScope(held)).Count(&count).Error
 	return count, err
 }
 

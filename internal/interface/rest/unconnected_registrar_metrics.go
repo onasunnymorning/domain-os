@@ -22,6 +22,7 @@ type UnconnectedRegistrarCollector struct {
 	timeout time.Duration
 
 	held       *prometheus.Desc
+	heldDoms   *prometheus.Desc
 	pollDepth  *prometheus.Desc
 	pollWarn   *prometheus.Desc
 	readErrors *prometheus.Desc
@@ -36,6 +37,8 @@ func NewUnconnectedRegistrarCollector(svc interfaces.UnconnectedRegistrarService
 		timeout: 5 * time.Second,
 		held: prometheus.NewDesc("registrar_auto_renew_held",
 			"1 for a registrar that is not connected and has passed an auto-renew bound: its domains are neither renewed nor expired. No series for a registrar that is not held.", []string{"clid"}, nil),
+		heldDoms: prometheus.NewDesc("registrar_auto_renew_held_domains",
+			"Domains past their expiry date that wait on a held registrar. No series for a registrar that is not held.", []string{"clid"}, nil),
 		pollDepth: prometheus.NewDesc("registrar_unconnected_poll_queue_depth",
 			"Poll messages waiting for a registrar that is not connected. No series for a registrar with none.", []string{"clid"}, nil),
 		pollWarn: prometheus.NewDesc("registrar_unconnected_poll_queue_warning_threshold",
@@ -48,6 +51,7 @@ func NewUnconnectedRegistrarCollector(svc interfaces.UnconnectedRegistrarService
 // Describe implements prometheus.Collector.
 func (c *UnconnectedRegistrarCollector) Describe(ch chan<- *prometheus.Desc) {
 	ch <- c.held
+	ch <- c.heldDoms
 	ch <- c.pollDepth
 	ch <- c.pollWarn
 	ch <- c.readErrors
@@ -68,6 +72,7 @@ func (c *UnconnectedRegistrarCollector) Collect(ch chan<- prometheus.Metric) {
 	ch <- prometheus.MustNewConstMetric(c.pollWarn, prometheus.GaugeValue, float64(standing.PollQueueWarning))
 	for _, h := range standing.Held {
 		ch <- prometheus.MustNewConstMetric(c.held, prometheus.GaugeValue, 1, h.ClID)
+		ch <- prometheus.MustNewConstMetric(c.heldDoms, prometheus.GaugeValue, float64(h.ExpiredDomains), h.ClID)
 	}
 	for _, q := range standing.PollQueues {
 		ch <- prometheus.MustNewConstMetric(c.pollDepth, prometheus.GaugeValue, float64(q.Depth), q.ClID)

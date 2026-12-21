@@ -19,6 +19,10 @@ type ExpiringDomainsQuery struct {
 	// PageSize caps the number of results returned per page. Zero means the
 	// caller's default applies.
 	PageSize int
+	// Held says what to do with the domains of a registrar whose expiry
+	// processing is held (ADR 0028): the zero value lists them with the
+	// rest.
+	Held entities.HeldFilter
 }
 
 // NewExpiringDomainsQuery creates a new instance of ExpiringDomainsQuery. It will return an error if the ClID or date are invalid. It expects date to be in dd-mm-yyyy format. Both date and clid can be empty strings ("").

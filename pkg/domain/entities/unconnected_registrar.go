@@ -91,6 +91,10 @@ type UnconnectedRegistrarState struct {
 	HeldAt *time.Time `json:"heldAt,omitempty"`
 	// HeldReason says which bound it passed.
 	HeldReason string `json:"heldReason,omitempty"`
+	// ExpiredDomains is how many of its domains are past their expiry
+	// date and waiting on the hold. Only a listing of held registrars
+	// fills it.
+	ExpiredDomains int `json:"expiredDomains,omitempty"`
 }
 
 // AutoRenewHold is the answer of the rules for one more auto-renewal.
@@ -120,4 +124,37 @@ func (r UnconnectedRegistrarRules) AutoRenewDecision(rar *Registrar, renewals in
 			"registrar %s is %s and has had %d auto-renewals, the limit", rar.ClID, rar.Connection.OrProvisioned(), r.AutoRenewLimit)}
 	}
 	return AutoRenewHold{}
+}
+
+// HeldFilter says what a listing of expiring domains does with the domains
+// of a registrar whose expiry processing is held.
+type HeldFilter string
+
+const (
+	// HeldInclude lists every expiring domain, held or not. It is the
+	// default: a listing shows what is there.
+	HeldInclude HeldFilter = ""
+	// HeldExclude leaves the held ones out. The expiry loop asks for
+	// this: it must neither renew nor expire them.
+	HeldExclude HeldFilter = "exclude"
+	// HeldOnly lists the held ones alone: the domains waiting on a
+	// registrar to connect or on the bounds to change.
+	HeldOnly HeldFilter = "only"
+)
+
+// ErrInvalidHeldFilter: the filter is not include, exclude or only.
+var ErrInvalidHeldFilter = errors.New("invalid held filter: use include, exclude or only")
+
+// ParseHeldFilter reads the filter as a caller writes it; empty and
+// "include" both mean HeldInclude.
+func ParseHeldFilter(s string) (HeldFilter, error) {
+	switch HeldFilter(s) {
+	case HeldInclude, "include":
+		return HeldInclude, nil
+	case HeldExclude:
+		return HeldExclude, nil
+	case HeldOnly:
+		return HeldOnly, nil
+	}
+	return HeldInclude, ErrInvalidHeldFilter
 }

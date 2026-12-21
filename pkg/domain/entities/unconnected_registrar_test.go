@@ -1,6 +1,7 @@
 package entities
 
 import (
+	"errors"
 	"testing"
 	"time"
 
@@ -67,5 +68,29 @@ func TestAutoRenewDecision_NoCreationDate(t *testing.T) {
 	}
 	if hold := rules.AutoRenewDecision(rar, rules.AutoRenewLimit, time.Now().UTC()); !hold.Held {
 		t.Fatal("the renewal limit still applies")
+	}
+}
+
+func TestParseHeldFilter(t *testing.T) {
+	cases := []struct {
+		in   string
+		want HeldFilter
+		ok   bool
+	}{
+		{"", HeldInclude, true},
+		{"include", HeldInclude, true},
+		{"exclude", HeldExclude, true},
+		{"only", HeldOnly, true},
+		{"none", HeldInclude, false},
+		{"Exclude", HeldInclude, false},
+	}
+	for _, c := range cases {
+		got, err := ParseHeldFilter(c.in)
+		if got != c.want || (err == nil) != c.ok {
+			t.Errorf("ParseHeldFilter(%q) = %q, %v", c.in, got, err)
+		}
+		if err != nil && !errors.Is(err, ErrInvalidHeldFilter) {
+			t.Errorf("ParseHeldFilter(%q): %v is not ErrInvalidHeldFilter", c.in, err)
+		}
 	}
 }

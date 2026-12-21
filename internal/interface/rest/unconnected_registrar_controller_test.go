@@ -111,13 +111,14 @@ func TestUnconnectedRegistrarController(t *testing.T) {
 func TestUnconnectedRegistrarCollector(t *testing.T) {
 	svc := &fakeUnconnected{standing: &queries.UnconnectedRegistrarStanding{
 		PollQueueWarning: 1000,
-		Held:             []queries.HeldRegistrar{{ClID: "1234-rar"}},
+		Held:             []queries.HeldRegistrar{{ClID: "1234-rar", ExpiredDomains: 42}},
 		PollQueues:       []queries.RegistrarPollQueueDepth{{ClID: "1234-rar", Depth: 1500}, {ClID: "5678-rar", Depth: 2}},
 	}}
 	reg := prometheus.NewPedanticRegistry()
 	require.NoError(t, reg.Register(NewUnconnectedRegistrarCollector(svc)))
 
 	assert.Equal(t, 1.0, gaugeValue(t, reg, "registrar_auto_renew_held", map[string]string{"clid": "1234-rar"}))
+	assert.Equal(t, 42.0, gaugeValue(t, reg, "registrar_auto_renew_held_domains", map[string]string{"clid": "1234-rar"}))
 	assert.Equal(t, 1500.0, gaugeValue(t, reg, "registrar_unconnected_poll_queue_depth", map[string]string{"clid": "1234-rar"}))
 	assert.Equal(t, 2.0, gaugeValue(t, reg, "registrar_unconnected_poll_queue_depth", map[string]string{"clid": "5678-rar"}))
 	assert.Equal(t, 1000.0, gaugeValue(t, reg, "registrar_unconnected_poll_queue_warning_threshold", nil))

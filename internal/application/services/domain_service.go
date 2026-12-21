@@ -1984,12 +1984,12 @@ func (s *DomainService) Count(ctx context.Context, filter queries.ListDomainsFil
 
 // ListExpiringDomains returns a list of expiring domains
 func (s *DomainService) ListExpiringDomains(ctx context.Context, q *queries.ExpiringDomainsQuery, pageSize int, cursor string) ([]*entities.Domain, error) {
-	return s.domainRepository.ListExpiringDomains(ctx, q.Before, pageSize, q.ClID.String(), q.TLD.String(), cursor)
+	return s.domainRepository.ListExpiringDomains(ctx, q.Before, pageSize, q.ClID.String(), q.TLD.String(), cursor, q.Held)
 }
 
 // CountExpiringDomains returns the number of expiring domains
 func (s *DomainService) CountExpiringDomains(ctx context.Context, q *queries.ExpiringDomainsQuery) (int64, error) {
-	return s.domainRepository.CountExpiringDomains(ctx, q.Before, q.ClID.String(), q.TLD.String())
+	return s.domainRepository.CountExpiringDomains(ctx, q.Before, q.ClID.String(), q.TLD.String(), q.Held)
 }
 
 // ListPurgeableDomains returns a list of purgeable domains. This means the domain has PendingDelete and the grace period has expired (RGPStatus.Purgedate is in the past)

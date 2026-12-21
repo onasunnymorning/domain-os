@@ -8,6 +8,8 @@ import (
 	"github.com/onasunnymorning/domain-os/internal/application/activities"
 	"github.com/onasunnymorning/domain-os/internal/application/services"
 	"github.com/onasunnymorning/domain-os/internal/interface/rest/response"
+	"github.com/onasunnymorning/domain-os/pkg/domain/entities"
+	"github.com/onasunnymorning/domain-os/pkg/domain/queries"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/suite"
 	"go.temporal.io/sdk/activity"
@@ -164,8 +166,11 @@ func (s *ExpiryLoopWorkflowTestSuite) Test_ExpiryLoop_SkippedAreCounted() {
 // go to the auto-renew batch with the eligible ones: it records the hold,
 // which the partition does not, and reports them back as Held.
 func (s *ExpiryLoopWorkflowTestSuite) Test_ExpiryLoop_HeldAreHandedToTheAutoRenewBatch() {
-	s.env.OnActivity(activities.GetExpiredDomainCount, mock.Anything, mock.Anything, mock.Anything).Return(&response.CountResult{Count: 3}, nil)
-	s.env.OnActivity(activities.ListExpiringDomains, mock.Anything, mock.Anything, mock.Anything).Return(
+	// The loop asks for held registrars' domains to be left out of both
+	// the count and the listing; the listing's default includes them.
+	excludesHeld := mock.MatchedBy(func(q queries.ExpiringDomainsQuery) bool { return q.Held == entities.HeldExclude })
+	s.env.OnActivity(activities.GetExpiredDomainCount, mock.Anything, mock.Anything, excludesHeld).Return(&response.CountResult{Count: 3}, nil)
+	s.env.OnActivity(activities.ListExpiringDomains, mock.Anything, mock.Anything, excludesHeld).Return(
 		[]response.DomainExpiryItem{{Name: "renew1.com"}, {Name: "held1.com"}, {Name: "held2.com"}}, nil)
 	s.env.OnActivity("BatchCheckAutoRenewEligibility", mock.Anything, mock.Anything, mock.Anything).Return(services.EligibilityPartition{
 		EligibleForAutoRenew: []string{"renew1.com"},

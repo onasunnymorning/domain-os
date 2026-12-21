@@ -92,13 +92,13 @@ func TestUnconnectedRegistrarService_Standing(t *testing.T) {
 	repo := &standingRepo{fakeUnconnectedRepo: newFakeUnconnectedRepo(90, 500), queues: []queries.RegistrarPollQueueDepth{{ClID: "1234-rar", Connection: "provisioned", Depth: 7}}}
 	at := time.Date(2026, 12, 21, 9, 0, 0, 0, time.UTC)
 	st := repo.state("1234-rar")
-	st.HeldAt, st.HeldReason, st.AutoRenewals = &at, "past a bound", 500
+	st.HeldAt, st.HeldReason, st.AutoRenewals, st.ExpiredDomains = &at, "past a bound", 500, 12
 	svc := NewUnconnectedRegistrarService(repo, passThroughTx{}, &publishedEvents{}, "domain-os/api")
 
 	standing, err := svc.Standing(context.Background())
 	require.NoError(t, err)
 	assert.Equal(t, 1000, standing.PollQueueWarning)
-	assert.Equal(t, []queries.HeldRegistrar{{ClID: "1234-rar", HeldAt: "2026-12-21T09:00:00Z", Reason: "past a bound", AutoRenewals: 500}}, standing.Held)
+	assert.Equal(t, []queries.HeldRegistrar{{ClID: "1234-rar", HeldAt: "2026-12-21T09:00:00Z", Reason: "past a bound", AutoRenewals: 500, ExpiredDomains: 12}}, standing.Held)
 	assert.Equal(t, repo.queues, standing.PollQueues)
 	assert.Equal(t, []int{1}, repo.asked, "every queue with a message waiting")
 }

@@ -27,4 +27,7 @@ type HeldRegistrar struct {
 	HeldAt       string `json:"heldAt"` // RFC 3339
 	Reason       string `json:"reason"`
 	AutoRenewals int    `json:"autoRenewals"`
+	// ExpiredDomains is how many of its domains are past their expiry
+	// date and waiting: GET /domains/expiring?held=only&clid= lists them.
+	ExpiredDomains int `json:"expiredDomains"`
 }
