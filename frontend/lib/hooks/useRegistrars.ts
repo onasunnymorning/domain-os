@@ -22,6 +22,8 @@ import {
   provisionRegistrar,
   deleteRegistrar,
   bulkCreateRegistrars,
+  getTerminationCases,
+  setTerminationDestination,
 } from "@/lib/api/registrars";
 import {
   IANARegistrarListParams,
@@ -29,6 +31,7 @@ import {
   Registrar,
   RegistrarConnection,
   ProvisionRegistrarRequest,
+  SetTerminationDestinationRequest,
 } from "@/lib/types/registrar";
 
 /**
@@ -258,6 +261,38 @@ export function useBulkCreateRegistrars() {
       // Invalidate registrar queries to refetch fresh data
       queryClient.invalidateQueries({ queryKey: ["registrars"] });
       queryClient.invalidateQueries({ queryKey: FAMILY_SUGGESTIONS_KEY });
+    },
+  });
+}
+
+// =============================================================================
+// Termination cases (ADR 0028, decision 8)
+// =============================================================================
+
+/**
+ * Hook to fetch the termination cases; open ones only unless all is set.
+ */
+export function useTerminationCases(all = false) {
+  return useQuery({
+    queryKey: ["registrarTerminationCases", all],
+    queryFn: () => getTerminationCases(all),
+    staleTime: 60 * 1000,
+  });
+}
+
+/**
+ * Hook to record where a case's domains are to land. A gaining registrar may
+ * have been provisioned by it, so the registrar lists are refreshed too.
+ */
+export function useSetTerminationDestination() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({ caseID, req }: { caseID: number; req: SetTerminationDestinationRequest }) =>
+      setTerminationDestination(caseID, req),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["registrarTerminationCases"] });
+      queryClient.invalidateQueries({ queryKey: ["registrars"] });
     },
   });
 }

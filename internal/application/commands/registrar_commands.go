@@ -178,3 +178,24 @@ func createDummyPostalInfo() (*entities.RegistrarPostalInfo, error) {
 
 	return pi, nil
 }
+
+// SetTerminationDestinationCommand records where a terminated registrar's
+// gTLD domains are to land (ADR 0028, decision 8, step 3).
+type SetTerminationDestinationCommand struct {
+	Destinations []TerminationDestinationCommand `json:"Destinations" binding:"required,min=1,dive"`
+}
+
+// TerminationDestinationCommand names one gaining registrar by its IANA ID.
+type TerminationDestinationCommand struct {
+	GurID int `json:"GurID" binding:"required"`
+	// TLDs are the gTLDs of the case this registrar gains. Empty means
+	// all of them, which only a single destination may say.
+	TLDs []string `json:"TLDs"`
+	// Provision is what the directory does not hold about the registrar
+	// (an abuse contact email and an address at least), for a gaining
+	// registrar that is not on the platform yet: with it the registrar
+	// is provisioned from the directory, without it the request is
+	// refused. Its GurID and Connection are ignored. It is not read for
+	// a registrar that is already here.
+	Provision *ProvisionRegistrarCommand `json:"Provision,omitempty" binding:"-"`
+}

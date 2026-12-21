@@ -93,6 +93,9 @@ describe('RegistrarsPage', () => {
       isPending: false,
     } as any);
 
+    vi.mocked(registrarHooks.useTerminationCases).mockReturnValue({ data: [], isLoading: false } as any);
+    vi.mocked(registrarHooks.useSetTerminationDestination).mockReturnValue({ mutate: vi.fn(), isPending: false } as any);
+
     // Provide a default mock for start workflow used by SystemRegistrarsTab
   });
 
@@ -135,6 +138,19 @@ describe('RegistrarsPage', () => {
       expect(tab).toHaveAttribute('aria-selected', 'true');
       expect(screen.getByRole('link', { name: 'acme' })).toHaveAttribute('href', '/registrar-families/acme');
       expect(screen.getByRole('link', { name: 'New family' })).toHaveAttribute('href', '/new-registrar-family');
+    });
+
+    it('shows the Terminations tab with the open cases counted, and opens it from the URL', () => {
+      vi.mocked(useSearchParams).mockReturnValue(new URLSearchParams('tab=terminations') as any);
+      vi.mocked(registrarHooks.useTerminationCases).mockReturnValue({
+        data: [{ ID: 1, ClID: '381-gone', GurID: 381, RegistrarName: 'Gone Registrar Inc.', OpenedAt: '2026-12-20T02:00:00Z', Domains: [], Destinations: [] }],
+        isLoading: false,
+      } as any);
+      render(<RegistrarsPage />, { wrapper: createWrapper() });
+
+      const tab = screen.getByRole('tab', { name: /Terminations \(1\)/ });
+      expect(tab).toHaveAttribute('aria-selected', 'true');
+      expect(screen.getByText('Gone Registrar Inc.')).toBeInTheDocument();
     });
 
     it('should have System Registrars tab selected by default', () => {
@@ -233,7 +249,7 @@ describe('RegistrarsPage', () => {
       render(<RegistrarsPage />, { wrapper: createWrapper() });
       
       expect(screen.getByRole('tablist')).toBeInTheDocument();
-      expect(screen.getAllByRole('tab')).toHaveLength(3);
+      expect(screen.getAllByRole('tab')).toHaveLength(4);
     });
 
     it('should have accessible heading hierarchy', () => {

@@ -100,6 +100,26 @@ func (r *reconcileRepo) ListTerminationCases(context.Context, bool) ([]*entities
 	return r.cases, nil
 }
 
+func (r *reconcileRepo) GetTerminationCase(_ context.Context, id int64) (*entities.RegistrarTerminationCase, error) {
+	for _, c := range r.cases {
+		if c.ID == id {
+			stored := *c
+			return &stored, nil
+		}
+	}
+	return nil, entities.ErrTerminationCaseNotFound
+}
+
+func (r *reconcileRepo) SaveTerminationDestinations(_ context.Context, c *entities.RegistrarTerminationCase) error {
+	for _, stored := range r.cases {
+		if stored.ID == c.ID {
+			stored.Destinations, stored.DestinationSetAt, stored.DestinationSetBy = c.Destinations, c.DestinationSetAt, c.DestinationSetBy
+			return nil
+		}
+	}
+	return entities.ErrTerminationCaseNotFound
+}
+
 type eventTypeRecorder struct{ types []string }
 
 func (p *eventTypeRecorder) Publish(_ context.Context, events ...entities.DomainEvent) error {

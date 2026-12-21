@@ -92,6 +92,40 @@ func (s *RegistrarSuite) TestReconcileRepository() {
 	require.Equal(s.T(), len(open)+1, len(all))
 	require.Equal(s.T(), second.ID, open[0].ID, "newest first")
 	require.Equal(s.T(), counts, open[0].Domains)
+
+	// A destination is recorded on an open case and read back; nothing
+	// else of the case is written.
+	require.Empty(s.T(), open[0].Destinations, "an empty list until one is recorded")
+	require.False(s.T(), open[0].HasDestination())
+	got, err := repo.GetTerminationCase(ctx, second.ID)
+	require.NoError(s.T(), err)
+	require.NoError(s.T(), got.SetDestinations([]entities.TerminationDestination{
+		{GurID: 880146, ClID: "rcl-gain", RegistrarName: "Reconcile Gaining LLC", TLDs: []string{"rclgen"}},
+		{GurID: 880200, ClID: "rcl-gain2", RegistrarName: "Reconcile Second Ltd", TLDs: []string{"rclshop"}},
+	}, "operator@registry.example", time.Date(2026, 12, 21, 12, 0, 0, 0, time.UTC)))
+	require.NoError(s.T(), repo.SaveTerminationDestinations(ctx, got))
+	withDest, err := repo.GetTerminationCase(ctx, second.ID)
+	require.NoError(s.T(), err)
+	require.Equal(s.T(), got.Destinations, withDest.Destinations)
+	require.NotNil(s.T(), withDest.DestinationSetAt)
+	require.True(s.T(), got.DestinationSetAt.Equal(*withDest.DestinationSetAt))
+	require.Equal(s.T(), "operator@registry.example", withDest.DestinationSetBy)
+	require.Equal(s.T(), counts, withDest.Domains)
+	require.True(s.T(), withDest.IsOpen())
+	require.Equal(s.T(), 880200, withDest.DestinationFor("rclshop").GurID)
+
+	// A closed case is not written, and an unknown one is not found.
+	closedCase, err := repo.GetTerminationCase(ctx, opened.ID)
+	require.NoError(s.T(), err)
+	closedCase.Destinations = got.Destinations
+	require.ErrorIs(s.T(), repo.SaveTerminationDestinations(ctx, closedCase), entities.ErrTerminationCaseClosed)
+	unchanged, err := repo.GetTerminationCase(ctx, opened.ID)
+	require.NoError(s.T(), err)
+	require.Empty(s.T(), unchanged.Destinations)
+	_, err = repo.GetTerminationCase(ctx, 1<<40)
+	require.ErrorIs(s.T(), err, entities.ErrTerminationCaseNotFound)
+	closedCase.ID = 1 << 40
+	require.ErrorIs(s.T(), repo.SaveTerminationDestinations(ctx, closedCase), entities.ErrTerminationCaseNotFound)
 }
 
 // PruneUnusedRegistrars takes only the registrars the old first sync made

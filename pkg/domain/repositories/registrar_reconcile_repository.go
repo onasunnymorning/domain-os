@@ -28,4 +28,12 @@ type RegistrarReconcileRepository interface {
 	// ListTerminationCases returns the cases, newest first; openOnly
 	// leaves out the closed ones.
 	ListTerminationCases(ctx context.Context, openOnly bool) ([]*entities.RegistrarTerminationCase, error)
+	// GetTerminationCase returns the case with this ID; none is
+	// entities.ErrTerminationCaseNotFound.
+	GetTerminationCase(ctx context.Context, id int64) (*entities.RegistrarTerminationCase, error)
+	// SaveTerminationDestinations writes the case's destinations, and
+	// when and by whom they were set, and nothing else of it. A case that
+	// was closed meanwhile is entities.ErrTerminationCaseClosed; one that
+	// is gone, entities.ErrTerminationCaseNotFound.
+	SaveTerminationDestinations(ctx context.Context, c *entities.RegistrarTerminationCase) error
 }

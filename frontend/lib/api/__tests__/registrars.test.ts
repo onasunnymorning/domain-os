@@ -18,6 +18,8 @@ import {
   updateRegistrarStatus,
   deleteRegistrar,
   bulkCreateRegistrars,
+  getTerminationCases,
+  setTerminationDestination,
 } from '../registrars';
 import { IANARegistrarStatus, RegistrarStatus } from '@/lib/types/registrar';
 
@@ -334,6 +336,25 @@ describe('System Registrar API Functions', () => {
       expect(apiClient.post).toHaveBeenCalledWith('/registrars/bulk', registrars);
       expect(result).toEqual(mockResponse);
       expect(result).toHaveLength(2);
+    });
+  });
+
+  describe('termination cases', () => {
+    it('lists the open cases, and the closed ones when asked', async () => {
+      vi.mocked(apiClient.get).mockResolvedValue({ data: [{ ID: 1 }] });
+      expect(await getTerminationCases()).toEqual([{ ID: 1 }]);
+      expect(apiClient.get).toHaveBeenLastCalledWith('/registrar-termination-cases', undefined);
+      await getTerminationCases(true);
+      expect(apiClient.get).toHaveBeenLastCalledWith('/registrar-termination-cases', { params: { all: 'true' } });
+      vi.mocked(apiClient.get).mockResolvedValue({ data: null });
+      expect(await getTerminationCases()).toEqual([]);
+    });
+
+    it('records a destination on a case', async () => {
+      const req = { Destinations: [{ GurID: 146, TLDs: ['example'] }] };
+      vi.mocked(apiClient.put).mockResolvedValue({ data: { ID: 4, Destinations: [] } });
+      expect(await setTerminationDestination(4, req)).toEqual({ ID: 4, Destinations: [] });
+      expect(apiClient.put).toHaveBeenCalledWith('/registrar-termination-cases/4/destination', req);
     });
   });
 });
