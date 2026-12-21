@@ -108,5 +108,6 @@ The workflow exposes a `progress` query handler returning the current `RefreshRe
 
 ## Related
 
+- The 2026 round applications (`icann-gtld-applications`) are not this workflow's: ICANN's site allows no automated access, so an administrator uploads its CSV export with `POST /reference/gtld-applications`. Both activities leave the source alone, and a refresh reports it as `uploaded`.
 - `GET /reference` shows each source's freshness; `POST /reference/refresh` (needs `registry:policy:admin`) runs the first activity's refresh on request; the walk only ever runs here.
 - [ADR 0027](../../../docs/adr/0027-ecosystem-reference-data.md) for what the data may and may not be used for.

@@ -307,14 +307,15 @@ func main() {
 	prometheus.MustRegister(rest.NewTMCHCollector(tmchService))
 	// Ecosystem reference data (ADR 0027): the sources from the environment
 	// (INV-17). The admin API answers lookups from what the worker stored
-	// and refreshes on request.
+	// and refreshes on request; it is also where an administrator uploads
+	// the one source that is not fetched, the 2026 round applications.
 	referenceCfg, err := sharedconfig.LoadReference()
 	if err != nil {
 		logger.Warn("Reference data configuration", zap.Error(err))
 	}
 	referenceService := appservices.NewReferenceService(postgres.NewReferenceRepository(gormDB), reference.NewSources(reference.Config{
 		GTLDsURL: referenceCfg.GTLDsURL, RootTLDsURL: referenceCfg.RootTLDsURL, RDAPBootstrapURL: referenceCfg.RDAPBootstrapURL, RootRDAPURL: referenceCfg.RootRDAPURL,
-	}, nil))
+	}, nil), appservices.WithGTLDApplicationsParser(reference.ParseGTLDApplicationsCSV))
 	// Sync
 	ianaRepo := ianaregistrars.NewIANARRepository()
 	icannRepo := icannspec5.NewICANNRepo()

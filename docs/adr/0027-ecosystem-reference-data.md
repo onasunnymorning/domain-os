@@ -17,14 +17,14 @@ The sources, checked on 2026-12-20:
 |---|---|---|
 | `gtlds.json` (v2) | every gTLD with a Registry Agreement, past or present: operator, U-label, contract and delegation dates, Specification 13 | ICANN |
 | `tlds-alpha-by-domain.txt`, RDAP for the root, the RDAP bootstrap file | every delegated TLD, ccTLDs included: manager, contacts, name servers, DS records | IANA |
-| New gTLD Program 2026 round applications | applied-for strings and applicants | ICANN, as a CSV download only |
+| New gTLD Program 2026 round applications | applied-for strings and applicants, with each application's status | ICANN, as a CSV download from its site only |
 | Public Suffix List | the zones below a TLD that take registrations | volunteers; not an authority |
 
 There is no ICANN feed for ccTLDs, because ccTLDs have no contract with ICANN. IANA is their authority.
 
 ## Decision
 
-1. **Reference data is a copy, kept apart.** Each source is stored whole in its own typed table (`reference_gtld_contracts`; `reference_root_tlds` for IANA's root data, whose three sources each write their own columns; one per later publisher) and never merged into `tlds`, `registry_operators` or any other table the registry owns. A fact about a TLD from ICANN and the registry's own record of that TLD are two rows in two tables, and the code can always tell which is which.
+1. **Reference data is a copy, kept apart.** Each source is stored whole in its own typed table (`reference_gtld_contracts`; `reference_root_tlds` for IANA's root data, whose three sources each write their own columns; `reference_gtld_applications` for the 2026 round; one per later publisher) and never merged into `tlds`, `registry_operators` or any other table the registry owns. A fact about a TLD from ICANN and the registry's own record of that TLD are two rows in two tables, and the code can always tell which is which.
 2. **It suggests; it never decides.** Reference data fills a form, labels a page and raises a warning. It is never applied without an administrator accepting it, it never blocks an operation, and no protocol path (EPP, RDAP, WHOIS, DNS) reads it. Where it disagrees with the registry's own data, the registry's data stands and the difference is shown.
 3. **Every fact carries its source and its age.** `reference_sets` holds one row per source: when the publisher generated what is stored, when this installation last fetched it, from where, and how many entries it holds. Anything the API or the UI shows from a source is shown with that.
 4. **Platform-wide and readable by any authenticated caller.** The data is public and belongs to no tenant ([ADR 0006](0006-tenancy-model.md) does not apply). Refreshing it on request, and uploading a source that has to be uploaded, need `registry:policy:admin`.
@@ -58,12 +58,35 @@ They fill one table, `reference_root_tlds`, a row per TLD. This is one table for
 
 **The TLD type.** A lookup carries `suggestedType`: `generic` for a TLD in `gtlds.json`; `country-code` for a TLD in the root list that is not in `gtlds.json` and is two letters or an IDN; nothing otherwise (`arpa`, a name in no source, or any name while `gtlds.json` has not been fetched, since then nothing is known to have no agreement). `CreateTLDCommand` and `POST /tlds` take an optional `Type`, validated by `TLD.SetType`; when it is absent the type is still guessed from the name's length, which takes `xn--p1ai` for a generic TLD. The registry does not look the type up itself: the form offers the suggestion and the administrator sends what they chose (decision 2).
 
+## The 2026 round applications
+
+The third source is the list of applications in ICANN's 2026 round of new gTLDs: `icann-gtld-applications`, in `reference_gtld_applications`, one row per application. An application is one applicant applying for one string; a string can have many, and an applicant's replacement string is an application of its own. On 2026-12-20 the list held 2,783 applications for 1,430 strings from 480 applicants.
+
+**Why it is an upload.** ICANN shows the applications at `https://newgtldprogram-aps.icann.org/applications`. The page reads them from an API, and the site's `robots.txt` disallows that API, so decision 7 applies: the registry does not fetch it, from the worker or anywhere else. The page has a "Download CSV" button, which is ICANN's own export of the same data. An administrator downloads that file and uploads it with `POST /reference/gtld-applications` (`registry:policy:admin`), or with the upload control on the Reference Data page. There is no setting for this source and nothing to turn off: it makes no outbound request. `POST /reference/refresh` and the `refresh-reference-data` schedule report it as `uploaded` and leave it alone.
+
+**Its age is the upload time.** The export does not say when ICANN generated it, so both times in `reference_sets` are the time of the upload, and the row's URL is `upload:` followed by the uploaded file's name (ICANN puts the download time in it). An upload always replaces the stored set whole, in one transaction: there is no generation to compare, and the administrator is the one who knows which file is the newer.
+
+**What is refused.** The file is refused whole, and what is stored stands, when it is over 8 MB, is not UTF-8 CSV, has no header row, lacks a column the registry stores, holds no application, loses more rows than it keeps, or lists an application ID twice. Each refusal is a sentinel declared in `pkg/domain/entities` (INV-09). The header is found by its first column (`Priority`), not by counting lines, because the export starts with a disclaimer whose length is ICANN's to change. A row that is not a valid application is left out and counted, and the response describes the first ten.
+
+**What is kept.** Per application: the string (as an A-label) and its U-label, its variants, the five `TLD Type` flags (brand, community, geographic self-designated, geographic confirmed, IDN), the application ID, the applicant, the application type, the status, the processing stage, and the applicant's location and region. The export's `Label:` columns (18 today: GAC Early Warning, Objection, Change Request and so on) are read by their prefix and stored as one list of the label names that are true, so a label ICANN adds or drops needs no schema change. Type, status and stage are stored as ICANN writes them: the lists are ICANN's and will grow as the round moves on.
+
+**Only `Active` applications suggest.** More than half of the applications are not live: 1,169 are `Deactivated` (mostly replacement strings that were not chosen) and 92 `Withdrawn`. They are stored and returned, because they are the history of a string, but a suggestion is made only from applications whose status is `Active`:
+
+- `GET /reference/tlds/{name}` returns every application for the string in `gtldApplications`, each with its status, beside the other sources. It is `null` until the applications have been uploaded and empty when nobody applied.
+- `GET /reference/operators` also finds applicants. An organisation that holds no Registry Agreement is returned with `contracted: false`: it is an applicant, not an operator, and operates nothing yet. Its `applications` are its `Active` ones only, and an applicant with none is not listed. The two tables stay two tables (decision 1): a name is the same organisation only when ICANN wrote it the same way in both.
+- The TLD wizard says "Applied for in the 2026 round by …, status …" for a name with no Registry Agreement. When several applicants are active for one string (213 strings on 2026-12-20) it names them and proposes none: who gets the string is ICANN's to settle, not the registry's to guess. The TLD page shows all of a string's applications as history.
+
+`Active` is the only status that suggests because it is the only one the export has today for an application still in the round. When ICANN starts moving applications on (to contracting, say), the status it uses has to be added to what counts as live, or the applicants that matter most drop out of the suggestions; until then such an application is still stored and shown, with its status.
+
+**A fetcher can replace the upload.** The parser (`internal/infrastructure/reference/applications_csv.go`) produces an `entities.GTLDApplicationSet`, and everything after it (the repository, the table, the lookups, the UI) knows only that set. If ICANN publishes the applications as a file that programs may fetch, a fetcher that produces the same set takes the upload's place with no change to the table or to anything that reads it; the source then gets a URL setting like the others, and its age becomes the publisher's.
+
 ## Consequences
 
 - The worker makes outbound HTTPS requests to `www.icann.org` and `data.iana.org` once a day by default, and to `rdap.iana.org` for the records that are due: about 1,440 requests over half an hour on the first run and once a week after, a handful on other days. Deployments with egress rules need to allow them or set the source to `off`.
 - A record from `iana-rdap` can be up to `IANA_RDAP_INTERVAL` older than IANA's, plus a day. Each record carries its own fetch time, and the API returns it.
 - Suggestions are as old as the last successful refresh. The status endpoint and the UI show that age; nothing fails when a source is stale.
 - `gtlds.json` lists terminated agreements with no operator. A lookup returns them marked as terminated; the operator search leaves them out.
+- The 2026 round applications are as old as the last upload, and nothing reminds anyone to upload again. The Reference Data page and every fact shown from them say when that was. While nothing has been uploaded, no applicant is suggested anywhere and nothing else changes.
 - A TLD's type can come from reference data instead of from the length of its name, as a suggestion the administrator accepts. A TLD created without a `Type` (the seed, an older client) is typed as before.
 
 ## Alternatives rejected
