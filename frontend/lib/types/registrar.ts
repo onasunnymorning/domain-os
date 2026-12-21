@@ -206,3 +206,50 @@ export interface SyncResult {
   message: string;
   success: boolean;
 }
+
+// =============================================================================
+// Termination cases (ADR 0028, decision 8)
+// =============================================================================
+
+/** How many domains a terminated registrar sponsored in one gTLD when its case was opened. */
+export interface TerminationCaseTLDCount {
+  TLD: string;
+  Domains: number;
+}
+
+/** The registrar that gains a terminated registrar's domains in some or all of the case's gTLDs. */
+export interface TerminationDestination {
+  GurID: number;
+  ClID: string;
+  RegistrarName: string;
+  TLDs: string[];
+}
+
+/**
+ * A registrar whose accreditation IANA lists as terminated, tracked until its
+ * gTLD domains have landed with a gaining registrar. A case locks nothing and
+ * moves nothing; recording a destination moves nothing either.
+ */
+export interface RegistrarTerminationCase {
+  ID: number;
+  ClID: string;
+  GurID: number;
+  RegistrarName: string;
+  OpenedAt: string;
+  ClosedAt?: string;
+  Domains: TerminationCaseTLDCount[];
+  Destinations: TerminationDestination[];
+  DestinationSetAt?: string;
+  DestinationSetBy?: string;
+}
+
+/** One gaining registrar, by IANA ID. No TLDs means all of the case's, which only a single destination may say. */
+export interface TerminationDestinationRequest {
+  GurID: number;
+  TLDs?: string[];
+}
+
+/** Body of PUT /registrar-termination-cases/:id/destination. */
+export interface SetTerminationDestinationRequest {
+  Destinations: TerminationDestinationRequest[];
+}

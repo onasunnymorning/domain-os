@@ -2,6 +2,7 @@ package postgres
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"gorm.io/gorm"
@@ -26,6 +27,11 @@ type RegistrarTerminationCaseRecord struct {
 	OpenedAt      time.Time                          `gorm:"not null"`
 	ClosedAt      *time.Time                         `gorm:"index"`
 	Domains       []entities.TerminationCaseTLDCount `gorm:"type:jsonb;serializer:json;not null"`
+	// Destinations is null until an operator records where the domains
+	// go (decision 8, step 3).
+	Destinations     []entities.TerminationDestination `gorm:"type:jsonb;serializer:json"`
+	DestinationSetAt *time.Time
+	DestinationSetBy string
 }
 
 // TableName implements gorm's Tabler.
@@ -36,9 +42,14 @@ func (r *RegistrarTerminationCaseRecord) toEntity() *entities.RegistrarTerminati
 	if domains == nil {
 		domains = []entities.TerminationCaseTLDCount{}
 	}
+	destinations := r.Destinations
+	if destinations == nil {
+		destinations = []entities.TerminationDestination{}
+	}
 	return &entities.RegistrarTerminationCase{
 		ID: r.ID, ClID: entities.ClIDType(r.ClID), GurID: r.GurID, RegistrarName: r.RegistrarName,
 		OpenedAt: r.OpenedAt.UTC(), ClosedAt: r.ClosedAt, Domains: domains,
+		Destinations: destinations, DestinationSetAt: r.DestinationSetAt, DestinationSetBy: r.DestinationSetBy,
 	}
 }
 
@@ -137,4 +148,40 @@ func (r *RegistrarReconcileRepository) ListTerminationCases(ctx context.Context,
 		cases[i] = rows[i].toEntity()
 	}
 	return cases, nil
+}
+
+// GetTerminationCase implements repositories.RegistrarReconcileRepository.
+func (r *RegistrarReconcileRepository) GetTerminationCase(ctx context.Context, id int64) (*entities.RegistrarTerminationCase, error) {
+	var row RegistrarTerminationCaseRecord
+	err := dbFrom(ctx, r.db).First(&row, id).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, entities.ErrTerminationCaseNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	return row.toEntity(), nil
+}
+
+// SaveTerminationDestinations implements
+// repositories.RegistrarReconcileRepository. Only an open case is written.
+func (r *RegistrarReconcileRepository) SaveTerminationDestinations(ctx context.Context, c *entities.RegistrarTerminationCase) error {
+	db := dbFrom(ctx, r.db)
+	res := db.Model(&RegistrarTerminationCaseRecord{}).Where("id = ? AND closed_at IS NULL", c.ID).
+		Select("Destinations", "DestinationSetAt", "DestinationSetBy").
+		Updates(&RegistrarTerminationCaseRecord{Destinations: c.Destinations, DestinationSetAt: c.DestinationSetAt, DestinationSetBy: c.DestinationSetBy})
+	if res.Error != nil {
+		return res.Error
+	}
+	if res.RowsAffected == 1 {
+		return nil
+	}
+	var n int64
+	if err := db.Model(&RegistrarTerminationCaseRecord{}).Where("id = ?", c.ID).Count(&n).Error; err != nil {
+		return err
+	}
+	if n == 0 {
+		return entities.ErrTerminationCaseNotFound
+	}
+	return entities.ErrTerminationCaseClosed
 }
