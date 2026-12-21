@@ -231,7 +231,7 @@ func TestParsePublicSuffixList_LiveFile(t *testing.T) {
 	if path == "" {
 		t.Skip("PUBLIC_SUFFIX_LIST_FILE names no downloaded copy of the list")
 	}
-	body, err := os.ReadFile(path)
+	body, err := os.ReadFile(path) // #nosec G703 -- opt-in test; the path is one the developer running it names
 	require.NoError(t, err)
 	set, err := ParsePublicSuffixList(body, publicSuffixURL, "", rootNow)
 	require.NoError(t, err)

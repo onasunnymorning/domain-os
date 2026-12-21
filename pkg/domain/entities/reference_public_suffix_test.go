@@ -99,10 +99,15 @@ func TestNewPublicSuffix(t *testing.T) {
 }
 
 func TestNormalizeReferenceDomainName(t *testing.T) {
-	for raw, want := range map[string]string{"uk": "uk", " .CO.UK. ": "co.uk", "公司.cn": "xn--55qx5d.cn", "xn--p1ai": "xn--p1ai"} {
-		got, err := NormalizeReferenceDomainName(raw)
-		require.NoError(t, err, raw)
-		assert.Equal(t, want, got)
+	for _, tc := range []struct{ raw, want string }{
+		{"uk", "uk"},
+		{" .CO.UK. ", "co.uk"},
+		{"公司.cn", "xn--55qx5d.cn"},
+		{"xn--p1ai", "xn--p1ai"},
+	} {
+		got, err := NormalizeReferenceDomainName(tc.raw)
+		require.NoError(t, err, tc.raw)
+		assert.Equal(t, tc.want, got)
 	}
 	for _, raw := range []string{"", " . ", "co..uk", "two words", strings.Repeat("a", 64), strings.Repeat("abcdefgh.", 32) + "uk"} {
 		_, err := NormalizeReferenceDomainName(raw)
