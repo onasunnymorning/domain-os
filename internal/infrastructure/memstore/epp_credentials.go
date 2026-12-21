@@ -31,13 +31,25 @@ func (s *EPPCredentials) Fail(err error) {
 	s.err = err
 }
 
-// NewEPPCredentials returns a store with an empty access for each registrar.
+// NewEPPCredentials returns a store with an empty access for each
+// registrar. The registrars are connected (ADR 0028), as one whose logins a
+// test exercises is; SetConnection makes one otherwise.
 func NewEPPCredentials(clids ...string) *EPPCredentials {
 	s := &EPPCredentials{access: map[string]*entities.EPPRegistrarAccess{}}
 	for _, c := range clids {
-		s.access[c] = &entities.EPPRegistrarAccess{ClID: entities.ClIDType(c)}
+		s.access[c] = &entities.EPPRegistrarAccess{ClID: entities.ClIDType(c), Connection: entities.RegistrarConnectionConnected}
 	}
 	return s
+}
+
+// SetConnection sets a registrar's connection state, as the registrar
+// repository does in Postgres. An unknown registrar is ignored.
+func (s *EPPCredentials) SetConnection(clid string, connection entities.RegistrarConnection) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if a, ok := s.access[clid]; ok {
+		a.Connection = connection
+	}
 }
 
 // Events returns the events written so far.

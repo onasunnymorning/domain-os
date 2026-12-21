@@ -15,6 +15,7 @@ type MockRegistrarRepository struct {
 	Registrars   map[string]*entities.Registrar
 	UpdateCalled bool
 	// TMCHTestedAtSet counts the writes of the TMCH test date alone.
+	ConnectionSet   int
 	TMCHTestedAtSet int
 	// ConflictClIDs simulates rows the database skips on a unique constraint.
 	ConflictClIDs map[string]bool
@@ -65,6 +66,18 @@ func (m *MockRegistrarRepository) Update(ctx context.Context, rar *entities.Regi
 	m.UpdateCalled = true
 	m.Registrars[rar.ClID.String()] = rar
 	return rar, nil
+}
+
+func (m *MockRegistrarRepository) SetConnection(ctx context.Context, clid string, connection entities.RegistrarConnection) (*entities.Registrar, error) {
+	rar, ok := m.Registrars[clid]
+	if !ok {
+		return nil, entities.ErrRegistrarNotFound
+	}
+	m.ConnectionSet++
+	stored := *rar
+	stored.Connection = connection
+	m.Registrars[clid] = &stored
+	return &stored, nil
 }
 
 func (m *MockRegistrarRepository) SetTMCHTestedAt(ctx context.Context, clid string, testedAt *time.Time) (*entities.Registrar, error) {
@@ -442,5 +455,54 @@ func TestRegistrarService_SetTMCHTested(t *testing.T) {
 	// The date is written on its own, never with a whole-registrar save.
 	if repo.UpdateCalled || repo.TMCHTestedAtSet != 2 {
 		t.Fatalf("expected two writes of the date alone, got %d and a registrar save: %v", repo.TMCHTestedAtSet, repo.UpdateCalled)
+	}
+}
+
+// TestRegistrarService_SetConnection: the connection state moves through
+// its own command, each change is one write and one event, the state the
+// registrar is already in is neither, and a profile update does not move it.
+func TestRegistrarService_SetConnection(t *testing.T) {
+	ctx := context.Background()
+	clid := "test-registrar"
+	stored, err := entities.NewRegistrar(clid, "Test Registrar", "abuse@registrar.example", 0, [2]*entities.RegistrarPostalInfo{
+		{Type: "int", Address: &entities.Address{City: "Amsterdam", CountryCode: "NL"}},
+	})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	repo := &MockRegistrarRepository{Registrars: map[string]*entities.Registrar{clid: stored}}
+	pub := &countingPublisher{}
+	service := NewRegistrarService(repo, pub)
+
+	// A new registrar is provisioned; setting that again changes nothing.
+	rar, err := service.SetConnection(ctx, clid, entities.RegistrarConnectionProvisioned)
+	if err != nil || rar.Connection != entities.RegistrarConnectionProvisioned || repo.ConnectionSet != 0 || pub.published != 0 {
+		t.Fatalf("the same state again: err %v, state %q, writes %d, events %d", err, rar.Connection, repo.ConnectionSet, pub.published)
+	}
+
+	rar, err = service.SetConnection(ctx, clid, entities.RegistrarConnectionConnected)
+	if err != nil || !rar.IsConnected() || repo.ConnectionSet != 1 || pub.published != 1 {
+		t.Fatalf("connecting: err %v, state %q, writes %d, events %d", err, rar.Connection, repo.ConnectionSet, pub.published)
+	}
+
+	// A state that is not one of the three is refused and nothing is written.
+	if _, err = service.SetConnection(ctx, clid, "live"); !errors.Is(err, entities.ErrInvalidRegistrarConnection) {
+		t.Fatalf("expected ErrInvalidRegistrarConnection, got %v", err)
+	}
+	if repo.ConnectionSet != 1 || pub.published != 1 || !repo.Registrars[clid].IsConnected() {
+		t.Fatalf("a refused state wrote something: writes %d, events %d", repo.ConnectionSet, pub.published)
+	}
+
+	// A profile update that says provisioned leaves the registrar connected.
+	profile := repo.Registrars[clid].DeepCopy()
+	profile.Name = "Renamed"
+	profile.Connection = entities.RegistrarConnectionProvisioned
+	updated, err := service.Update(ctx, &profile)
+	if err != nil || !updated.IsConnected() || updated.Name != "Renamed" {
+		t.Fatalf("a profile update: err %v, state %q, name %q", err, updated.Connection, updated.Name)
+	}
+
+	if _, err = service.SetConnection(ctx, "no-such-registrar", entities.RegistrarConnectionConnected); !errors.Is(err, entities.ErrRegistrarNotFound) {
+		t.Fatalf("expected ErrRegistrarNotFound, got %v", err)
 	}
 }

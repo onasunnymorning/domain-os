@@ -74,7 +74,11 @@ type PasswordHasher interface {
 // allowlist. It is one aggregate so that the caps hold across concurrent
 // changes; repositories load and save it whole, under one lock.
 type EPPRegistrarAccess struct {
-	ClID            ClIDType             `json:"clid"`
+	ClID ClIDType `json:"clid"`
+	// Connection is the registrar's connection state as read with the
+	// access (ADR 0028). It is the registrar's, not the access's: saving
+	// the access never writes it.
+	Connection      RegistrarConnection  `json:"connection"`
 	Logins          []*EPPLogin          `json:"logins"`
 	CertificatePins []*EPPCertificatePin `json:"certificate_pins"`
 	AllowedNetworks []*EPPAllowedNetwork `json:"allowed_networks"`
@@ -492,7 +496,7 @@ func (a *EPPRegistrarAccess) RecordUse(uses []EPPCredentialUse) {
 // Clone returns a deep copy, so a change can be tried on the copy and
 // discarded if it fails.
 func (a *EPPRegistrarAccess) Clone() *EPPRegistrarAccess {
-	c := &EPPRegistrarAccess{ClID: a.ClID}
+	c := &EPPRegistrarAccess{ClID: a.ClID, Connection: a.Connection}
 	for _, l := range a.Logins {
 		lc := *l
 		lc.Passwords = nil

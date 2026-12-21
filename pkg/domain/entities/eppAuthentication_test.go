@@ -68,6 +68,9 @@ func TestEPPAdmitRefusals(t *testing.T) {
 	}{
 		"unknown login":             {func(_ *authFixture, at *EPPLoginAttempt) { at.LoginID = "nobody" }, ErrEPPUnknownLogin},
 		"disabled login":            {func(f *authFixture, _ *EPPLoginAttempt) { f.access.Logins[0].Enabled = false }, ErrEPPLoginDisabled},
+		"registrar provisioned":     {func(f *authFixture, _ *EPPLoginAttempt) { f.access.Connection = RegistrarConnectionProvisioned }, ErrEPPRegistrarNotConnected},
+		"registrar onboarding":      {func(f *authFixture, _ *EPPLoginAttempt) { f.access.Connection = RegistrarConnectionOnboarding }, ErrEPPRegistrarNotConnected},
+		"registrar state unset":     {func(f *authFixture, _ *EPPLoginAttempt) { f.access.Connection = "" }, ErrEPPRegistrarNotConnected},
 		"source outside networks":   {func(_ *authFixture, at *EPPLoginAttempt) { at.Source = netip.MustParseAddr("198.51.100.1") }, ErrEPPSourceNotAllowed},
 		"no certificate":            {func(_ *authFixture, at *EPPLoginAttempt) { at.Certificate = nil }, ErrEPPCertificateMissing},
 		"certificate not pinned":    {func(_ *authFixture, at *EPPLoginAttempt) { at.Certificate = parsePEM(t, other) }, ErrEPPCertificateNotPinned},

@@ -14,8 +14,12 @@ import (
 // same result, so a client learns nothing about which check failed; the
 // reason is for logs and metrics.
 var (
-	ErrEPPAuthentication         = errors.New("EPP authentication failed")
-	ErrEPPLoginDisabled          = fmt.Errorf("%w: login disabled", ErrEPPAuthentication)
+	ErrEPPAuthentication = errors.New("EPP authentication failed")
+	ErrEPPLoginDisabled  = fmt.Errorf("%w: login disabled", ErrEPPAuthentication)
+	// ErrEPPRegistrarNotConnected refuses a login whose registrar has not
+	// completed onboarding (ADR 0028): credentials can be prepared while a
+	// registrar is onboarding, and work once it is connected.
+	ErrEPPRegistrarNotConnected  = fmt.Errorf("%w: registrar not connected", ErrEPPAuthentication)
 	ErrEPPSourceNotAllowed       = fmt.Errorf("%w: source address not allowed", ErrEPPAuthentication)
 	ErrEPPCertificateMissing     = fmt.Errorf("%w: no client certificate", ErrEPPAuthentication)
 	ErrEPPCertificateNotPinned   = fmt.Errorf("%w: client certificate not pinned", ErrEPPAuthentication)
@@ -49,7 +53,7 @@ type EPPAdmission struct {
 }
 
 // Admit runs the checks that come before the password, in order: the login
-// is enabled, the source is in an allowed network, and the certificate's key
+// is enabled, its registrar is connected, the source is in an allowed network, and the certificate's key
 // is pinned for this login and the certificate is within its validity
 // period, with no grace either side.
 func (a *EPPRegistrarAccess) Admit(at EPPLoginAttempt, now time.Time) (*EPPAdmission, error) {
@@ -59,6 +63,9 @@ func (a *EPPRegistrarAccess) Admit(at EPPLoginAttempt, now time.Time) (*EPPAdmis
 	}
 	if !login.Enabled {
 		return nil, ErrEPPLoginDisabled
+	}
+	if a.Connection != RegistrarConnectionConnected {
+		return nil, ErrEPPRegistrarNotConnected
 	}
 	adm := &EPPAdmission{ClID: a.ClID, Login: login}
 

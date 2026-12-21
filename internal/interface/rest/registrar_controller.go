@@ -39,6 +39,17 @@ func NewRegistrarController(e *gin.Engine, rarService interfaces.RegistrarServic
 		rarGroup.POST("/bulk", controller.BulkCreate)
 		rarGroup.PUT(":clid", controller.UpdateRegistrar)
 		rarGroup.PUT(":clid/status/:status", controller.SetRegistrarStatus)
+		// The connection state decides whether any of the registrar's
+		// logins is admitted over EPP (ADR 0028), so it takes the
+		// permission that manages those logins: without it, this route
+		// would lock a registrar out, or let one in, for less than
+		// disabling or enabling a login takes.
+		eppAdmin := func(ctx *gin.Context) {
+			if requireAuthScope(ctx, ScopeEPPCredentialsAdmin) {
+				ctx.Next()
+			}
+		}
+		rarGroup.PUT(":clid/connection/:connection", eppAdmin, controller.SetRegistrarConnection)
 		// Set IANA status for a registrar
 		rarGroup.PUT(":clid/iana_status/:status", controller.SetRegistrarIANAStatus)
 		// Whether the registrar passed TMCH integration testing decides
@@ -133,6 +144,7 @@ func (ctrl *RegistrarController) GetByGurID(ctx *gin.Context) {
 // @Param email_like query string false "Email like"
 // @Param status_equals query string false "Status equals"
 // @Param iana_status_equals query string false "IANAStatus equals"
+// @Param connection_equals query string false "Connection state equals" Enums(provisioned, onboarding, connected)
 // @Param autorenew_equals query string false "Autorenew equals"
 // @Param family_equals query string false "Members of the named registrar family"
 // @Param no_family query bool false "Registrars in no family"
@@ -360,6 +372,38 @@ func (ctrl *RegistrarController) SetRegistrarStatus(ctx *gin.Context) {
 	ctx.JSON(204, nil)
 }
 
+// SetRegistrarConnection godoc
+// @Summary Set the connection state of a Registrar
+// @Description Moves the registrar to another connection state (ADR 0028): 'provisioned' (a sponsor of record only), 'onboarding' (being set up) or 'connected' (onboarding complete). Only a connected registrar can log in over EPP; taking one out of connected refuses its next login and does not end the sessions it has open. The value is read whatever its case. Needs the epp:credentials:admin permission.
+// @Tags Registrars
+// @Produce json
+// @Param clid path string true "Registrar Client ID"
+// @Param connection path string true "Connection state" Enums(provisioned, onboarding, connected)
+// @Success 200 {object} entities.Registrar
+// @Failure 400
+// @Failure 403
+// @Failure 404
+// @Failure 500
+// @Router /registrars/{clid}/connection/{connection} [put]
+func (ctrl *RegistrarController) SetRegistrarConnection(ctx *gin.Context) {
+	connection, err := entities.ParseRegistrarConnection(ctx.Param("connection"))
+	if err != nil {
+		ctx.JSON(400, gin.H{"error": err.Error()})
+		return
+	}
+	rar, err := ctrl.rarService.SetConnection(ctx.Request.Context(), ctx.Param("clid"), connection)
+	switch {
+	case errors.Is(err, entities.ErrRegistrarNotFound):
+		ctx.JSON(404, gin.H{"error": err.Error()})
+	case errors.Is(err, entities.ErrInvalidRegistrarConnection):
+		ctx.JSON(400, gin.H{"error": err.Error()})
+	case err != nil:
+		ctx.JSON(500, gin.H{"error": err.Error()})
+	default:
+		ctx.JSON(200, rar)
+	}
+}
+
 // SetRegistrarIANAStatus godoc
 // @Summary Set the IANA status of a Registrar
 // @Description Set the IANA status of a Registrar. Allowed values are: 'Accredited', 'Reserved', 'Terminated', 'Unknown'.
@@ -496,6 +540,13 @@ func getRegistrarListFilterFromContext(ctx *gin.Context) (*queries.ListRegistrar
 	filter.EmailLike = ctx.Query("email_like")
 	filter.StatusEquals = ctx.Query("status_equals")
 	filter.IANAStatusEquals = ctx.Query("iana_status_equals")
+	if v := ctx.Query("connection_equals"); v != "" {
+		connection, err := entities.ParseRegistrarConnection(v)
+		if err != nil {
+			return nil, err
+		}
+		filter.ConnectionEquals = connection.String()
+	}
 	filter.AutorenewEquals = ctx.Query("autorenew_equals")
 	filter.TLD = ctx.Query("tld")
 	filter.FamilyEquals = ctx.Query("family_equals")

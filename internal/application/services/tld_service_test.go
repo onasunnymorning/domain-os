@@ -413,6 +413,9 @@ func (m *mockRegistrarRepo) Update(ctx context.Context, rar *entities.Registrar)
 func (m *mockRegistrarRepo) SetTMCHTestedAt(ctx context.Context, clid string, testedAt *time.Time) (*entities.Registrar, error) {
 	return nil, nil
 }
+func (m *mockRegistrarRepo) SetConnection(ctx context.Context, clid string, connection entities.RegistrarConnection) (*entities.Registrar, error) {
+	return nil, nil
+}
 func (m *mockRegistrarRepo) Delete(ctx context.Context, clid string) error { return nil }
 func (m *mockRegistrarRepo) List(ctx context.Context, params queries.ListItemsQuery) ([]*entities.RegistrarListItem, string, error) {
 	return nil, "", nil

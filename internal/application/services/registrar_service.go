@@ -122,6 +122,9 @@ func (s *RegistrarService) Update(ctx context.Context, rar *entities.Registrar) 
 	// (ADR 0026). The repository never writes it on an update either, so
 	// this only keeps the event's states true to what is stored.
 	rar.TMCHTestedAt = previousRar.TMCHTestedAt
+	// Nor does it move the registrar to another connection state (ADR
+	// 0028): that has its own writer, SetConnection.
+	rar.Connection = previousRar.Connection
 
 	// update the registrar
 	updatedRar, err := s.registrarRepository.Update(ctx, rar)
@@ -231,6 +234,34 @@ func (s *RegistrarService) SetTMCHTested(ctx context.Context, clid string, teste
 	}
 	event := entities.NewRegistrarLifecycleEvent(clid, entities.RegistrarEventTypeUpdate)
 	s.publishRegistrarEvent(ctx, "registrar.tmch_tested_updated", msg, event, registrar, updatedRar, previousRar)
+	return updatedRar, nil
+}
+
+// SetConnection moves the registrar to another connection state (ADR
+// 0028). Only a connected registrar logs in over EPP, so taking one out of
+// connected refuses its next login; sessions already open are not ended.
+// Setting the state it is already in writes nothing and records no event.
+func (s *RegistrarService) SetConnection(ctx context.Context, clid string, connection entities.RegistrarConnection) (*entities.Registrar, error) {
+	registrar, err := s.registrarRepository.GetByClID(ctx, clid, false)
+	if err != nil {
+		return nil, err
+	}
+	previousRar := registrar.DeepCopy()
+	if err := registrar.SetConnection(connection); err != nil {
+		return nil, err
+	}
+	if previousRar.Connection.OrProvisioned() == registrar.Connection {
+		return registrar, nil
+	}
+	// The state alone is written: a whole-registrar save here could undo a
+	// profile or status change made since the read above.
+	updatedRar, err := s.registrarRepository.SetConnection(ctx, clid, registrar.Connection)
+	if err != nil {
+		return nil, err
+	}
+	msg := fmt.Sprintf("registrar %s connection set to %s (was %s)", clid, registrar.Connection, previousRar.Connection.OrProvisioned())
+	event := entities.NewRegistrarLifecycleEvent(clid, entities.RegistrarEventTypeUpdate)
+	s.publishRegistrarEvent(ctx, "registrar.connection_updated", msg, event, registrar, updatedRar, previousRar)
 	return updatedRar, nil
 }
 

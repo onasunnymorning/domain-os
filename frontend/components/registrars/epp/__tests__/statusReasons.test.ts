@@ -32,6 +32,17 @@ describe('statusReasons', () => {
     expect(statusReasons(access(), [], [], now)).toEqual([]);
   });
 
+  it('says first that a registrar that is not connected cannot log in', () => {
+    for (const connection of ['provisioned', 'onboarding'] as const) {
+      const r = statusReasons(access({ connection }), [], [], now);
+      expect(r.map((x) => x.key)).toEqual(['not-connected']);
+      expect(r[0].text).toContain(connection);
+    }
+    expect(statusReasons(access({ connection: 'connected' }), [], [], now)).toEqual([]);
+    const both = statusReasons(access({ connection: 'provisioned', logins: [] }), [], [], now);
+    expect(both.map((x) => x.key)).toEqual(['not-connected', 'no-login']);
+  });
+
   it('names each missing piece and where to fix it', () => {
     const r = statusReasons(access({ logins: [], allowed_networks: [], certificate_pins: [] }), [], [], now);
     expect(r.map((x) => x.key)).toEqual(['no-login', 'no-network', 'no-cert']);

@@ -1,26 +1,27 @@
 package postgres
 
 import (
-	"time"
 	"context"
 	"errors"
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
 
-	"github.com/onasunnymorning/domain-os/pkg/domain/queries"
 	"github.com/onasunnymorning/domain-os/pkg/domain/entities"
+	"github.com/onasunnymorning/domain-os/pkg/domain/queries"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
 
 type dbRegistrarListItem struct {
-	ClID       string `gorm:"column:cl_id"`
-	Name       string `gorm:"column:name"`
-	GurID      int    `gorm:"column:gur_id"`
-	Status     string `gorm:"column:status"`
-	IANAStatus string `gorm:"column:iana_status"`
-	Autorenew  bool   `gorm:"column:autorenew"`
+	ClID        string `gorm:"column:cl_id"`
+	Name        string `gorm:"column:name"`
+	GurID       int    `gorm:"column:gur_id"`
+	Status      string `gorm:"column:status"`
+	IANAStatus  string `gorm:"column:iana_status"`
+	Connection  string `gorm:"column:connection"`
+	Autorenew   bool   `gorm:"column:autorenew"`
 	DomainCount int    `gorm:"column:domain_count"`
 	TLDList     string `gorm:"column:tld_list"`
 	// FamilyName is NULL for a registrar in no family.
@@ -157,9 +158,10 @@ func (r *GormRegistrarRepository) Update(ctx context.Context, rar *entities.Regi
 	dbRar := ToDBRegistrar(rar)
 
 	// TLDs are managed through the Accreditation repository. The TMCH test
-	// date has its own writer (SetTMCHTestedAt): a whole-row save that read
-	// the registrar before the date changed would put the old one back.
-	err := dbFrom(ctx, r.db).Omit("TLDs", "TMCHTestedAt").Save(dbRar).Error
+	// date and the connection state each have their own writer
+	// (SetTMCHTestedAt, SetConnection): a whole-row save that read the
+	// registrar before one of them changed would put the old value back.
+	err := dbFrom(ctx, r.db).Omit("TLDs", "TMCHTestedAt", "Connection").Save(dbRar).Error
 	if err != nil {
 		return nil, err
 	}
@@ -178,6 +180,23 @@ func (r *GormRegistrarRepository) Update(ctx context.Context, rar *entities.Regi
 // caller read the registrar.
 func (r *GormRegistrarRepository) SetTMCHTestedAt(ctx context.Context, clid string, testedAt *time.Time) (*entities.Registrar, error) {
 	res := dbFrom(ctx, r.db).Model(&Registrar{}).Where("cl_id = ?", clid).UpdateColumn("tmch_tested_at", utcTimePtr(testedAt))
+	if res.Error != nil {
+		return nil, res.Error
+	}
+	if res.RowsAffected == 0 {
+		return nil, entities.ErrRegistrarNotFound
+	}
+	return r.GetByClID(ctx, clid, false)
+}
+
+// SetConnection writes the registrar's connection state and no other
+// column, so it cannot undo a profile or status change made since the
+// caller read the registrar.
+func (r *GormRegistrarRepository) SetConnection(ctx context.Context, clid string, connection entities.RegistrarConnection) (*entities.Registrar, error) {
+	if !connection.IsValid() {
+		return nil, entities.ErrInvalidRegistrarConnection
+	}
+	res := dbFrom(ctx, r.db).Model(&Registrar{}).Where("cl_id = ?", clid).UpdateColumn("connection", connection.String())
 	if res.Error != nil {
 		return nil, res.Error
 	}
@@ -209,7 +228,7 @@ func (r *GormRegistrarRepository) List(ctx context.Context, params queries.ListI
 	}
 
 	// Select optimized query fields joining aggregated count and TLD string
-	selectFields := "registrars.cl_id, name, gur_id, status, autorenew, iana_status, " +
+	selectFields := "registrars.cl_id, name, gur_id, status, autorenew, iana_status, COALESCE(connection, '') AS connection, " +
 		"COALESCE(dc.domain_count, 0) as domain_count, " +
 		"COALESCE(ac.tld_list, '') as tld_list, " +
 		"fam.family_name, fam.family_display_name"
@@ -320,6 +339,7 @@ func (r *GormRegistrarRepository) List(ctx context.Context, params queries.ListI
 			GurID:       dbRar.GurID,
 			Status:      entities.RegistrarStatus(dbRar.Status),
 			IANAStatus:  entities.IANARegistrarStatus(dbRar.IANAStatus),
+			Connection:  entities.RegistrarConnection(dbRar.Connection).OrProvisioned(),
 			Autorenew:   dbRar.Autorenew,
 			DomainCount: dbRar.DomainCount,
 			TLDCount:    len(tlds),
@@ -393,6 +413,9 @@ func setRegistrarFilters(dbQuery *gorm.DB, filter queries.ListRegistrarsFilter) 
 	}
 	if filter.IANAStatusEquals != "" {
 		dbQuery = dbQuery.Where("iana_status = ?", filter.IANAStatusEquals)
+	}
+	if filter.ConnectionEquals != "" {
+		dbQuery = dbQuery.Where("connection = ?", filter.ConnectionEquals)
 	}
 	if filter.AutorenewEquals != "" {
 		dbQuery = dbQuery.Where("autorenew = ?", filter.AutorenewEquals)
