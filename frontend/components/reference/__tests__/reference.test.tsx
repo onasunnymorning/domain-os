@@ -84,6 +84,23 @@ describe('TLDReferenceHint', () => {
     }
   });
 
+
+  it('leaves the scrolling to a caller that asks for it', async () => {
+    const scrollIntoView = vi.fn();
+    const original = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = scrollIntoView;
+    try {
+      const onWarning = vi.fn();
+      lookupTLD.mockResolvedValue(reference({}));
+      show(<TLDReferenceHint name="amsterdam" operatorName="Acme Registry Inc." onWarning={onWarning} />);
+      await screen.findByText(/Check the operator before you continue/);
+      await waitFor(() => expect(onWarning).toHaveBeenCalledTimes(1));
+      expect(scrollIntoView).not.toHaveBeenCalled();
+    } finally {
+      Element.prototype.scrollIntoView = original;
+    }
+  });
+
   it('does not warn for the same operator written differently', async () => {
     lookupTLD.mockResolvedValue(reference({}));
     show(<TLDReferenceHint name="amsterdam" operatorName="GEMEENTE AMSTERDAM." />);

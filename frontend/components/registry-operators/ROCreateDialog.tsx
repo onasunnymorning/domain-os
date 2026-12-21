@@ -4,6 +4,7 @@ import { useReducer, useRef, useEffect, useState, useCallback } from 'react';
 import { useCreateRegistryOperator } from '@/lib/hooks/useRegistryOperators';
 import { useAllTLDNames } from '@/lib/hooks/useTLDs';
 import { generateRyId } from '@/lib/utils/generateRyId';
+import { validateOperatorEmail, validateOperatorName, validateRyId } from '@/lib/utils/registryOperatorValidation';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription, SheetFooter } from '@/components/ui/sheet';
 import { TLDCreateDialog } from '@/components/tlds/TLDCreateDialog';
@@ -104,33 +105,6 @@ function reducer(state: WizardState, action: WizardAction): WizardState {
     default:
       return state;
   }
-}
-
-// ---------------------------------------------------------------------------
-// Validation helpers
-// ---------------------------------------------------------------------------
-
-function validateName(name: string): string | null {
-  const trimmed = name.trim();
-  if (trimmed.length < 3) return 'Name must be at least 3 characters';
-  return null;
-}
-
-function validateRyId(ryid: string): string | null {
-  const trimmed = ryid.trim();
-  if (trimmed.length < 3) return 'RyID must be at least 3 characters';
-  if (trimmed.length > 16) return 'RyID must not exceed 16 characters';
-  if (!/^[\x20-\x7E]+$/.test(trimmed)) return 'RyID must contain only ASCII characters';
-  if (trimmed !== ryid) return 'RyID cannot start or end with whitespace';
-  return null;
-}
-
-function validateEmail(email: string): string | null {
-  const trimmed = email.trim();
-  if (!trimmed) return 'Email is required';
-  // Simple email regex — server validates further
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed)) return 'Invalid email address';
-  return null;
 }
 
 // ---------------------------------------------------------------------------
@@ -367,7 +341,7 @@ export function ROCreateDialog({ open, onOpenChange }: ROCreateDialogProps) {
 
     switch (state.step) {
       case 'name': {
-        const err = validateName(value);
+        const err = validateOperatorName(value);
         if (err) { setInputError(err); return; }
         // A typed name is the administrator's own: no ICANN operator goes with it.
         setReferenceOperator(null);
@@ -381,7 +355,7 @@ export function ROCreateDialog({ open, onOpenChange }: ROCreateDialogProps) {
         break;
       }
       case 'email': {
-        const err = validateEmail(value);
+        const err = validateOperatorEmail(value);
         if (err) { setInputError(err); return; }
         dispatch({ type: 'SET_EMAIL', email: value });
         break;
