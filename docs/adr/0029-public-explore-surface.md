@@ -6,7 +6,7 @@
 - **Amends:** [ADR 0027](0027-ecosystem-reference-data.md) decision 4 (who may read reference data) and, for one source, decision 5 (how a source is replaced)
 - **Relates to:** [ADR 0020](0020-rdap-server-architecture.md) (the separate read-only binary this copies), [ADR 0021](0021-rdap-publication-and-redaction.md) (publication decided field by field, before serialisation), [ADR 0022](0022-rdap-access-policies.md) (rate limits for an anonymous service), [ADR 0028](0028-registrar-directory-and-connection.md) (the IANA registrar directory), [ADR 0018](0018-where-configuration-lives.md) (where its settings go), [ADR 0010](0010-database-migrations.md) (the tables are additive)
 
-This ADR is **Proposed**. Decisions 1 to 8 are what the first code was written against; the list under [Open](#open) has to be settled before it is accepted, and nothing public ships before that.
+This ADR is **Proposed**. Decisions 4 to 7 are what the first code was written against, and the rest describe what is still to be built; the list under [Open](#open) has to be settled before it is accepted, and nothing public ships before that.
 
 ## Context
 
@@ -71,7 +71,7 @@ All four files add up to their `Totals` row.
 
    | Class | IANA IDs | In a comparison |
    |---|---|---|
-   | `sponsor` | any ID IANA's list has as a registrar, accredited or since terminated | ranked; the denominator of every share |
+   | `sponsor` | any ID IANA's list has as `Accredited` or `Terminated` | ranked; the denominator of every share |
    | `registry` | 9994, 9998, 9999: the registry operator acting as registrar | left out, shown as an excluded volume |
    | `test` | 9995, 9996: pre-delegation testing | the same |
    | `monitoring` | 9997: ICANN's SLA monitoring | the same |
@@ -89,7 +89,7 @@ All four files add up to their `Totals` row.
    - *It reconciles.* The reported totals of the selected files equal the sponsored domains plus the excluded volumes, and the result says so.
    - *It is deterministic.* The same selection, month and file versions give the same result, whatever order they are passed in.
 
-   A share is carried as the two counts it is made of and formatted in one place, to two decimals rounded half up; rounded shares need not add up to 100.00%.
+   A share is carried as the two counts it is made of and rounded in one place, to two decimals half up; its JSON carries the rounded value beside the counts, so a page shows it and does not divide. Rounded shares need not add up to 100.00%. An unavailable comparison is serialised without any count, so that a number that was never calculated cannot be read as a reported zero.
 
 8. **The fetcher is a polite client.** ADR 0027 decision 7 applies with this source's own number: one request at a time and never less than ten seconds apart, which is the crawl delay ICANN's `robots.txt` asks for, in a worker activity that heartbeats and resumes. A 404 for a month that is not yet published is an expected answer, not a failure. The source gets a URL setting with ICANN's address as its default and `off` to disable it (ADR 0018).
 
@@ -107,15 +107,15 @@ The first demonstration is decided: the application for `.accounting` (`GEL2647T
 
 ## Open
 
-These are not decided. The ADR stays Proposed until they are.
+D3, D4 and D6 are not decided, nor is the rest of D7. The ADR stays Proposed until they are.
 
 | # | Question | Whose | Default the code assumes until then |
 |---|---|---|---|
 | D3 | May ICANN's report data be reused in a public product? No terms were found on the report pages beyond the site's Terms of Service. | Legal | None: nothing is published before this is answered. Every number links to its source file either way. |
 | D4 | An IANA ID that is not a registrar in IANA's list and has no domains (ID 1, "Server", in `.accountant`): quarantine the file, or keep it? | Data | Keep and flag: the row is stored as `unidentified`, listed for whoever looks after the data, and the file is published. With any domains the file is quarantined (decision 5). |
 | D6 | Applicants and operators have names and no identifiers. Are two records the same organisation? | Product | Only when the legal name is written identically; no grouping of companies. |
-| D7 | The 2026 applications stay an administrator's upload (ADR 0027: the site's `robots.txt` disallows its API). Who uploads, and how often? | Data | Unchanged from ADR 0027. Explore shows the upload time as the applications' age. |
-| D8 | Deactivated applications and replacement strings (1,169 of 2,783 applications were `Deactivated` on 2026-12-20): are they found by search? | Product | Reachable by application ID, labelled with their status; not decided for search by string. |
+| D7 | The 2026 applications stay an administrator's upload (ADR 0027: the site's `robots.txt` disallows its API). **Decided 2026-12-21: yes**, and Explore shows the upload time as the applications' age. Still open: who uploads, and how often. | Data | Unchanged from ADR 0027. |
+| D8 | Deactivated applications and replacement strings (1,169 of 2,783 applications were `Deactivated` on 2026-12-20): are they found by search? **Decided 2026-12-21: no.** They are left out of search, and reachable only by application ID, labelled with their status. | Product | As decided. |
 
 Also open, and smaller: where the original bytes are kept (object storage, or a column beside the file row); and which of the reasons a month can be unavailable the public API tells apart (not yet published, quarantined, withdrawn, unknown TLD). The comparison itself knows only that a report is missing or quarantined.
 
