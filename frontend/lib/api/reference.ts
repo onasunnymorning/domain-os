@@ -3,7 +3,8 @@ import type { ListResponse } from './types';
 
 /**
  * Ecosystem reference data (ADR 0027): what ICANN and IANA publish about TLDs
- * and their operators, as the registry last fetched it. It is for suggestions
+ * and their operators, and what the Public Suffix List (a community list, not
+ * an authority) says of the zones below them, as the registry last fetched it. It is for suggestions
  * only. Nothing here is the registry's own data, and nothing is applied
  * without an administrator accepting it.
  */
@@ -115,6 +116,33 @@ export interface GTLDApplication {
   labels: string[] | null;
 }
 
+/**
+ * One rule of the Public Suffix List's ICANN section. The list is maintained
+ * by volunteers, not by ICANN, IANA or a registry.
+ */
+export interface PublicSuffixRule {
+  /** The rule as listed, the name as an A-label: co.uk, *.ck, !www.ck. */
+  rule: string;
+  /** The name the rule is about, without its marker. */
+  suffix: string;
+  uLabel?: string;
+  tld: string;
+  /** `wildcard`: every name directly below. `exception`: taken out of a wildcard. */
+  kind: 'normal' | 'wildcard' | 'exception';
+  /** The comment heading the rule's block: usually the registry and its policy. */
+  comment?: string;
+}
+
+/** What the Public Suffix List says about one name. */
+export interface PublicSuffixFacts {
+  /** The list has the name as a suffix. */
+  listed: boolean;
+  /** The rules that decide; empty for a name the list does not mention. */
+  rules: PublicSuffixRule[] | null;
+  /** For a top-level name: the second-level zones listed under it. */
+  zones: PublicSuffixRule[] | null;
+}
+
 export type ReferenceTLDType = 'generic' | 'country-code' | 'second-level';
 
 /**
@@ -137,6 +165,13 @@ export interface TLDReference {
   gtldApplications?: GTLDApplication[] | null;
   /** The upload the applications came from; its times are the upload's. */
   icannGtldApplications?: ReferenceSetStatus | null;
+  /**
+   * What the Public Suffix List (community list) says about the name. Null
+   * when the list was never fetched, absent from an API older than this page.
+   * The one fact a name below a TLD, such as co.uk, can have.
+   */
+  publicSuffix?: PublicSuffixFacts | null;
+  publicSuffixList?: ReferenceSetStatus | null;
   /** The type the sources point to, when they are enough to say. A suggestion. */
   suggestedType?: ReferenceTLDType;
 }
@@ -164,9 +199,10 @@ export interface ReferenceOperator {
 
 /**
  * `deferred`: fetched one entry at a time by the schedule only, never on
- * request. `uploaded`: never fetched; an administrator uploads it.
+ * request. `uploaded`: never fetched; an administrator uploads it. `skipped`:
+ * asked for at most once a day and already asked today, so no request was made.
  */
-export type ReferenceRefreshOutcome = 'refreshed' | 'unchanged' | 'disabled' | 'failed' | 'deferred' | 'uploaded';
+export type ReferenceRefreshOutcome = 'refreshed' | 'unchanged' | 'disabled' | 'failed' | 'deferred' | 'uploaded' | 'skipped';
 
 export interface ReferenceSourceRefresh {
   source: string;
@@ -204,7 +240,7 @@ export const referenceApi = {
     return data?.sources ?? [];
   },
 
-  /** What the sources say about a TLD (A-label or Unicode). */
+  /** What the sources say about a TLD (A-label or Unicode), or about a zone below one. */
   lookupTLD: async (name: string): Promise<TLDReference> => {
     const { data } = await apiClient.get(`/reference/tlds/${encodeURIComponent(name)}`);
     return data;

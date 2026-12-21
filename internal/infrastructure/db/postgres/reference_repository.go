@@ -31,6 +31,9 @@ type ReferenceSetRecord struct {
 	URL         string    `gorm:"size:512;column:url"`
 	Entries     int
 	Rejected    int
+	// ETag is the publisher's validator for what is stored, for the sources
+	// fetched with one; empty for the others.
+	ETag string `gorm:"size:255;column:etag"`
 }
 
 func (ReferenceSetRecord) TableName() string { return "reference_sets" }
@@ -97,11 +100,11 @@ type ReferenceRepository struct{ db *gorm.DB }
 func NewReferenceRepository(db *gorm.DB) *ReferenceRepository { return &ReferenceRepository{db: db} }
 
 func referenceSetRecord(s entities.ReferenceSetStatus) ReferenceSetRecord {
-	return ReferenceSetRecord{Source: s.Source, GeneratedAt: s.GeneratedAt.UTC(), FetchedAt: s.FetchedAt.UTC(), URL: s.URL, Entries: s.Entries, Rejected: s.Rejected}
+	return ReferenceSetRecord{Source: s.Source, GeneratedAt: s.GeneratedAt.UTC(), FetchedAt: s.FetchedAt.UTC(), URL: s.URL, Entries: s.Entries, Rejected: s.Rejected, ETag: s.ETag}
 }
 
 func (r ReferenceSetRecord) toStatus() *entities.ReferenceSetStatus {
-	return &entities.ReferenceSetStatus{Source: r.Source, GeneratedAt: r.GeneratedAt.UTC(), FetchedAt: r.FetchedAt.UTC(), URL: r.URL, Entries: r.Entries, Rejected: r.Rejected}
+	return &entities.ReferenceSetStatus{Source: r.Source, GeneratedAt: r.GeneratedAt.UTC(), FetchedAt: r.FetchedAt.UTC(), URL: r.URL, Entries: r.Entries, Rejected: r.Rejected, ETag: r.ETag}
 }
 
 // replace runs fn in a transaction that holds the source's advisory lock,

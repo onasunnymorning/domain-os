@@ -1,4 +1,4 @@
-import type { GTLDApplication, GTLDContract, ReferenceOperator, ReferenceTLDType } from '@/lib/api/reference';
+import type { GTLDApplication, GTLDContract, PublicSuffixRule, ReferenceOperator, ReferenceTLDType } from '@/lib/api/reference';
 
 /** Where a contracted gTLD stands, from the dates and flags ICANN publishes. */
 export type GTLDContractState = 'terminated' | 'removed' | 'delegated' | 'contracted';
@@ -20,12 +20,28 @@ export function referenceDate(value?: string | null): string {
 }
 
 /**
- * Whether a name can be looked up in the reference data: one DNS label. A
- * second-level zone such as co.uk is not a TLD and has no entry.
+ * Whether a name is a top-level domain the reference data can be asked
+ * about: one DNS label. ICANN's and IANA's sources know nothing else; a
+ * second-level zone such as co.uk is isReferenceZoneName's.
  */
 export function isReferenceLookupName(name: string): boolean {
   const n = name.trim().toLowerCase();
   return n.length >= 2 && n.length <= 63 && /^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/.test(n);
+}
+
+/**
+ * Whether a name is a zone below a top-level domain, such as co.uk: two or
+ * more DNS labels. Only the Public Suffix List says anything about one.
+ */
+export function isReferenceZoneName(name: string): boolean {
+  const n = name.trim().toLowerCase();
+  if (n.length > 253 || !n.includes('.')) return false;
+  return n.split('.').every((label) => label.length <= 63 && /^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/.test(label));
+}
+
+/** Whether the reference data can be asked about a name at all: a TLD or a zone below one. */
+export function canLookUpReference(name: string): boolean {
+  return isReferenceLookupName(name) || isReferenceZoneName(name);
 }
 
 function foldOperatorName(name: string): string {
@@ -81,7 +97,58 @@ export const REFERENCE_SOURCES: Record<string, { label: string; publisher: strin
     about:
       'The strings applied for in the 2026 round of new gTLDs and who applied for them. Uploaded by an administrator: Fetch now leaves it as it is.',
   },
+  'public-suffix-list': {
+    label: 'Public Suffix List (community list)',
+    publisher: 'Volunteers at publicsuffix.org',
+    file: 'public_suffix_list.dat',
+    about:
+      'The names under which the public can register, second-level zones such as co.uk included. Kept up by volunteers, not by ICANN or IANA: a zone is on it because somebody asked. Only its ICANN section is stored. Asked for at most once a day, so Fetch now leaves it as it is when it was already asked today.',
+  },
 };
+
+/** The key of the one source that is not an authority's. */
+export const PUBLIC_SUFFIX_LIST_SOURCE = 'public-suffix-list';
+
+/**
+ * How the Public Suffix List is named wherever it shows: volunteers keep it,
+ * so it is always called a community list and never an authority.
+ */
+export const PUBLIC_SUFFIX_LIST_LABEL = 'Public Suffix List (community list)';
+
+/** The list's own site. */
+export const PUBLIC_SUFFIX_LIST_SITE = 'https://publicsuffix.org/';
+
+/** How a registry asks for a zone to be added to the list. */
+export const PUBLIC_SUFFIX_LIST_GUIDELINES = 'https://github.com/publicsuffix/list/wiki/Guidelines';
+
+/** A rule of the list in words, for a name it lists. */
+export function publicSuffixRuleMeaning(rule: PublicSuffixRule, name: string): string {
+  switch (rule.kind) {
+    case 'wildcard':
+      return rule.suffix === name
+        ? `${rule.rule}: every name directly under .${name} is a suffix`
+        : `${rule.rule}: listed with every name directly under .${rule.suffix}`;
+    case 'exception':
+      return `${rule.rule}: taken out of the wildcard above it, so not a suffix`;
+    default:
+      return `${rule.rule}: listed by name`;
+  }
+}
+
+/**
+ * The zones of a list, split into those the registry already runs and those
+ * it does not. `registryTlds` are the registry's own TLD names.
+ */
+export function splitZonesByRegistry(
+  zones: readonly PublicSuffixRule[] | null | undefined,
+  registryTlds: readonly string[] | null | undefined,
+): { here: PublicSuffixRule[]; missing: PublicSuffixRule[] } {
+  const have = new Set((registryTlds ?? []).map((n) => n.trim().toLowerCase()));
+  const here: PublicSuffixRule[] = [];
+  const missing: PublicSuffixRule[] = [];
+  for (const z of zones ?? []) (have.has(z.suffix) ? here : missing).push(z);
+  return { here, missing };
+}
 
 /** The key of the one source that is uploaded instead of fetched. */
 export const GTLD_APPLICATIONS_SOURCE = 'icann-gtld-applications';
@@ -143,6 +210,8 @@ export function guessTLDType(name: string): ReferenceTLDType | null {
 }
 
 export function referenceSourceLabel(source: string): string {
+  // Named for what it is, not for who publishes it: nobody with authority does.
+  if (source === PUBLIC_SUFFIX_LIST_SOURCE) return PUBLIC_SUFFIX_LIST_LABEL;
   const s = REFERENCE_SOURCES[source];
   return s ? `${s.publisher} ${s.file}` : source;
 }

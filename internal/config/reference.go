@@ -23,6 +23,9 @@ type Reference struct {
 	// RootRDAPURL is IANA's RDAP service for the root, without the
 	// /domain/<tld> a request adds; empty when off.
 	RootRDAPURL string
+	// PublicSuffixListURL is the Public Suffix List, a community list
+	// maintained at publicsuffix.org; empty when off.
+	PublicSuffixListURL string
 	// IANARegistrarsURL is IANA's registrar ID registry; empty when off.
 	IANARegistrarsURL string
 	// ICANNSpec5URL is ICANN's reserved names of Specification 5; empty
@@ -39,8 +42,11 @@ const (
 	DefaultIANATLDsURL          = "https://data.iana.org/TLD/tlds-alpha-by-domain.txt"
 	DefaultIANARDAPBootstrapURL = "https://data.iana.org/rdap/dns.json"
 	DefaultIANARDAPURL          = "https://rdap.iana.org"
-	DefaultIANARegistrarsURL    = "https://www.iana.org/assignments/registrar-ids/registrar-ids.xml"
-	DefaultICANNSpec5URL        = "https://www.icann.org/sites/default/files/packages/reserved-names/ReservedNames.xml"
+	// DefaultPublicSuffixListURL is the one address the list's maintainers
+	// ask that it be pulled from.
+	DefaultPublicSuffixListURL = "https://publicsuffix.org/list/public_suffix_list.dat"
+	DefaultIANARegistrarsURL   = "https://www.iana.org/assignments/registrar-ids/registrar-ids.xml"
+	DefaultICANNSpec5URL       = "https://www.icann.org/sites/default/files/packages/reserved-names/ReservedNames.xml"
 	// DefaultReferenceRDAPInterval is how old a TLD's record from IANA's
 	// RDAP service may get when IANA_RDAP_INTERVAL is unset or invalid. The
 	// walk is one request per TLD, about 1,440 of them, and a delegation
@@ -62,19 +68,20 @@ const (
 )
 
 // LoadReference reads the sources' URLs (ICANN_GTLDS_URL, IANA_TLDS_URL,
-// IANA_RDAP_BOOTSTRAP_URL, IANA_RDAP_URL, IANA_REGISTRARS_URL,
-// ICANN_SPEC5_URL) and the two intervals
+// IANA_RDAP_BOOTSTRAP_URL, IANA_RDAP_URL, PUBLIC_SUFFIX_LIST_URL,
+// IANA_REGISTRARS_URL, ICANN_SPEC5_URL) and the two intervals
 // (REFERENCE_REFRESH_INTERVAL, IANA_RDAP_INTERVAL). The error, if any, says
 // why a set interval was not used as written; the returned configuration is
 // always usable.
 func LoadReference() (Reference, error) {
 	cfg := Reference{
-		GTLDsURL:          referenceURL("ICANN_GTLDS_URL", DefaultICANNGTLDsURL),
-		RootTLDsURL:       referenceURL("IANA_TLDS_URL", DefaultIANATLDsURL),
-		RDAPBootstrapURL:  referenceURL("IANA_RDAP_BOOTSTRAP_URL", DefaultIANARDAPBootstrapURL),
-		RootRDAPURL:       referenceURL("IANA_RDAP_URL", DefaultIANARDAPURL),
-		IANARegistrarsURL: referenceURL("IANA_REGISTRARS_URL", DefaultIANARegistrarsURL),
-		ICANNSpec5URL:     referenceURL("ICANN_SPEC5_URL", DefaultICANNSpec5URL),
+		GTLDsURL:            referenceURL("ICANN_GTLDS_URL", DefaultICANNGTLDsURL),
+		RootTLDsURL:         referenceURL("IANA_TLDS_URL", DefaultIANATLDsURL),
+		RDAPBootstrapURL:    referenceURL("IANA_RDAP_BOOTSTRAP_URL", DefaultIANARDAPBootstrapURL),
+		RootRDAPURL:         referenceURL("IANA_RDAP_URL", DefaultIANARDAPURL),
+		PublicSuffixListURL: referenceURL("PUBLIC_SUFFIX_LIST_URL", DefaultPublicSuffixListURL),
+		IANARegistrarsURL:   referenceURL("IANA_REGISTRARS_URL", DefaultIANARegistrarsURL),
+		ICANNSpec5URL:       referenceURL("ICANN_SPEC5_URL", DefaultICANNSpec5URL),
 	}
 	var refreshErr, rdapErr error
 	cfg.RefreshInterval, refreshErr = parseReferenceRefreshInterval(os.Getenv("REFERENCE_REFRESH_INTERVAL"))

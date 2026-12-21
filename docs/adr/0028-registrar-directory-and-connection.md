@@ -1,0 +1,81 @@
+# ADR 0028 — The IANA list is a directory; a registrar exists on demand and connects later
+
+- **Status:** Accepted
+- **Date:** 2026-12-21
+- **Deciders:** Platform / Registry
+- **Relates to:** [ADR 0027](0027-ecosystem-reference-data.md) (the IANA registrar list is fetched as a reference source), [ADR 0018](0018-where-configuration-lives.md) (where the new settings go), [ADR 0010](0010-database-migrations.md) (the migration), [ADR 0013](0013-epp-server-architecture.md) and [ADR 0014](0014-epp-credential-rotation.md) (who may log in over EPP), [ADR 0025](0025-registrar-families.md) (families group the registrars that exist here)
+
+## Context
+
+IANA publishes every registrar ICANN has accredited: about 4,500 records, some 3,300 of them accredited today. Until this ADR the first run of `SyncRegistrarsWorkflow` turned each of them into a platform registrar, enriched from a static CSV, and every later run copied IANA's status onto the platform's.
+
+Three things are wrong with that.
+
+- **Almost none of those registrars will ever connect.** A registry onboards the registrars it reaches out to and the ones that ask. The rest are rows that every list, report and family suggestion has to step around.
+- **A registrar that exists says nothing about whether it is connected.** `Status` (ok, readonly, terminated) and `IANAStatus` do not record whether anyone holds credentials.
+- **A fetched file changes what a registrar may do.** IANA's status is copied to the platform's, so a wrong or truncated file can stop registrars from transacting, and a genuine termination locks a registrar out without anyone having decided where its domains go ([INV-05](../INVARIANTS.md#inv-05--records-are-never-created-against-a-truncated-or-unreconciled-dataset), violation 4).
+
+A fourth need comes from migrations. An escrow deposit names the sponsoring registrar of every domain. Moving a TLD onto the platform cannot wait until each of those registrars has been onboarded, so a registrar must be able to hold domains before anyone at that registrar can log in.
+
+The platform carries no traffic yet, so this ADR changes the model without keeping the old behaviour alive beside it.
+
+## Decision
+
+1. **The IANA list is a directory.** `iana_registrars` is reference data: fetched from IANA, replaced whole, written by nothing else. It is the list of registrars that *could* be connected, and it is shown as that.
+
+2. **A registrar exists because something needed it.** Nothing creates registrars in bulk. One operation, *provision from the directory by IANA ID*, creates a platform registrar from its directory entry. It is idempotent (a second call returns the registrar that exists), goes through the registrar service like any creation (validation, [INV-08](../INVARIANTS.md#inv-08--business-validation-lives-in-entity-constructors-not-at-the-edge); an event through the outbox, [INV-01](../INVARIANTS.md#inv-01--the-event-outbox-is-the-path-of-record-telemetry-is-never-load-bearing)), and has three callers:
+   - an operator who onboards a registrar from the directory;
+   - the escrow import, for a sponsor in the deposit that is in the directory and not yet on the platform;
+   - a bulk transfer, for a gaining registrar that is not yet on the platform.
+
+3. **A registrar without an IANA ID is created as before.** ccTLD and brand-TLD customers need not be accredited by ICANN, so the link to the directory is optional. The reserved IDs 9995 to 9999 (the registry's own and test registrars) are seeded explicitly, not taken from the list.
+
+4. **A registrar has a connection state**, separate from `Status` and from `IANAStatus`:
+
+   | State | Means | May |
+   |---|---|---|
+   | `provisioned` | A sponsor of record. No users, no EPP credentials, no policy assignment. | Hold domains; appear in RDAP and in escrow. |
+   | `onboarding` | Contacts, credentials, accreditation per TLD and policy are being set up. | The same. |
+   | `connected` | Onboarding is complete. | Log in over EPP and transact. |
+
+   A login over EPP is refused unless the registrar is `connected`. Provisioning from the directory yields `provisioned`.
+
+5. **A registrar that is not connected is treated in the registrant's favour, within bounds.**
+   - *Auto-renewal* continues, the charge accruing to the registrar, for a limited time after provisioning and up to a number of renewals. Past either bound a renewal is held, and an event and an alert are raised, so that no domain expires unnoticed. The bounds are business settings in a typed table (ADR 0018); proposed defaults are 90 days and 500 renewals for one registrar. How the accrued charges are settled at onboarding is decided with the accounting model ([ADR 0002](0002-granular-access-control-and-accounting.md)) before this part is built.
+   - *Poll messages* are queued from the day the registrar is provisioned and read once it connects. The queue's depth is a metric for each registrar, a threshold raises an event, and the EPP runbook says what to do about it. The metric is for monitoring only (INV-01).
+   - *A transfer request for one of its domains* is approved at the end of the pending period by the existing `transfer-approval-loop`, since nobody can answer it. This is the intended outcome, not an accident of nobody being there.
+
+6. **A migration with sponsors that are not connected is an informed decision.** The aim is that every sponsor is connected before migration day. The migration's QA report lists each sponsor that is not connected and each registrar the import provisioned, and going ahead with any of them needs an explicit acknowledgement in the migration project. An IANA ID that is in neither the platform nor the directory still fails the gate.
+
+7. **The daily job reconciles; it does not create and it does not lock.** It refreshes the directory, guarded against an empty or shrunken file, and then compares each platform registrar that has an IANA ID with its directory entry:
+   - `IANAStatus` is updated: it records what the source says.
+   - `Status` is never changed by the job.
+   - A changed name becomes a proposed change for an operator to accept.
+   - A new termination raises an event and opens a termination case (decision 8).
+
+   A registrar whose accreditation was terminated can therefore still transact until an operator acts. That was accepted: the alternative locks registrars out on the strength of a fetched file.
+
+8. **A termination opens a case, and the case is closed when its domains have landed.**
+   1. IANA's status becomes Terminated for a platform registrar. `RegistrarAccreditationTerminated` is raised through the outbox and a case is opened with the number of gTLD domains the registrar sponsors in each TLD. Nothing is locked and nothing moves.
+   2. The case waits for a destination. ICANN names the gaining registrar on its [bulk transfers page](https://www.icann.org/en/contracted-parties/accredited-registrars/resources/bulk-transfers), sometimes a different one for different TLDs.
+   3. An operator holding `registry:platform:admin` records the gaining registrar, for all the TLDs or for each set of them. `RegistrarTerminationDestinationSet` is raised, and the gaining registrar is provisioned from the directory if it is not on the platform.
+   4. The domains are moved by the bulk-transfer workflow, which reconciles what it moved against the counts of step 1 and closes the case.
+
+   The case covers gTLD domains. What happens to a terminated registrar's ccTLD domains is the operator's decision.
+
+9. **The first sync, its CSV and its commands are removed.** With no bulk creation there is no bootstrap mode: `initdata/icannRegistrarList.csv`, the package that reads it, the commands that build registrars from it and the `init-sync-registrars` run go. Contact details are collected when a registrar is onboarded.
+
+### Deferred
+
+- **The bulk-transfer workflow** ([#577](https://github.com/onasunnymorning/domain-os/issues/577)). It is a workflow of its own, started from `RegistrarTerminationDestinationSet`, with an approval step by a holder of `registry:platform:admin`, a dry run that reports the same counts as the real run, the move of sponsorship through the outbox, poll messages for the gaining registrar, and a reconciliation against the case's counts that fails the run on a mismatch (INV-05). It must be safe to run again after a partial failure. Until it exists, a case with a destination stays open and visible, and an operator moves the domains by other means.
+- **Proposing the destination from ICANN's page.** The page is an HTML table with no machine-readable form, and it gains about three entries a year. Recording the destination by hand is enough to start with; fetching the page to *propose* a destination for an operator to confirm can follow.
+- **A limit on the poll queue of a registrar that never connects.** The threshold of decision 5 warns; it does not cap or expire anything.
+
+## Consequences
+
+- A new installation starts with the reserved registrars and a directory, and no others. The registrars page shows the directory with an action to onboard, and a queue of registrars that are provisioned and not yet connected, largest holder of domains first.
+- The registrar list no longer equals the IANA list. Anything that assumed it did (the family suggestions of ADR 0025, the registrar counts on dashboards) now speaks about the registrars that exist here, which is what it meant.
+- A bad fetch of the directory can raise proposals and open cases. It cannot create a registrar or change what one may do.
+- Existing development databases hold thousands of registrars made by the old first sync. The migration that adds the connection state sets `provisioned` where a registrar has no EPP credentials and `connected` otherwise, and a one-off command deletes the registrars that have no domains, no credentials and no accreditations. There are no long-running environments to treat more carefully.
+- `sync-registrars` is replaced by the reconcile job; the workflow type, its bootstrap path and the HTTP activities behind it are deleted, not kept for runs in flight.
+- Until the bulk-transfer workflow exists, a termination is recorded and tracked but not acted on by the platform.

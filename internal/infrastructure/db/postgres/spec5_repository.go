@@ -2,6 +2,7 @@ package postgres
 
 import (
 	"context"
+	"fmt"
 	"strconv"
 	"time"
 
@@ -33,22 +34,29 @@ func NewSpec5Repository(db *gorm.DB) *Spec5Repository {
 	}
 }
 
-// UpdateAll updates all Spec5Labels in the database
-func (r *Spec5Repository) UpdateAll(ctx context.Context, labels []*entities.Spec5Label) error {
-	// Drop all records from the spec5_labels table
-	err := r.db.WithContext(ctx).Exec("DELETE FROM spec5_labels").Error
-	if err != nil {
-		return err
-	}
-
-	// Convert to our DB model
+// UpdateAll replaces the stored Spec 5 labels with labels in one
+// transaction, so a failed insert leaves the stored labels as they were:
+// an empty table would mean nothing is reserved. The decision whether the
+// fetched list may replace the stored one is taken inside the transaction,
+// on the count it replaces.
+func (r *Spec5Repository) UpdateAll(ctx context.Context, labels []*entities.Spec5Label, allowShrink bool) error {
 	dbLabels := make([]*Spec5Label, len(labels))
 	for i, label := range labels {
 		dbLabels[i] = ToDBSpec5Label(label)
 	}
-
-	// Insert all records into the spec5_labels table
-	return r.db.WithContext(ctx).Create(&dbLabels).Error
+	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var stored int64
+		if err := tx.Model(&Spec5Label{}).Count(&stored).Error; err != nil {
+			return err
+		}
+		if err := entities.CheckReferenceReplacement(int(stored), len(dbLabels), allowShrink); err != nil {
+			return fmt.Errorf("spec 5 labels: %w", err)
+		}
+		if err := tx.Exec("DELETE FROM spec5_labels").Error; err != nil {
+			return err
+		}
+		return tx.CreateInBatches(&dbLabels, replaceBatchSize).Error
+	})
 }
 
 // ListAll returns all Spec5Labels in the database

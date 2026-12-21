@@ -63,6 +63,18 @@ type ReferenceRepository interface {
 	// Empty when nobody applied for it.
 	ListGTLDApplications(ctx context.Context, name string) ([]entities.GTLDApplication, error)
 
+	// ReplacePublicSuffixes stores the Public Suffix List's ICANN section in
+	// place of the one stored.
+	ReplacePublicSuffixes(ctx context.Context, set *entities.PublicSuffixSet) error
+	// ListPublicSuffixRules returns the rules about any of the given names
+	// (A-labels), whatever their kind, by suffix. Empty when the list
+	// mentions none of them.
+	ListPublicSuffixRules(ctx context.Context, names []string) ([]entities.PublicSuffix, error)
+	// ListPublicSuffixZones returns the second-level zones the list has
+	// under a top-level domain: its normal rules of two labels, by suffix,
+	// at most entities.PublicSuffixZonesMax of them.
+	ListPublicSuffixZones(ctx context.Context, tld string) ([]entities.PublicSuffix, error)
+
 	// MarkFetched records that a source was fetched at fetchedAt and found
 	// unchanged; nothing else changes. A source never stored is left alone.
 	MarkFetched(ctx context.Context, source string, fetchedAt time.Time) error
