@@ -74,9 +74,9 @@ async function pickFromList(ryid: string) {
   fireEvent.click(await screen.findByRole('option', { name: new RegExp(`^${ryid} —`) }));
 }
 
-const createdWith = (name: string, ryid: string) =>
+const createdWith = (name: string, ryid: string, type: string = 'generic') =>
   waitFor(() =>
-    expect(createTLD).toHaveBeenCalledWith({ Name: name, RyID: ryid, CreateOperatorRegistrars: true, AllowEscrowImport: true }),
+    expect(createTLD).toHaveBeenCalledWith({ Name: name, RyID: ryid, Type: type, CreateOperatorRegistrars: true, AllowEscrowImport: true }),
   );
 
 beforeEach(() => {
@@ -394,5 +394,114 @@ describe('TLDCreateDialog', () => {
     expect(screen.queryByRole('combobox', { name: 'Registry operator' })).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: /Looks good, create \.amsterdam/ }));
     await createdWith('amsterdam', 'ACME');
+  });
+  it('creates an IDN ccTLD as country-code when the sources point to it, though the name is not two letters', async () => {
+    const user = userEvent.setup();
+    lookupTLD.mockResolvedValue({ name: 'xn--p1ai', gtldContract: null, icannGtlds: fetched, suggestedType: 'country-code' });
+    registryHas(ACME);
+    open();
+
+    await user.type(await screen.findByPlaceholderText('best'), 'xn--p1ai');
+    expect(await screen.findByText(/Suggested from what ICANN and IANA publish/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'ccTLD' })).toHaveAttribute('aria-pressed', 'true');
+    await user.keyboard('{Enter}');
+
+    await pickFromList('ACME');
+    await user.click(screen.getByRole('button', { name: 'Next step' }));
+    await user.click(await screen.findByRole('button', { name: /Looks good, create \.xn--p1ai/ }));
+    await createdWith('xn--p1ai', 'ACME', 'country-code');
+  });
+
+  it('uses the suggested type for a name entered before the lookup answered', async () => {
+    const user = userEvent.setup();
+    let answer: (r: TLDReference) => void = () => {};
+    lookupTLD.mockReturnValue(new Promise<TLDReference>((resolve) => { answer = resolve; }));
+    registryHas(ACME);
+    open();
+
+    await nameIt(user, 'xn--p1ai');
+    await pickFromList('ACME');
+    await user.click(screen.getByRole('button', { name: 'Next step' }));
+    await waitFor(() => expect(lookupTLD).toHaveBeenCalledWith('xn--p1ai'));
+    answer({ name: 'xn--p1ai', gtldContract: null, icannGtlds: fetched, suggestedType: 'country-code' });
+    // The late suggestion is shown beside the create button, where it can still be overruled.
+    await waitFor(() => expect(screen.getByRole('button', { name: 'ccTLD' })).toHaveAttribute('aria-pressed', 'true'));
+    expect(screen.getByText(/Suggested from what ICANN and IANA publish/)).toBeInTheDocument();
+
+    await user.click(await screen.findByRole('button', { name: /Looks good, create \.xn--p1ai/ }));
+    await createdWith('xn--p1ai', 'ACME', 'country-code');
+  });
+
+  it('lets the administrator overrule the type, and keeps the choice over a suggestion', async () => {
+    const user = userEvent.setup();
+    lookupTLD.mockResolvedValue({ name: 'xn--p1ai', gtldContract: null, icannGtlds: fetched, suggestedType: 'country-code' });
+    registryHas(ACME);
+    open();
+
+    await user.type(await screen.findByPlaceholderText('best'), 'xn--p1ai');
+    await screen.findByText(/Suggested from what ICANN and IANA publish/);
+    await user.click(screen.getByRole('button', { name: 'gTLD' }));
+    expect(screen.getByText('Your choice.')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Next step' }));
+
+    await pickFromList('ACME');
+    await user.click(screen.getByRole('button', { name: 'Next step' }));
+    await user.click(await screen.findByRole('button', { name: /Looks good, create \.xn--p1ai/ }));
+    await createdWith('xn--p1ai', 'ACME', 'generic');
+  });
+
+  it('guesses the type from the name when the sources do not say, and offers no choice for a second-level zone', async () => {
+    const user = userEvent.setup();
+    lookupTLD.mockResolvedValue({ name: 'be', gtldContract: null, icannGtlds: null });
+    registryHas(ACME);
+    open();
+
+    const input = await screen.findByPlaceholderText('best');
+    await user.type(input, 'be');
+    expect(await screen.findByText(/Guessed from the name/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'ccTLD' })).toHaveAttribute('aria-pressed', 'true');
+
+    await user.clear(input);
+    await user.type(input, 'co.uk');
+    expect(screen.getByText('SLD')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'ccTLD' })).not.toBeInTheDocument();
+    await user.keyboard('{Enter}');
+    await pickFromList('ACME');
+    await user.click(screen.getByRole('button', { name: 'Next step' }));
+    await user.click(await screen.findByRole('button', { name: /Looks good, create \.co\.uk/ }));
+    await createdWith('co.uk', 'ACME', 'second-level');
+  });
+
+  it('offers IANA\'s contacts for the email of an operator created on the spot, and applies only the one picked', async () => {
+    const user = userEvent.setup();
+    icannSays({
+      ianaTlds: { ...fetched, source: 'iana-tlds' },
+      rootTld: {
+        name: 'amsterdam',
+        record: {
+          name: 'amsterdam',
+          administrative: { organisation: 'Gemeente Amsterdam', email: 'tld@amsterdam.example' },
+          nameservers: [],
+          dsRecords: [],
+          fetchedAt: fetched.fetchedAt,
+        },
+      },
+    });
+    registryHas(ACME, GLOBEX);
+    createOperator.mockResolvedValue(op('GEM-AMS', 'Gemeente Amsterdam'));
+    open();
+
+    await nameIt(user, 'amsterdam');
+    await user.click(await screen.findByRole('button', { name: 'Create Gemeente Amsterdam as a new operator' }));
+
+    expect(screen.getByLabelText('Contact email')).toHaveValue('');
+    expect(screen.getByText('Administrative contact: Gemeente Amsterdam')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /tld@amsterdam\.example/ }));
+    expect(screen.getByLabelText('Contact email')).toHaveValue('tld@amsterdam.example');
+
+    await user.click(screen.getByRole('button', { name: 'Create operator and continue' }));
+    await waitFor(() =>
+      expect(createOperator).toHaveBeenCalledWith({ RyID: 'GEM-AMS', Name: 'Gemeente Amsterdam', Email: 'tld@amsterdam.example' }),
+    );
   });
 });

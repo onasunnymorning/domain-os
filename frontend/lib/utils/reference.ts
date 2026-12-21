@@ -1,4 +1,4 @@
-import type { GTLDContract } from '@/lib/api/reference';
+import type { GTLDContract, ReferenceTLDType } from '@/lib/api/reference';
 
 /** Where a contracted gTLD stands, from the dates and flags ICANN publishes. */
 export type GTLDContractState = 'terminated' | 'removed' | 'delegated' | 'contracted';
@@ -55,7 +55,51 @@ export const REFERENCE_SOURCES: Record<string, { label: string; publisher: strin
     file: 'gtlds.json',
     about: 'Every gTLD with a Registry Agreement, past or present, and the operator that signed it.',
   },
+  'iana-tlds': {
+    label: 'Root zone TLDs',
+    publisher: 'IANA',
+    file: 'tlds-alpha-by-domain.txt',
+    about: 'Every top-level domain in the root zone, country-code TLDs included.',
+  },
+  'iana-rdap-bootstrap': {
+    label: 'RDAP services',
+    publisher: 'IANA',
+    file: 'dns.json',
+    about: "Where each TLD's own RDAP service answers.",
+  },
+  'iana-rdap': {
+    label: 'Root zone records',
+    publisher: 'IANA',
+    file: 'RDAP records',
+    about:
+      "IANA's record of each TLD: manager, contacts, name servers and DS records. Read one TLD a second on the schedule only, so Fetch now leaves it as it is.",
+  },
 };
+
+/** A TLD type as it is written on a badge. */
+export function tldTypeLabel(type?: string | null): string {
+  switch (type) {
+    case 'generic':
+      return 'gTLD';
+    case 'country-code':
+      return 'ccTLD';
+    case 'second-level':
+      return 'SLD';
+    default:
+      return '';
+  }
+}
+
+/**
+ * The type a new TLD gets when nobody says: what the API itself guesses from
+ * the name. Two letters are a country code, a dot makes a second-level zone.
+ */
+export function guessTLDType(name: string): ReferenceTLDType | null {
+  if (!name) return null;
+  if (name.length === 2) return 'country-code';
+  if (name.includes('.')) return 'second-level';
+  return 'generic';
+}
 
 export function referenceSourceLabel(source: string): string {
   const s = REFERENCE_SOURCES[source];

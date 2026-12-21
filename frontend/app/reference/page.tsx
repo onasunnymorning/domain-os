@@ -13,10 +13,11 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { EPPSectionHeader } from "@/components/epp/EPPSectionHeader";
 import { GTLDContractFacts, GTLDContractStateBadge } from "@/components/reference/GTLDContractFacts";
+import { RootTLDFacts } from "@/components/reference/RootTLDFacts";
 import { eppErrorMessage } from "@/lib/hooks/useEPP";
 import { useDebounce } from "@/lib/hooks/useDebounce";
 import { useReferenceStatus, useRefreshReference, useTLDReference } from "@/lib/hooks/useReference";
-import type { ReferenceRefreshResult, ReferenceSourceStatus } from "@/lib/api/reference";
+import type { ReferenceRefreshResult, ReferenceSourceStatus, TLDReference } from "@/lib/api/reference";
 import { REFERENCE_SOURCES, isReferenceLookupName } from "@/lib/utils/reference";
 
 function age(value?: string): string {
@@ -39,7 +40,8 @@ function describeRefresh(result: ReferenceRefreshResult): { failed: boolean; tex
     return { failed: true, text: `${REFERENCE_SOURCES[first.source]?.file ?? first.source} could not be refreshed: ${first.error ?? "unknown error"}` };
   }
   const refreshed = result.sources.filter((s) => s.outcome === "refreshed").length;
-  const considered = result.sources.filter((s) => s.outcome !== "disabled").length;
+  // A deferred source is never fetched on request, so it is not one that could have been updated.
+  const considered = result.sources.filter((s) => s.outcome !== "disabled" && s.outcome !== "deferred").length;
   if (considered === 0) return { failed: false, text: "Every source is turned off for this installation; nothing was fetched." };
   if (refreshed === 0) return { failed: false, text: "Nothing newer has been published. The stored data is current." };
   return { failed: false, text: `${refreshed} of ${considered} ${considered === 1 ? "source" : "sources"} updated.` };
@@ -108,23 +110,36 @@ function TLDLookup() {
           <Skeleton className="h-16 w-full max-w-md" />
         ) : q.error ? (
           <p className="text-sm text-destructive">{eppErrorMessage(q.error, "The lookup failed.")}</p>
-        ) : !q.data?.icannGtlds ? (
+        ) : !q.data ? null : (
+          <div className="max-w-md space-y-4">
+            <TLDLookupICANN data={q.data} name={name} />
+            <RootTLDFacts reference={q.data} />
+          </div>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+function TLDLookupICANN({ data, name }: { data: TLDReference; name: string }) {
+  return (
+    <>
+        {!data.icannGtlds ? (
           <p className="text-sm text-muted-foreground">ICANN&apos;s list has not been fetched yet, so there is nothing to look in.</p>
-        ) : q.data.gtldContract ? (
+        ) : data.gtldContract ? (
           <div className="max-w-md space-y-2 rounded-lg border p-3">
             <div className="flex items-center gap-2">
-              <span className="font-mono text-sm font-medium">.{q.data.gtldContract.name}</span>
-              <GTLDContractStateBadge contract={q.data.gtldContract} />
+              <span className="font-mono text-sm font-medium">.{data.gtldContract.name}</span>
+              <GTLDContractStateBadge contract={data.gtldContract} />
             </div>
-            <GTLDContractFacts contract={q.data.gtldContract} />
+            <GTLDContractFacts contract={data.gtldContract} />
           </div>
         ) : (
           <p className="text-sm text-muted-foreground">
             .{name} is not in ICANN&apos;s list of contracted gTLDs. Country-code TLDs are not listed there.
           </p>
         )}
-      </CardContent>
-    </Card>
+    </>
   );
 }
 

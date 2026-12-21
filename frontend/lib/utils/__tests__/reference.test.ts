@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
   gtldContractState,
+  guessTLDType,
+  REFERENCE_SOURCES,
+  tldTypeLabel,
   ianaRootUrl,
   icannAgreementUrl,
   isReferenceLookupName,
@@ -146,5 +149,30 @@ describe('rankByOperatorName', () => {
 
   it('returns nothing when there is nothing to rank', () => {
     expect(rankByOperatorName('Acme', [], (o: { Name: string }) => o.Name)).toEqual([]);
+  });
+});
+
+describe('IANA sources and TLD types', () => {
+  it('names every source the API reports', () => {
+    for (const source of ['icann-gtlds', 'iana-tlds', 'iana-rdap-bootstrap', 'iana-rdap']) {
+      expect(REFERENCE_SOURCES[source]?.label, source).toBeTruthy();
+    }
+    expect(referenceSourceLabel('iana-tlds')).toBe('IANA tlds-alpha-by-domain.txt');
+    expect(referenceSourceLabel('iana-rdap')).toBe('IANA RDAP records');
+  });
+
+  it('guesses a type from the name as the API does', () => {
+    expect(guessTLDType('be')).toBe('country-code');
+    expect(guessTLDType('co.uk')).toBe('second-level');
+    expect(guessTLDType('amsterdam')).toBe('generic');
+    expect(guessTLDType('xn--p1ai')).toBe('generic');
+    expect(guessTLDType('')).toBeNull();
+  });
+
+  it('labels a type for a badge', () => {
+    expect(tldTypeLabel('generic')).toBe('gTLD');
+    expect(tldTypeLabel('country-code')).toBe('ccTLD');
+    expect(tldTypeLabel('second-level')).toBe('SLD');
+    expect(tldTypeLabel(null)).toBe('');
   });
 });
