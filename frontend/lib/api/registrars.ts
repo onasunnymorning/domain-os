@@ -18,6 +18,8 @@ import {
   RegistrarListResponse,
   RegistrarCountResponse,
   SyncResult,
+  RegistrarTerminationCase,
+  SetTerminationDestinationRequest,
 } from "@/lib/types/registrar";
 
 // =============================================================================
@@ -183,5 +185,31 @@ export async function bulkCreateRegistrars(
   registrars: Partial<Registrar>[]
 ): Promise<Registrar[]> {
   const { data } = await apiClient.post('/registrars/bulk', registrars);
+  return data;
+}
+
+// =============================================================================
+// Termination cases (ADR 0028, decision 8)
+// =============================================================================
+
+/**
+ * List the termination cases, newest first. Open cases only unless all is set.
+ * GET /registrar-termination-cases
+ */
+export async function getTerminationCases(all = false): Promise<RegistrarTerminationCase[]> {
+  const { data } = await apiClient.get('/registrar-termination-cases', all ? { params: { all: 'true' } } : undefined);
+  return data ?? [];
+}
+
+/**
+ * Record where a terminated registrar's gTLD domains are to land. It moves no
+ * domain. Recording it again replaces the earlier destination.
+ * PUT /registrar-termination-cases/:id/destination (needs registry:platform:admin)
+ */
+export async function setTerminationDestination(
+  caseID: number,
+  req: SetTerminationDestinationRequest
+): Promise<RegistrarTerminationCase> {
+  const { data } = await apiClient.put(`/registrar-termination-cases/${caseID}/destination`, req);
   return data;
 }

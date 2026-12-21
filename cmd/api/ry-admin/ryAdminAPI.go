@@ -451,10 +451,14 @@ func main() {
 	rest.NewSyncController(r, syncService, authMiddleware)
 	rest.NewSpec5Controller(r, spec5Service, authMiddleware)
 	rest.NewIANARegistrarController(r, ianaRegistrarService, authMiddleware)
-	// The termination cases the reconcile job opens (ADR 0028). The API
-	// only reads them; the job runs on the worker.
-	rest.NewRegistrarTerminationController(r, appservices.NewRegistrarReconcileService(
-		referenceService, iregistrarRepo, postgres.NewRegistrarReconcileRepository(gormDB), postgres.NewTransactor(gormDB), eventPublisher, "domain-os/api"), authMiddleware)
+	// The termination cases the reconcile job opens (ADR 0028). The job
+	// runs on the worker; the API reads the cases and records where a
+	// case's domains are to land.
+	terminationCases := postgres.NewRegistrarReconcileRepository(gormDB)
+	rest.NewRegistrarTerminationController(r,
+		appservices.NewRegistrarReconcileService(referenceService, iregistrarRepo, terminationCases, postgres.NewTransactor(gormDB), eventPublisher, "domain-os/api"),
+		appservices.NewRegistrarTerminationService(terminationCases, registrarRepo, registrarService, postgres.NewTransactor(gormDB), eventPublisher, "domain-os/api"),
+		authMiddleware)
 	rest.NewRegistrarController(r, registrarService, ianaRegistrarService, authMiddleware)
 	rest.NewUnconnectedRegistrarController(r, unconnectedService, authMiddleware)
 	// EPP credentials (ADR 0014): the EPP server reads what this writes.

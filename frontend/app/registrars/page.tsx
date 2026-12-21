@@ -1,6 +1,6 @@
 /**
  * Registrars Management Page
- * Provides tabs for managing System Registrars, IANA Registrars and registrar families
+ * Provides tabs for managing System Registrars, IANA Registrars, registrar families and termination cases
  */
 
 "use client";
@@ -12,22 +12,24 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { IANARegistrarsTab } from "@/components/registrars/iana-registrars-tab";
 import { SystemRegistrarsTab } from "@/components/registrars/system-registrars-tab";
 import { FamiliesTab } from "@/components/registrars/families/FamiliesTab";
+import { TerminationCasesTab } from "@/components/registrars/termination-cases-tab";
 import { useRegistrarFamilies } from "@/lib/hooks/useEPP";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
-import { useRegistrarCount, useIANARegistrarCount } from "@/lib/hooks/useRegistrars";
+import { useRegistrarCount, useIANARegistrarCount, useTerminationCases } from "@/lib/hooks/useRegistrars";
 import { Plus, UserCheck } from "lucide-react";
 import { WorkflowShortcuts } from "@/components/shared/WorkflowShortcuts";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { formatCompactNumber } from "@/lib/utils/numberUtils";
 
-const TABS = ["system", "iana", "families"] as const;
+const TABS = ["system", "iana", "families", "terminations"] as const;
 type Tab = (typeof TABS)[number];
 
 function RegistrarsPageInner() {
   const { data: systemCount } = useRegistrarCount();
   const { data: ianaCount } = useIANARegistrarCount();
   const { data: families } = useRegistrarFamilies();
+  const { data: openTerminations } = useTerminationCases();
   const searchParams = useSearchParams();
   const router = useRouter();
   const pathname = usePathname();
@@ -64,7 +66,7 @@ function RegistrarsPageInner() {
 
         {/* Tabs */}
         <Tabs value={tab} onValueChange={onTabChange} className="w-full">
-          <TabsList className="grid w-full max-w-2xl grid-cols-3">
+          <TabsList className="grid w-full max-w-3xl grid-cols-4">
             <TooltipProvider delayDuration={100}>
               <Tooltip>
                 <TooltipTrigger asChild>
@@ -100,6 +102,17 @@ function RegistrarsPageInner() {
                   <p>A family groups the registrars one company holds, so they can be seen and reported on together.</p>
                 </TooltipContent>
               </Tooltip>
+
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <TabsTrigger value="terminations">
+                    Terminations {openTerminations ? `(${formatCompactNumber(openTerminations.length)})` : ''}
+                  </TabsTrigger>
+                </TooltipTrigger>
+                <TooltipContent className="max-w-[300px]" side="bottom" sideOffset={8}>
+                  <p>Registrars whose accreditation IANA lists as terminated, and where their gTLD domains are to land. The count is the open cases.</p>
+                </TooltipContent>
+              </Tooltip>
             </TooltipProvider>
           </TabsList>
 
@@ -113,6 +126,10 @@ function RegistrarsPageInner() {
 
           <TabsContent value="families" className="mt-6">
             <FamiliesTab />
+          </TabsContent>
+
+          <TabsContent value="terminations" className="mt-6">
+            <TerminationCasesTab />
           </TabsContent>
         </Tabs>
       </div>
