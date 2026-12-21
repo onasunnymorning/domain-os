@@ -89,14 +89,14 @@ func desiredSchedules(opts Options) []scheduleSpec {
 			Note:          "Approves transfers unanswered by the end of their pending transfer period, hourly — managed by bootstrap",
 		},
 		{
-			ID:            "sync-registrars",
-			Workflow:      workflows.SyncRegistrarsTypeName,
+			ID:            "reconcile-registrars",
+			Workflow:      workflows.ReconcileRegistrars,
 			Queue:         temporal.QueueScheduled,
 			Interval:      24 * time.Hour,
 			Offset:        2 * time.Hour,
-			Args:          []interface{}{workflows.SyncRegistrarsParams{}},
+			Args:          []interface{}{workflows.ReconcileRegistrarsParams{}},
 			CatchupWindow: 24 * time.Hour,
-			Note:          "Syncs registrars with IANA daily — managed by bootstrap",
+			Note:          "Refreshes the IANA registrar directory and reconciles registrars against it daily (ADR 0028) — managed by bootstrap",
 		},
 		{
 			ID:            "refresh-tmch",

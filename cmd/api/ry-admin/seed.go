@@ -21,10 +21,8 @@ import (
 // Seeding local development data.
 //
 // This exists so `make dev` can reach a populated database with no network
-// access at all. The alternative — `init-registrars`, which drives
-// SyncRegistrarsWorkflow — fetches the registrar list live from iana.org, so it
-// cannot run on a laptop that is offline or behind a proxy, and it gives no
-// domains to work with even when it succeeds.
+// access at all and with domains to work with. `init-registrars` only makes
+// the reserved registrars exist; everything else here is the seed's own.
 //
 // Everything below is generated. No value is derived from an escrow deposit or
 // from any production database. gofakeit is pinned to a fixed seed so two runs

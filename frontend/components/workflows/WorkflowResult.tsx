@@ -328,7 +328,7 @@ function ResultField({ label, value, workflowType }: { label: string; value: any
     );
   }
 
-  // Failures array — generic: works with domainName (ExpiryLoop) or clId (SyncRegistrars)
+  // Failures array — generic: works with domainName (ExpiryLoop) or clId (ReconcileRegistrars)
   if (label === 'failures' && Array.isArray(value)) {
     if (value.length === 0) return null;
     const idLabel = value[0]?.domainName ? 'Domain' : 'Registrar';
@@ -941,7 +941,7 @@ export function WorkflowResult({ workflowId, workflowType, status, signalName, o
     );
   }
 
-  // No result (error-only workflows like sync-registrars, update-fx)
+  // No result (error-only workflows like update-fx)
   if (!data.result) {
     return (
       <div className="flex items-center gap-2 py-2 text-sm text-success">

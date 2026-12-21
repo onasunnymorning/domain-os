@@ -30,7 +30,7 @@ const FEATURED_WORKFLOWS = [
     iconBg: 'bg-primary/10',
   },
   {
-    key: 'sync-registrars',
+    key: 'reconcile-registrars',
     icon: Users,
     gradient: 'from-info/10 to-info/5',
     iconColor: 'text-info',

@@ -18,9 +18,9 @@
 #      images are tagged ${BRANCH}, and on a branch whose image was never
 #      published a pull is guaranteed to fail.
 #
-#   3. The database is seeded synthetically instead of from IANA. The base
-#      admin-init runs `init-registrars`, which fetches the live registrar list
-#      over the public internet. Local must boot offline, so it runs `seed`.
+#   3. The database is seeded synthetically. The base admin-init runs
+#      `init-registrars`, which only makes the reserved registrars exist and
+#      leaves nothing to work with. Local runs `seed` instead.
 
 services:
   epp-server:
@@ -55,13 +55,11 @@ services:
         # does not need the generated docs to serve requests.
         SKIP_SWAG: "true"
 
-  # Replaces the base image's `init-registrars` with the offline seeder.
+  # Replaces the base image's `init-registrars` with the seeder.
   #
-  # init-registrars starts the SyncRegistrars workflow, which reaches
-  # https://www.iana.org/assignments/registrar-ids/registrar-ids.xml. That makes
-  # a first run fail on any machine that is offline, behind a corporate proxy, or
-  # simply on hotel wifi — and it produces no domains to work with even when it
-  # succeeds. `seed` writes a synthetic dataset directly and touches no network.
+  # init-registrars makes the three reserved registrars exist and nothing else
+  # (ADR 0028): no TLD, no domain, no registrar to log in as. `seed` writes a
+  # synthetic dataset to work with. Neither touches the network.
   admin-init:
     build:
       args:

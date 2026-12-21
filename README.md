@@ -138,7 +138,7 @@ Each box is an **Activity** — a single Go function that does one thing. The **
 | **ExpiryLoop** | Scans for expired domains, auto-renews or expires them | Hourly (scheduled) |
 | **PurgeLoop** | Removes domains past their redemption grace period | Periodic (scheduled) |
 | **Restore** | Processes domains pending restore — clears status, force-renews | Periodic (scheduled) |
-| **SyncRegistrars** | Syncs local registrars with IANA/ICANN registry data, creates new ones, updates status | Periodic (scheduled) |
+| **ReconcileRegistrars** | Refreshes the directory of IANA registrars and reconciles registrars against it: records IANA's status, proposes changed names, opens a termination case. Creates no registrar and changes no registrar's status (ADR 0028) | Daily (scheduled) |
 | **UpdateFX** | Refreshes exchange rates for USD, EUR, GBP, PEN, RUB, CAD, AUD | Periodic (scheduled) |
 | **EscrowStagingWorkflow** | Multi-step escrow import: validate → parse → collate → map registrars → stage | On demand (via API) |
 | **EscrowIngestionWorkflow** | Bulk-ingests staged escrow data: contacts → hosts → domains → NNDNs → link hosts → accredit registrars | Triggered by staging (child workflow) |
@@ -154,7 +154,7 @@ Activities are grouped by concern:
 |---|---|---|
 | **Domain Lifecycle** | ~15 | `AutoRenewDomain`, `ExpireDomain`, `PurgeDomain`, `RenewDomain`, `SetDomainStatus` |
 | **Escrow Import** | ~10 | `ValidateEscrowSource`, `ParseAndExtractAssets`, `BuildStagingDatabase`, `ResolveRegistrars`, `ApplyRegistrarMappings`, `IngestDomains`, `IngestContacts` |
-| **Registrar Sync** | ~8 | `SyncIanaRegistrars`, `GetICANNRegistrars`, `DiffAndPlanRegistrars`, `CreateRegistrar`, `SetRegistrarStatus` |
+| **Directory** | 2 | `ReconcileRegistrars`, `RefreshSpec5Labels` |
 | **TLD Cleanup** | ~5 | `CheckTLDCanBeDeleted`, `PlanTLDCleanup`, `BackupTLDAssets`, `DeleteTLDAssets` |
 | **FX** | 1 | `UpdateFX` |
 

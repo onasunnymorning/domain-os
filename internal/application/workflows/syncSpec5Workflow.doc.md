@@ -12,14 +12,14 @@
 
 ## Overview
 
-The Sync Spec5 Workflow synchronizes the local cache of Registry Agreement (RA) Specification 5 reserved/blocked labels in the database with the official ICANN Reserved Names registry. It triggers the REST endpoint `PUT /sync/icann-spec5` which downloads ICANN's XML file and merges it with hardcoded static Specification 5 rules.
+The Sync Spec5 Workflow synchronizes the local cache of Registry Agreement (RA) Specification 5 reserved/blocked labels in the database with the official ICANN Reserved Names registry. One activity, `RefreshSpec5Labels`, downloads ICANN's XML file (`ICANN_SPEC5_URL`), merges it with the static Specification 5 rules and replaces the stored labels, on the worker's own database connection.
 
 ## Flow Diagram
 
 ```mermaid
 graph TD
     A["Start"] --> B["Sync Spec5 Labels Activity"]
-    B --> C["Call PUT /sync/icann-spec5"]
+    B --> C["Fetch ICANN's file, replace spec5_labels (guarded)"]
     C --> D{"Success?"}
     D -- Yes --> DONE["✅ Complete Success"]
     D -- No --> FAIL["❌ Workflow Fails"]
@@ -40,10 +40,10 @@ Returns `error` only. Returns `nil` on success.
 ## Steps
 
 ### 1. Sync Spec5 Labels
-- **Activity**: `activities.SyncSpec5`
-- **Timeout**: Start-to-close 10min
+- **Activity**: `RefreshSpec5Labels` (`activities.DirectoryActivities`)
+- **Timeout**: Start-to-close 10min, heartbeat 5min
 - **Retry**: Max 3 attempts, initial interval 1s, backoff coefficient 2.0, max interval 10min
-- **Description**: Triggers a synchronization via the API by making a `PUT` request to `/sync/icann-spec5`. The API endpoint replaces the labels in `spec5_labels` with the latest records from ICANN and the local static lists, in one transaction. A fetched list that is empty or more than a tenth shorter than the stored one is refused (409) and the stored labels stay.
+- **Description**: Replaces the labels in `spec5_labels` with the latest records from ICANN and the local static lists, in one transaction. A fetched list that is empty or more than a tenth shorter than the stored one is refused and the stored labels stay.
 
 ## Failure Modes
 
@@ -63,7 +63,7 @@ No file artifacts are produced. Database table `spec5_labels` is updated.
 Runs daily to pull updates from ICANN.
 
 ### Monitoring
-- Monitor for `SyncSpec5` activity failures in Temporal dashboards.
+- Monitor for `RefreshSpec5Labels` activity failures in Temporal dashboards.
 - Monitor the `spec5_labels` table row count (expect about 8,000 entries).
 
 ### Manual Intervention
@@ -71,5 +71,4 @@ Runs daily to pull updates from ICANN.
 
 ---
 
-> **Last updated**: 2026-06-25
-> **Updated by**: Antigravity
+> **Last updated**: 2026-12-21

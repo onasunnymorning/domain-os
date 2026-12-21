@@ -10,7 +10,7 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-func TestStartRegistrarSync_Returns500WhenTemporalConfigInvalid(t *testing.T) {
+func TestStartRegistrarReconcile_Returns500WhenTemporalConfigInvalid(t *testing.T) {
 	// Point Temporal at an unreachable address to guarantee connection failure.
 	// Note: simply unsetting env vars doesn't work — the SDK defaults empty
 	// HostPort to localhost:7233 which succeeds if a local server is running.
@@ -28,7 +28,7 @@ func TestStartRegistrarSync_Returns500WhenTemporalConfigInvalid(t *testing.T) {
 
 	// Prepare request body
 	body, _ := json.Marshal(map[string]any{"batchSize": 50})
-	req := httptest.NewRequest(http.MethodPost, "/workflows/registrars/sync", bytes.NewReader(body))
+	req := httptest.NewRequest(http.MethodPost, "/workflows/registrars/reconcile", bytes.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	// Attach an Authorization header since real router uses auth; our noop ignores it, but include anyway
 	req.Header.Set("Authorization", "Bearer test")

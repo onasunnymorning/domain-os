@@ -20,10 +20,13 @@ type SyncSpec5WorkflowTestSuite struct {
 func (s *SyncSpec5WorkflowTestSuite) SetupTest() {
 	s.env = s.NewTestWorkflowEnvironment()
 	s.env.RegisterWorkflowWithOptions(SyncSpec5Workflow, workflow.RegisterOptions{Name: SyncSpec5TypeName})
+	// The real activity struct, so the string name the workflow uses is
+	// checked against a method that exists; every call is mocked.
+	s.env.RegisterActivity(activities.NewDirectoryActivitiesWithServices(nil, nil))
 }
 
 func (s *SyncSpec5WorkflowTestSuite) Test_SyncSpec5Workflow_Success() {
-	s.env.OnActivity(activities.SyncSpec5, mock.Anything, mock.Anything, mock.Anything).Return(nil)
+	s.env.OnActivity("RefreshSpec5Labels", mock.Anything, mock.Anything).Return(nil)
 
 	s.env.ExecuteWorkflow(SyncSpec5Workflow)
 	s.Require().True(s.env.IsWorkflowCompleted())
@@ -31,7 +34,7 @@ func (s *SyncSpec5WorkflowTestSuite) Test_SyncSpec5Workflow_Success() {
 }
 
 func (s *SyncSpec5WorkflowTestSuite) Test_SyncSpec5Workflow_Failure() {
-	s.env.OnActivity(activities.SyncSpec5, mock.Anything, mock.Anything, mock.Anything).Return(errors.New("sync failed"))
+	s.env.OnActivity("RefreshSpec5Labels", mock.Anything, mock.Anything).Return(errors.New("sync failed"))
 
 	s.env.ExecuteWorkflow(SyncSpec5Workflow)
 	s.Require().True(s.env.IsWorkflowCompleted())

@@ -194,6 +194,8 @@ func NewTestAPI() (*TestAPI, error) {
 	rest.NewSyncController(router, syncService, auth)
 	rest.NewSpec5Controller(router, spec5Service, auth)
 	rest.NewIANARegistrarController(router, ianaRegistrarService, auth)
+	rest.NewRegistrarTerminationController(router, services.NewRegistrarReconcileService(
+		nil, ianaRegistrarRepo, postgres.NewRegistrarReconcileRepository(db), postgres.NewTransactor(db), eventPublisher, "test"), auth)
 	escrowKeyStore = secrets.NewMemorySecretStore()
 	escrowProbes = &recordingProbeStarter{}
 	rest.NewEscrowController(router, auth, rest.EscrowValidationDeps{

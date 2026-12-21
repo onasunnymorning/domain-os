@@ -177,6 +177,32 @@ var _ = Describe("RegistrarController", Ordered, func() {
 		Expect(api.GET("/ianaregistrars/880003").Code).To(Equal(http.StatusNotFound))
 	})
 
+	It("lists the open termination cases", func() {
+		closed := time.Now().Add(-time.Hour)
+		cases := []postgres.RegistrarTerminationCaseRecord{
+			{ClID: "tc-open", GurID: 880011, RegistrarName: "Open Case Ltd", OpenedAt: time.Now(), Domains: []entities.TerminationCaseTLDCount{{TLD: "example", Domains: 7}}},
+			{ClID: "tc-closed", GurID: 880012, RegistrarName: "Closed Case Ltd", OpenedAt: time.Now().Add(-2 * time.Hour), ClosedAt: &closed, Domains: []entities.TerminationCaseTLDCount{}},
+		}
+		Expect(api.DB.Create(&cases).Error).To(Succeed())
+		DeferCleanup(func() {
+			api.DB.Where("cl_id IN ?", []string{"tc-open", "tc-closed"}).Delete(&postgres.RegistrarTerminationCaseRecord{})
+		})
+		clids := func(path string) []string {
+			resp := api.GET(path)
+			Expect(resp.Code).To(Equal(http.StatusOK), resp.Body.String())
+			var got []entities.RegistrarTerminationCase
+			Expect(DecodeJSON(resp, &got)).To(Succeed())
+			out := []string{}
+			for _, c := range got {
+				out = append(out, c.ClID.String())
+			}
+			return out
+		}
+		Expect(clids("/registrar-termination-cases")).To(ContainElement("tc-open"))
+		Expect(clids("/registrar-termination-cases")).NotTo(ContainElement("tc-closed"))
+		Expect(clids("/registrar-termination-cases?all=true")).To(ContainElements("tc-open", "tc-closed"))
+	})
+
 	It("should delete the created registrar", func() {
 		Expect(createdID).NotTo(BeEmpty(), "The registrar ID should not be empty")
 

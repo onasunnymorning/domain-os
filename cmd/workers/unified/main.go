@@ -153,7 +153,7 @@ func main() {
 	scheduledWorker.RegisterWorkflow(workflows.RefreshTMCH)
 	scheduledWorker.RegisterWorkflow(workflows.RefreshReferenceData)
 	scheduledWorker.RegisterWorkflowWithOptions(workflows.Spec5SweepWorkflow, workflow.RegisterOptions{Name: workflows.Spec5SweepTypeName})
-	scheduledWorker.RegisterWorkflowWithOptions(workflows.SyncRegistrarsWorkflow, workflow.RegisterOptions{Name: workflows.SyncRegistrarsTypeName})
+	scheduledWorker.RegisterWorkflow(workflows.ReconcileRegistrars)
 	scheduledWorker.RegisterWorkflowWithOptions(workflows.EscrowIntakeSweepWorkflow, workflow.RegisterOptions{Name: workflows.EscrowIntakeSweepTypeName})
 
 	// Heavy Batch
@@ -186,7 +186,6 @@ func main() {
 	drainLifecycleWorker.RegisterWorkflow(workflows.ExpiryLoop)
 	drainLifecycleWorker.RegisterWorkflow(workflows.PurgeLoop)
 	drainLifecycleWorker.RegisterWorkflowWithOptions(workflows.RestoreWorkflow, workflow.RegisterOptions{Name: workflows.RestoreTypeName})
-	drainLifecycleWorker.RegisterWorkflowWithOptions(workflows.SyncRegistrarsWorkflow, workflow.RegisterOptions{Name: workflows.SyncRegistrarsTypeName})
 
 	// --- Activities Registration ---
 
@@ -237,9 +236,14 @@ func main() {
 		log.Printf("unified-worker TMCH feed not configured (TMCH_USERNAME/TMCH_PASSWORD unset); refresh-tmch does nothing")
 	}
 
-	// SyncSpec5 (Scheduled + Drain Data)
-	scheduledWorker.RegisterActivity(activities.SyncSpec5)
-	drainDataWorker.RegisterActivity(activities.SyncSpec5)
+	// The IANA registrar directory with the reconcile against it (ADR
+	// 0028), and the Specification 5 labels: fetched and stored on the
+	// worker's own database connection. A source set to off is not fetched.
+	directoryActs := activities.NewDirectoryActivities(db, reference.Config{
+		RegistrarsURL: referenceCfg.IANARegistrarsURL, Spec5URL: referenceCfg.ICANNSpec5URL,
+	})
+	scheduledWorker.RegisterActivity(directoryActs)
+	drainDataWorker.RegisterActivity(directoryActs)
 
 	// Escrow Import (Heavy Batch + Drain Data). The importer's driver has a
 	// pool apart from the GORM one; both come out of the same budget.
@@ -290,26 +294,6 @@ func main() {
 
 	// Registrar & Basic Lifecycle activities
 	// These are split between Scheduled/Lifecycle (new) and Drain Lifecycle (deprecated)
-
-	// Scheduled Registrar Activities
-	registrarActs := []interface{}{
-		activities.SyncIanaRegistrars,
-		activities.GetICANNRegistrars,
-		activities.CountRegistrars,
-		activities.GetIANARegistrars,
-		activities.DiffAndPlanRegistrars,
-		activities.MakeCreateRegistrarCommands,
-		activities.SetRegistrarStatus,
-		activities.SetRegistrarIANAStatus,
-		activities.BulkUpdateRegistrarStatuses,
-		activities.GetRegistrarListItems,
-		activities.CreateRegistrar,
-		activities.BulkCreateRegistrars,
-	}
-	for _, act := range registrarActs {
-		scheduledWorker.RegisterActivity(act)
-		drainLifecycleWorker.RegisterActivity(act)
-	}
 
 	// Lifecycle Basic Activities
 	lifecycleBasicActs := []interface{}{

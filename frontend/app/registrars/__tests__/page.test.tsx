@@ -94,11 +94,6 @@ describe('RegistrarsPage', () => {
     } as any);
 
     // Provide a default mock for start workflow used by SystemRegistrarsTab
-    vi.mocked(registrarHooks.useStartRegistrarSyncWorkflow).mockReturnValue({
-      mutateAsync: vi.fn(),
-      isPending: false,
-      isError: false,
-    } as any);
   });
 
   describe('Page Structure', () => {

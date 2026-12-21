@@ -159,11 +159,7 @@ linters:
       - linters: [errorlint]
         path: internal/application/services/dnssec_service\.go          # 5
       - linters: [errorlint]
-        path: internal/infrastructure/web/icannregistrars/getCreateCommands\.go  # 4
-      - linters: [errorlint]
         path: internal/application/commands/registrar_commands\.go      # 4
-      - linters: [errorlint]
-        path: internal/infrastructure/web/icannregistrars/readFile\.go   # 2
       - linters: [errorlint]
         path: cmd/cli/registrars/dbimporter/importRegistrarsDB\.go       # 2
 

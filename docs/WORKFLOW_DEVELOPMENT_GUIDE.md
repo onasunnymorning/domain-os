@@ -405,7 +405,7 @@ func RegisterLifecycleWorkflows(w worker.Worker, acts LifecycleActivities) {
     w.RegisterWorkflow(ExpiryLoop)
     w.RegisterWorkflow(PurgeLoop)
     w.RegisterWorkflowWithOptions(RestoreWorkflow, workflow.RegisterOptions{Name: RestoreTypeName})
-    w.RegisterWorkflowWithOptions(SyncRegistrarsWorkflow, workflow.RegisterOptions{Name: SyncRegistrarsTypeName})
+    w.RegisterWorkflow(ReconcileRegistrars)
 
     w.RegisterActivity(acts.CheckDomainCanAutoRenew)
     w.RegisterActivity(acts.GetExpiredDomainCount)
@@ -696,7 +696,7 @@ Prioritised list of improvements. Items marked 🟢 are low-effort/high-impact a
 | 1 | **Add replay tests** for all 8 workflows in CI | 1–2 days | Catches determinism violations before deployment |
 | 2 | **Fix schedule file naming swap** — `purgeSchedule.go` and `updateFXSchedule.go` have swapped variable prefixes | 10 min | Removes confusing code smell |
 | 3 | **Add `workflowcheck`** to CI pipeline | 30 min | Static analysis catches determinism issues at compile time |
-| 4 | **Add query handlers** to workflows that lack them (ExpiryLoop, PurgeLoop, RestoreWorkflow, SyncRegistrarsWorkflow, UpdateFX) | 2–3 hours | Better observability for all workflows |
+| 4 | **Add query handlers** to workflows that lack them (ExpiryLoop, PurgeLoop, RestoreWorkflow, UpdateFX) | 2–3 hours | Better observability for all workflows |
 
 ### 🟡 Priority 2 — Do Soon
 
@@ -705,7 +705,7 @@ Prioritised list of improvements. Items marked 🟢 are low-effort/high-impact a
 | 5 | **Extract modular worker registration** — per-domain `Register*()` functions | Half day | Cleaner PRs, easier code review, compile-time safety |
 | 6 | **Standardise workflow IDs** across REST controllers and schedules | 1–2 hours | Consistent naming for searching and correlation |
 | 7 | **Add approval attribution** to TLDCleanupWorkflow signal payload | 1–2 hours | Audit trail — who approved what |
-| 8 | **Add workflow unit tests** for untested workflows (ExpiryLoop, PurgeLoop, RestoreWorkflow, SyncRegistrarsWorkflow, EscrowStaging/Ingestion, UpdateFX) | 2–3 days | Close the testing gap |
+| 8 | **Add workflow unit tests** for untested workflows (ExpiryLoop, PurgeLoop, RestoreWorkflow, EscrowStaging/Ingestion, UpdateFX) | 2–3 days | Close the testing gap |
 
 ### 🔵 Priority 3 — When Needed
 

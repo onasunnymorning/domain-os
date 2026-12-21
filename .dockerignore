@@ -10,8 +10,6 @@ frontend/
 local/
 # docs/
 deploy/
-# Keep initdata for workers that need seed CSVs
-# initdata/
 temporal-certs/
 test/
 testdata/

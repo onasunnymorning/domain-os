@@ -56,7 +56,7 @@ This ensures that resource limits, poller counts, and scaling policies can be tu
 | SyncSpec5 | ~10 min | Scheduled | HTTP + DB | \`scheduled\` |
 | EventRelay | ~10 min | Scheduled (every 5 min) | DB + S3 | \`scheduled\` |
 | EventPrune | ~10 min | Scheduled (daily) | DB deletes | \`scheduled\` |
-| SyncRegistrars | ~5 min | Scheduled (daily) | HTTP + DB | \`scheduled\` |
+| ReconcileRegistrars | ~1 min | Scheduled (daily) | HTTP fetch + DB | \`scheduled\` |
 | Spec5Sweep | ~10 min | Ad-hoc | DB + S3 | \`scheduled\` |
 | TombstoneBackfill | ~30 min | Ad-hoc | DB scan + writes | \`lifecycle\` |
 | ExpiryLoop | ~30 min | Scheduled (hourly) | DB updates | \`lifecycle\` |
