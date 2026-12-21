@@ -7,7 +7,7 @@
 | **Category** | `data-pipeline` |
 | **Tags** | `data`, `escrow`, `import` |
 | **Trigger** | `API` |
-| **Human-in-the-Loop** | `Yes` — signals: `ProvideRegistrarOverrides`, `SkipRegistrarOverrides`, `ConfirmEscrowImport` |
+| **Human-in-the-Loop** | `Yes` — signals: `ProvideRegistrarOverrides`, `SkipRegistrarOverrides`, `AcknowledgeRegistrarReadiness`, `ConfirmEscrowImport` |
 | **Launchpad Card** | `Yes` |
 
 ## Overview
@@ -32,7 +32,7 @@ flowchart TD
         S3b["⏸️ <b>Await Registrar Overrides</b>\nUser provides mappings or skips"]
         S3c["🔗 <b>Re-resolve Registrars</b>\nWith overrides merged"]
         S4["✅ <b>Apply Registrar Mappings</b>\nSwap codes with system IDs in staged.db"]
-        S5["🧪 <b>QA Staged DB</b>\nRun 7 automated check queries"]
+        S5["🧪 <b>QA Staged DB</b>\nRun the automated check queries"]
         S5Q{"QA checks\npassed?"}
 
         S0 --> S1 --> S1b --> S2 --> S2b --> S3 --> S3Q
@@ -47,7 +47,13 @@ flowchart TD
         PAUSE["⏸️ <b>Pause & Wait for Signal</b>\nExpose staged.db download\n& QA Report Viewer in UI"]
         SIG{"ConfirmEscrowImport\nSignal Value?"}
         
-        S5Q -- "Yes" --> PAUSE
+        ACKQ{"Registrars provisioned\nor not connected?"}
+        ACK["⏸️ <b>Await Registrar Readiness Acknowledgement</b>\nAcknowledgeRegistrarReadiness"]
+
+        S5Q -- "Yes" --> ACKQ
+        ACKQ -- "No" --> PAUSE
+        ACKQ -- "Yes" --> ACK
+        ACK -- "true" --> PAUSE
         PAUSE --> SIG
     end
 
@@ -160,7 +166,7 @@ type EscrowImportResult struct {
 - **Activity**: `ResolveRegistrars`
 - **Timeout**: Start-to-close 2h, Schedule-to-close 4h, Heartbeat 5m
 - **Retry**: Max 5 attempts, backoff coefficient 2.0
-- **Description**: Inspects registrar codes in `ryde.db` and attempts to match them with system registrars using a 3-tier strategy: (1) manual overrides, (2) auto-map by GurID, (3) auto-map by name. Manual mappings can be provided via `registrarOverrides` in workflow params or via the `ProvideRegistrarOverrides` signal.
+- **Description**: Inspects registrar codes in `ryde.db` and attempts to match them with system registrars using a 4-tier strategy: (1) manual overrides, (2) auto-map by GurID, (2b) provision from the directory of IANA registrars, (3) auto-map by name. Tier 2b ([ADR 0028](../../../docs/adr/0028-registrar-directory-and-connection.md)): when the deposit names an IANA ID that no registrar here has, and the registrar holds a domain, host or contact, the activity calls `POST /registrars/provision` with the email and address the deposit holds for it. If the directory lists the ID, the registrar is created `provisioned` (a sponsor of record, no users, no credentials) and reported in `provisionedRegistrars`. If the ID is not in the directory, is reserved, or the deposit's details are missing or refused, the registrar stays unmapped with a `provisionNote` saying why. Manual mappings can be provided via `registrarOverrides` in workflow params or via the `ProvideRegistrarOverrides` signal.
 
 ### 4b. Await Registrar Overrides (Conditional HITL)
 - **Signal**: `ProvideRegistrarOverrides` (payload: `map[string]interface{}`) or `SkipRegistrarOverrides` (payload: `bool`)
@@ -178,7 +184,13 @@ type EscrowImportResult struct {
 - **Activity**: `QAStagedDatabase`
 - **Timeout**: Start-to-close 2h, Schedule-to-close 4h, Heartbeat 5m
 - **Retry**: Max 5 attempts, backoff coefficient 2.0
-- **Description**: Runs 7 automated database check queries. Creates the `qa-report.json` report. If any check with `error` severity fails, ingestion is blocked and the workflow completes with `QAPassed=false` (phase `qa_failed`). This is an application-level outcome, not a workflow error — the result contains the QA Report key and Staged DB key so operators can inspect and fix the data.
+- **Description**: Runs the automated database check queries, and reads from the admin API which sponsoring registrars are connected. Creates the `qa-report.json` report. If any check with `error` severity fails, ingestion is blocked and the workflow completes with `QAPassed=false` (phase `qa_failed`). This is an application-level outcome, not a workflow error — the result contains the QA Report key and Staged DB key so operators can inspect and fix the data.
+
+### 6b. Await Registrar Readiness Acknowledgement (Conditional HITL)
+- **Signal**: `AcknowledgeRegistrarReadiness` (payload: `bool`)
+- **Phase**: `pending_acknowledgement`
+- **Condition**: Only when QA passed and one of its two `acknowledge`-severity checks found something: `registrars_provisioned_by_import` (registrars this import created from the directory, with the name the deposit gives each, so a wrong IANA ID in a deposit shows) or `sponsors_not_connected` (registrars that sponsor domains in the import and are not `connected`, read from the admin API when QA runs).
+- **Description**: Importing under a registrar that cannot log in over EPP is allowed, as a decision. The findings are in the workflow state (`acknowledgements`) and the QA report. `true` moves on to the confirmation and is recorded as `acknowledged`; `false` ends the import with nothing ingested (phase `aborted`). `ConfirmEscrowImport` does not stand in for it.
 
 ### 7. Await Confirmation (HITL)
 - **Signal**: `ConfirmEscrowImport`
@@ -248,6 +260,7 @@ type EscrowImportResult struct {
 |-------------|-------------|-------|-------------|
 | `ProvideRegistrarOverrides` | `map[string]interface{}` | `pending_registrar_overrides` | Operator provides registrar code → system ID mappings. Merged with existing overrides and triggers a re-run of `ResolveRegistrars`. |
 | `SkipRegistrarOverrides` | `bool` | `pending_registrar_overrides` | Operator skips the override step. The workflow continues with the current (potentially incomplete) mappings. |
+| `AcknowledgeRegistrarReadiness` | `bool` | `pending_acknowledgement` | Accepts (`true`) or declines (`false`) importing under registrars the import provisioned or that are not connected. Only asked for when QA found any. |
 | `ConfirmEscrowImport` | `bool` | `pending_confirmation` | Sent by the user to approve (`true`) or cancel (`false`) the import execution. |
 
 ## Query Handlers

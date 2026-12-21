@@ -92,6 +92,101 @@ func (s *EscrowImportWorkflowTestSuite) Test_EscrowImport_Success() {
 	s.Equal(int64(3), summary.IngestedCounts["ds_records_skipped"])
 }
 
+// stagedWithFindingsToAcknowledge mocks the staging phase of an import whose
+// QA passes and asks for an acknowledgement: it provisioned a registrar.
+func (s *EscrowImportWorkflowTestSuite) stagedWithFindingsToAcknowledge() []activities.QAAcknowledgement {
+	var acts *activities.EscrowImportActivities
+	findings := []activities.QAAcknowledgement{
+		{Rule: "registrars_provisioned_by_import", Message: "The import provisioned 1 registrar(s)", AffectedCount: 1},
+		{Rule: "sponsors_not_connected", Message: "1 of 2 sponsoring registrar(s) are not connected", AffectedCount: 1},
+	}
+	s.env.OnActivity(acts.ValidateEscrowSource, mock.Anything, mock.Anything).Return(activities.ValidateEscrowSourceResult{Exists: true}, nil)
+	s.env.OnActivity(acts.ParseAndExtractAssets, mock.Anything, mock.Anything).Return(activities.ParseAndExtractAssetsResult{
+		RunPrefix: "escrow/com/20260624/test-wf",
+		AssetKeys: map[string]string{"domains": "escrow/com/20260624/test-wf/domains.csv"},
+	}, nil)
+	s.env.OnActivity(acts.BuildStagingDatabase, mock.Anything, mock.Anything).Return(activities.BuildStagingDatabaseResult{DBKey: "escrow/com/20260624/test-wf/ryde.db"}, nil)
+	s.env.OnActivity(acts.ResolveRegistrars, mock.Anything, mock.Anything).Return(activities.ResolveRegistrarsResult{
+		DBKey:                 "escrow/com/20260624/test-wf/ryde.db",
+		ProvisionedRegistrars: []activities.ProvisionedRegistrar{{EscrowID: "E1", Name: "New Registrar", GurID: 1234, ClID: "1234-new", DomainCount: 2}},
+	}, nil)
+	s.env.OnActivity(acts.ApplyRegistrarMappings, mock.Anything, mock.Anything).Return(activities.ApplyRegistrarMappingsResult{StagedDBKey: "escrow/com/20260624/test-wf/staged.db"}, nil)
+	s.env.OnActivity(acts.QAStagedDatabase, mock.Anything, mock.Anything).Return(activities.QAStagedDatabaseResult{
+		Passed: true, QAReportKey: "escrow/com/20260624/test-wf/qa-report.json", Acknowledge: findings,
+	}, nil)
+	return findings
+}
+
+func (s *EscrowImportWorkflowTestSuite) importState() EscrowImportState {
+	val, err := s.env.QueryWorkflow("state")
+	s.Require().NoError(err)
+	var state EscrowImportState
+	s.Require().NoError(val.Get(&state))
+	return state
+}
+
+// An import that provisioned a registrar, or would put domains under one
+// that is not connected, is ingested once it is acknowledged and confirmed.
+// The signals are sent early and wait in their channels, as in the tests
+// above.
+func (s *EscrowImportWorkflowTestSuite) Test_EscrowImport_WaitsForRegistrarAcknowledgement() {
+	var acts *activities.EscrowImportActivities
+	findings := s.stagedWithFindingsToAcknowledge()
+
+	s.env.OnActivity(acts.IngestContacts, mock.Anything, mock.Anything).Return(activities.IngestContactsResult{}, nil)
+	s.env.OnActivity(acts.ValidateRegistrantRefs, mock.Anything, mock.Anything).Return(activities.ValidateRegistrantRefsResult{}, nil)
+	s.env.OnActivity(acts.IngestHosts, mock.Anything, mock.Anything).Return(activities.IngestHostsResult{}, nil)
+	s.env.OnActivity(acts.IngestDomains, mock.Anything, mock.Anything).Return(activities.IngestDomainsResult{}, nil)
+	s.env.OnActivity(acts.IngestNNDNs, mock.Anything, mock.Anything).Return(activities.IngestNNDNsResult{}, nil)
+	s.env.OnActivity(acts.LinkDomainHosts, mock.Anything, mock.Anything).Return(activities.LinkDomainHostsResult{}, nil)
+	s.env.OnActivity(acts.AccreditRegistrars, mock.Anything, mock.Anything).Return(activities.AccreditRegistrarsResult{}, nil)
+	s.env.OnActivity(acts.PersistImportSummary, mock.Anything, mock.Anything).Return(activities.PersistImportSummaryResult{}, nil)
+	s.env.OnActivity(acts.VerifyIngestion, mock.Anything, mock.Anything).Return(activities.VerifyIngestionResult{Passed: true}, nil)
+
+	s.env.RegisterDelayedCallback(func() {
+		s.env.SignalWorkflow("AcknowledgeRegistrarReadiness", true)
+		s.env.SignalWorkflow("ConfirmEscrowImport", true)
+	}, time.Millisecond*50)
+
+	s.env.ExecuteWorkflow(EscrowImportWorkflow, EscrowImportParams{TLD: "com", ObjectKey: "uploads/com-escrow.xml"})
+	s.Require().True(s.env.IsWorkflowCompleted())
+	s.Require().NoError(s.env.GetWorkflowError())
+
+	var result EscrowImportResult
+	s.Require().NoError(s.env.GetWorkflowResult(&result))
+	s.True(result.Confirmed)
+	s.True(result.Acknowledged)
+	s.Equal(findings, result.Acknowledgements)
+	s.Equal("1234-new", result.ProvisionedRegistrars[0].ClID)
+	state := s.importState()
+	s.Equal("completed", state.Phase)
+	s.True(state.Acknowledged)
+	s.Equal(findings, state.Acknowledgements)
+}
+
+// Declining the acknowledgement ends the import with nothing ingested, and
+// a confirmation does not stand in for it: no ingest activity is mocked, so
+// one that ran would fail the test.
+func (s *EscrowImportWorkflowTestSuite) Test_EscrowImport_RegistrarAcknowledgementDeclined() {
+	s.stagedWithFindingsToAcknowledge()
+	s.env.RegisterDelayedCallback(func() {
+		s.env.SignalWorkflow("ConfirmEscrowImport", true)
+		s.env.SignalWorkflow("AcknowledgeRegistrarReadiness", false)
+	}, time.Millisecond*50)
+
+	s.env.ExecuteWorkflow(EscrowImportWorkflow, EscrowImportParams{TLD: "com", ObjectKey: "uploads/com-escrow.xml"})
+	s.Require().True(s.env.IsWorkflowCompleted())
+	s.Require().NoError(s.env.GetWorkflowError())
+
+	var result EscrowImportResult
+	s.Require().NoError(s.env.GetWorkflowResult(&result))
+	s.True(result.QAPassed)
+	s.False(result.Confirmed)
+	s.False(result.Acknowledged)
+	s.Len(result.ProvisionedRegistrars, 1)
+	s.Equal("aborted", s.importState().Phase)
+}
+
 func (s *EscrowImportWorkflowTestSuite) Test_EscrowImport_QAFails_Blocked() {
 	var acts *activities.EscrowImportActivities
 

@@ -27,7 +27,7 @@ import { getStorageDownloadURL } from '@/lib/api/workflows';
 interface QACheck {
   rule: string;
   description: string;
-  severity: 'error' | 'warning' | 'info';
+  severity: 'error' | 'acknowledge' | 'warning' | 'info';
   passed: boolean;
   affectedCount: number;
   message: string;
@@ -55,6 +55,7 @@ function severityIcon(severity: string, passed: boolean) {
   switch (severity) {
     case 'error':
       return <XCircle className="size-3.5 text-destructive shrink-0" />;
+    case 'acknowledge':
     case 'warning':
       return <AlertTriangle className="size-3.5 text-warning shrink-0" />;
     default:
@@ -66,6 +67,7 @@ function severityBg(severity: string, passed: boolean) {
   if (passed && severity !== 'info') return '';
   switch (severity) {
     case 'error':   return 'bg-destructive/5';
+    case 'acknowledge':
     case 'warning': return 'bg-warning/5';
     default:        return 'bg-info/5';
   }
@@ -236,13 +238,16 @@ export function QAReportViewer({ s3Key }: { s3Key: string }) {
   }
 
   const failedErrors   = report.checks.filter((c) => !c.passed && c.severity === 'error');
+  // A failed 'acknowledge' check leaves the gate open and has to be accepted
+  // before the pipeline goes on (ADR 0028).
+  const toAcknowledge  = report.checks.filter((c) => !c.passed && c.severity === 'acknowledge');
   const failedWarnings = report.checks.filter((c) => !c.passed && c.severity === 'warning');
   const infoChecks     = report.checks.filter((c) => c.severity === 'info' && c.affectedCount > 0);
   const passedChecks   = report.checks.filter(
     (c) => c.passed && !(c.severity === 'info' && c.affectedCount > 0)
   );
 
-  const allTopChecks = [...failedErrors, ...failedWarnings, ...infoChecks];
+  const allTopChecks = [...failedErrors, ...toAcknowledge, ...failedWarnings, ...infoChecks];
 
   return (
     <div className="space-y-2">
@@ -255,6 +260,11 @@ export function QAReportViewer({ s3Key }: { s3Key: string }) {
               {failedErrors.length} error{failedErrors.length !== 1 ? 's' : ''}
             </Badge>
           )}
+          {toAcknowledge.length > 0 && (
+            <Badge variant="secondary" className="text-[10px] px-1.5 py-0 text-warning">
+              {toAcknowledge.length} to acknowledge
+            </Badge>
+          )}
           {failedWarnings.length > 0 && (
             <Badge variant="secondary" className="text-[10px] px-1.5 py-0 text-warning">
               {failedWarnings.length} warning{failedWarnings.length !== 1 ? 's' : ''}
@@ -265,7 +275,7 @@ export function QAReportViewer({ s3Key }: { s3Key: string }) {
               {infoChecks.length} info
             </Badge>
           )}
-          {failedErrors.length === 0 && failedWarnings.length === 0 && infoChecks.length === 0 && (
+          {allTopChecks.length === 0 && (
             <Badge variant="default" className="text-[10px] px-1.5 py-0">All passed</Badge>
           )}
         </div>

@@ -104,6 +104,8 @@ export interface UnmappedRegistrar {
   suggestedVoice?: string;
   suggestedUrl?: string;
   suggestedPostal?: UnmappedRegistrarPostalInfo[];
+  /** Why the import did not provision the registrar from the IANA directory, when it tried. */
+  provisionNote?: string;
 }
 
 interface RegistrarOverrideFormProps {
@@ -674,8 +676,11 @@ export function RegistrarOverrideForm({
                       )}
                     >
                       <td className="px-2 py-1.5 font-mono">{r.escrowId}</td>
-                      <td className="px-2 py-1.5 truncate max-w-[140px]" title={r.name}>
+                      <td className="px-2 py-1.5 truncate max-w-[140px]" title={r.provisionNote ? `${r.name}: ${r.provisionNote}` : r.name}>
                         {r.name}
+                        {r.provisionNote && (
+                          <span className="block truncate text-[10px] text-muted-foreground">{r.provisionNote}</span>
+                        )}
                       </td>
                       <td className="px-2 py-1.5 text-right tabular-nums">{r.gurId}</td>
                       <td className="px-2 py-1.5 text-right tabular-nums">
@@ -776,8 +781,11 @@ export function RegistrarOverrideForm({
                   {emptyRegistrars.map((r) => (
                     <tr key={r.escrowId} className="hover:bg-muted/20">
                       <td className="px-2 py-1.5 font-mono">{r.escrowId}</td>
-                      <td className="px-2 py-1.5 truncate max-w-[140px]" title={r.name}>
+                      <td className="px-2 py-1.5 truncate max-w-[140px]" title={r.provisionNote ? `${r.name}: ${r.provisionNote}` : r.name}>
                         {r.name}
+                        {r.provisionNote && (
+                          <span className="block truncate text-[10px] text-muted-foreground">{r.provisionNote}</span>
+                        )}
                       </td>
                       <td className="px-2 py-1.5 text-right tabular-nums">{r.gurId}</td>
                       <td className="px-2 py-1.5 text-right tabular-nums">

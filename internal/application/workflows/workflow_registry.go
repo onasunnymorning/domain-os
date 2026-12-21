@@ -57,6 +57,7 @@ func GetWorkflowRegistry() []WorkflowMeta {
 				{Key: "await-registrar-overrides", Label: "Await Registrar Overrides"},
 				{Key: "apply-registrar-mappings", Label: "Apply Registrar Mappings", ActivityName: "ApplyRegistrarMappings"},
 				{Key: "qa-staged-database", Label: "QA Staged Database", ActivityName: "QAStagedDatabase"},
+				{Key: "await-registrar-acknowledgement", Label: "Await Registrar Readiness Acknowledgement"},
 				{Key: "await-confirmation", Label: "Await Ingest Confirmation"},
 				{Key: "ingest-contacts", Label: "Ingest Contacts", ActivityName: "IngestContacts"},
 				{Key: "validate-registrant-refs", Label: "Validate Contact References", ActivityName: "ValidateRegistrantRefs"},
