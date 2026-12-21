@@ -94,6 +94,9 @@ func AutoMigrate(db *gorm.DB) error {
 		&ReferenceRootTLDRecord{},
 		&ReferenceGTLDApplicationRecord{},
 		&ReferencePublicSuffixRecord{},
+		&RegistryReportFileRecord{},
+		&RegistryReportFactRecord{},
+		&RegistryReportOriginalRecord{},
 	)
 	if err != nil {
 		return err
@@ -134,6 +137,9 @@ func AutoMigrate(db *gorm.DB) error {
 		return err
 	}
 	if err := ensureRDAPPublicationForeignKeys(db); err != nil {
+		return err
+	}
+	if err := ensureRegistryReportPublishedIndex(db); err != nil {
 		return err
 	}
 
