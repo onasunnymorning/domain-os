@@ -1,0 +1,106 @@
+'use client';
+
+import Link from 'next/link';
+import { ExternalLink } from 'lucide-react';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Skeleton } from '@/components/ui/skeleton';
+import { useTLDReference } from '@/lib/hooks/useReference';
+import { ianaRootUrl, icannAgreementUrl, isReferenceLookupName, sameOperatorName } from '@/lib/utils/reference';
+import { GTLDContractFacts, GTLDContractStateBadge, ReferenceSourceLine } from './GTLDContractFacts';
+
+interface TLDEcosystemCardProps {
+  /** The TLD's name as the registry stores it. */
+  tld: string;
+  /** The name of the operator the registry has for the TLD, to compare with ICANN's. */
+  operatorName?: string;
+}
+
+function External({ href, children }: { href: string; children: React.ReactNode }) {
+  return (
+    <a
+      href={href}
+      target="_blank"
+      rel="noopener noreferrer"
+      className="inline-flex items-center gap-1 text-xs text-primary hover:underline"
+    >
+      {children}
+      <ExternalLink className="h-3 w-3" />
+    </a>
+  );
+}
+
+/**
+ * What the outside world publishes about a TLD the registry runs, beside the
+ * registry's own record (ADR 0027). Each fact is labelled with its source and
+ * age. It is a copy for reference: nothing on this card changes the TLD.
+ */
+export function TLDEcosystemCard({ tld, operatorName }: TLDEcosystemCardProps) {
+  const name = tld.trim().toLowerCase();
+  const lookable = isReferenceLookupName(name);
+  const { data, isLoading, error } = useTLDReference(name, lookable);
+  const contract = data?.gtldContract ?? null;
+  const differs =
+    !!contract?.registryOperator && !!operatorName && !sameOperatorName(operatorName, contract.registryOperator);
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="flex flex-wrap items-center gap-2">
+          Ecosystem
+          {contract && <GTLDContractStateBadge contract={contract} />}
+        </CardTitle>
+        <CardDescription className="max-w-prose">
+          What ICANN publishes about .{tld}, as this registry last fetched it. For reference only: the registry&apos;s own
+          record above is what it acts on.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        {!lookable ? (
+          <p className="text-sm text-muted-foreground">
+            .{tld} is a zone below a top-level domain. ICANN&apos;s list covers top-level domains only.
+          </p>
+        ) : isLoading ? (
+          <div className="space-y-2">
+            <Skeleton className="h-4 w-64" />
+            <Skeleton className="h-4 w-48" />
+          </div>
+        ) : error || !data ? (
+          <p className="text-sm text-muted-foreground">The reference data could not be read.</p>
+        ) : !data.icannGtlds ? (
+          <p className="text-sm text-muted-foreground">
+            ICANN&apos;s list of contracted gTLDs has not been fetched yet. See{' '}
+            <Link href="/reference" className="text-primary hover:underline">
+              Reference Data
+            </Link>
+            .
+          </p>
+        ) : (
+          <>
+            {contract ? (
+              <>
+                <GTLDContractFacts contract={contract} />
+                {differs && (
+                  <p className="text-xs text-warning">
+                    ICANN names {contract.registryOperator} as the operator; this registry has {operatorName}.
+                  </p>
+                )}
+              </>
+            ) : (
+              <p className="text-sm text-muted-foreground">
+                Not in ICANN&apos;s list of contracted gTLDs. Country-code TLDs have no agreement with ICANN and are not
+                listed.
+              </p>
+            )}
+            <ReferenceSourceLine status={data.icannGtlds} className="text-xs text-muted-foreground" />
+          </>
+        )}
+        {lookable && (
+          <div className="flex flex-wrap gap-x-5 gap-y-1 border-t pt-4">
+            {contract && <External href={icannAgreementUrl(name)}>Registry Agreement at ICANN</External>}
+            <External href={ianaRootUrl(name)}>Root zone record at IANA</External>
+          </div>
+        )}
+      </CardContent>
+    </Card>
+  );
+}

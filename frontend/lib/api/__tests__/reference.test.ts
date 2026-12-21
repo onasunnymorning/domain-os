@@ -1,0 +1,57 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { apiClient } from '../client';
+import { referenceApi } from '../reference';
+
+vi.mock('../client', () => ({
+  apiClient: {
+    get: vi.fn(),
+    post: vi.fn(),
+  },
+}));
+
+const get = vi.mocked(apiClient.get);
+const post = vi.mocked(apiClient.post);
+
+describe('referenceApi', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('reads the sources out of the status envelope', async () => {
+    get.mockResolvedValue({ data: { sources: [{ source: 'icann-gtlds', enabled: true, stored: null }] } });
+    await expect(referenceApi.status()).resolves.toEqual([{ source: 'icann-gtlds', enabled: true, stored: null }]);
+    expect(get).toHaveBeenCalledWith('/reference');
+  });
+
+  it('escapes the TLD name in the lookup path', async () => {
+    get.mockResolvedValue({ data: { name: 'xn--3ds443g', gtldContract: null, icannGtlds: null } });
+    await referenceApi.lookupTLD('在线');
+    expect(get).toHaveBeenCalledWith('/reference/tlds/%E5%9C%A8%E7%BA%BF');
+  });
+
+  it('passes the search and page to the operator search and never returns a missing list', async () => {
+    get.mockResolvedValue({ data: { Meta: { PageSize: 5 } } });
+    const page = await referenceApi.searchOperators({ search: 'veri', pagesize: 5 });
+    expect(get).toHaveBeenCalledWith('/reference/operators', { params: { search: 'veri', pagesize: 5 } });
+    expect(page.Data).toEqual([]);
+  });
+
+  it('returns the result of a refresh', async () => {
+    const result = { startedAt: 'a', completedAt: 'b', sources: [{ source: 'icann-gtlds', outcome: 'refreshed' }] };
+    post.mockResolvedValue({ data: result });
+    await expect(referenceApi.refresh()).resolves.toEqual(result);
+    expect(post).toHaveBeenCalledWith('/reference/refresh');
+  });
+
+  it('returns the per-source result when a source failed (502), so the caller can say which', async () => {
+    const result = { startedAt: 'a', completedAt: 'b', sources: [{ source: 'icann-gtlds', outcome: 'failed', error: 'timeout' }] };
+    post.mockRejectedValue({ response: { status: 502, data: { error: 'icann-gtlds: timeout', result } } });
+    await expect(referenceApi.refresh()).resolves.toEqual(result);
+  });
+
+  it('still throws when the refresh was refused', async () => {
+    const refused = { response: { status: 403, data: { error: 'this action requires the registry:policy:admin permission' } } };
+    post.mockRejectedValue(refused);
+    await expect(referenceApi.refresh()).rejects.toBe(refused);
+  });
+});
