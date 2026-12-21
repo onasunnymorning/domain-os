@@ -28,12 +28,11 @@ var sentinelBacklog = map[string]int{
 	// Infrastructure adapters whose refusals nothing above them matches by
 	// sentinel yet. Each becomes a domain sentinel the day a caller needs
 	// errors.Is on it.
-	"internal/infrastructure/dns/resolver.go":                       4,
-	"internal/infrastructure/db/postgres/schema_version.go":         3,
-	"internal/infrastructure/api/mosapi/mosapiClient.go":            3,
-	"internal/infrastructure/web/ianaregistrars/iana_repository.go": 1,
-	"internal/infrastructure/passwordhash/argon2id.go":              1,
-	"internal/infrastructure/db/postgres/errors.go":                 1,
+	"internal/infrastructure/dns/resolver.go":               4,
+	"internal/infrastructure/db/postgres/schema_version.go": 3,
+	"internal/infrastructure/api/mosapi/mosapiClient.go":    3,
+	"internal/infrastructure/passwordhash/argon2id.go":      1,
+	"internal/infrastructure/db/postgres/errors.go":         1,
 	// Application services: escrow and RDE tooling, sync, transfers.
 	"internal/application/services/escrow_service.go":          4,
 	"internal/application/services/sync_service.go":            1,

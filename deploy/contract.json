@@ -1,6 +1,6 @@
 {
   "schema_version": "4",
-  "generated": "2026-12-21T02:20:36Z",
+  "generated": "2026-12-21T12:53:30Z",
   "services": {
     "admin-api": {
       "image": "gprins/domain-os-api",
@@ -328,6 +328,16 @@
             "name": "IANA_RDAP_INTERVAL",
             "default": "168h",
             "description": "How old a TLD's record from IANA's RDAP service may get before refresh-reference-data fetches it again (Go duration, at least 24h). Set to off to disable the source, as IANA_RDAP_URL=off does. The API reads it only to report whether the source is on, so set it the same for both"
+          },
+          {
+            "name": "IANA_REGISTRARS_URL",
+            "default": "https://www.iana.org/assignments/registrar-ids/registrar-ids.xml",
+            "description": "Where IANA publishes registrar-ids.xml, the registry of registrar IDs and their accreditation status (public). Set to off to disable the source: syncing the IANA registrar list then fails with a message that says so"
+          },
+          {
+            "name": "ICANN_SPEC5_URL",
+            "default": "https://www.icann.org/sites/default/files/packages/reserved-names/ReservedNames.xml",
+            "description": "Where ICANN publishes ReservedNames.xml, the reserved names of Specification 5 of the Registry Agreement (public). Set to off to disable the source: syncing the Spec 5 labels then fails with a message that says so"
           },
           {
             "name": "ESCROW_CUSTODY_BACKEND",

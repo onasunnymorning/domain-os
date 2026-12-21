@@ -58,7 +58,7 @@ func (s *SyncService) SetFXRatesSource(src FXRatesSource) {
 // Use this when the system is initialized, after that only when ICANN notifies you of an update to the XML registry
 func (s *SyncService) RefreshSpec5Labels(ctx context.Context) error {
 	// Get the list of labels from the ICANN XML registry
-	labels, err := s.IcannRepository.ListSpec5Labels()
+	labels, err := s.IcannRepository.ListSpec5Labels(ctx)
 	if err != nil {
 		return err
 	}
@@ -76,7 +76,7 @@ func (s *SyncService) RefreshSpec5Labels(ctx context.Context) error {
 // Or you receive a termination notice from ICANN for a registrar
 func (s *SyncService) RefreshIANARegistrars(ctx context.Context) error {
 	// Get the list of registrars from the IANA XML registry
-	registrars, err := s.IanaRepository.ListRegistrars()
+	registrars, err := s.IanaRepository.ListRegistrars(ctx)
 	if err != nil {
 		return err
 	}

@@ -107,3 +107,17 @@ func TestLoadReference_IANA(t *testing.T) {
 	assert.Equal(t, MinReferenceRDAPInterval, cfg.RootRDAPInterval)
 	assert.Equal(t, "https://rdap.mirror.example", cfg.RootRDAPURL)
 }
+
+func TestLoadReference_RegistrarsAndSpec5(t *testing.T) {
+	t.Setenv("IANA_REGISTRARS_URL", "")
+	t.Setenv("ICANN_SPEC5_URL", "")
+	cfg, _ := LoadReference()
+	assert.Equal(t, DefaultIANARegistrarsURL, cfg.IANARegistrarsURL)
+	assert.Equal(t, DefaultICANNSpec5URL, cfg.ICANNSpec5URL)
+
+	t.Setenv("IANA_REGISTRARS_URL", " https://mirror.example/registrar-ids.xml ")
+	t.Setenv("ICANN_SPEC5_URL", "off")
+	cfg, _ = LoadReference()
+	assert.Equal(t, "https://mirror.example/registrar-ids.xml", cfg.IANARegistrarsURL)
+	assert.Empty(t, cfg.ICANNSpec5URL, "each source is turned off on its own")
+}

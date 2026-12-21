@@ -97,7 +97,7 @@ Rules that keep the two apart:
   `spec5_labels` table is refreshed by `SyncSpec5` from ICANN's
   [`ReservedNames.xml`](https://www.icann.org/sites/default/files/packages/reserved-names/ReservedNames.xml)
   plus hardcoded lists in
-  [`icannspec5/`](../../internal/infrastructure/web/icannspec5/).
+  [`reference/`](../../internal/infrastructure/reference/) (`spec5_*.go`).
   - Each label's `Type` is either the XML registry id (`IOC`, `red-cross1`,
     `red-cross2`, `red-cross-international`, `IGOs`, `IGOs-2`) or a section
     tag from the **2013** RA numbering (`spec5_1`, `spec5_2`, `spec5_4`,
