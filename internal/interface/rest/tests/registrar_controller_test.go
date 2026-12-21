@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/onasunnymorning/domain-os/internal/application/commands"
+	"github.com/onasunnymorning/domain-os/internal/infrastructure/db/postgres"
 	"github.com/onasunnymorning/domain-os/internal/interface/rest"
 	"github.com/onasunnymorning/domain-os/internal/interface/rest/response"
 	"github.com/onasunnymorning/domain-os/pkg/domain/entities"
@@ -131,6 +132,49 @@ var _ = Describe("RegistrarController", Ordered, func() {
 		rar = entities.Registrar{}
 		Expect(DecodeJSON(api.GET("/registrars/"+createdID), &rar)).To(Succeed())
 		Expect(rar.IsConnected()).To(BeTrue(), "a refused state changes nothing")
+	})
+
+	It("provisions a registrar from the directory, once", func() {
+		entries := []postgres.IANARegistrar{
+			{GurID: 880001, Name: "Directory Registrar Ltd", Status: "Accredited", RdapURL: "https://rdap.directory-registrar.com/"},
+			{GurID: 880002, Name: "Reserved for something", Status: "Reserved"},
+		}
+		Expect(api.DB.Create(&entries).Error).To(Succeed())
+		DeferCleanup(func() {
+			api.DB.Where("gur_id IN ?", []int{880001, 880002}).Delete(&postgres.IANARegistrar{})
+			api.DB.Where("gur_id = ?", 880001).Delete(&postgres.Registrar{})
+		})
+		body := func(gurID int, connection string) map[string]any {
+			return map[string]any{
+				"GurID": gurID, "Email": "abuse@directory-registrar.com", "Connection": connection,
+				"PostalInfo": []any{map[string]any{"Type": "int", "Address": map[string]any{"City": "Amsterdam", "CC": "NL"}}, nil},
+			}
+		}
+
+		resp := api.POST("/registrars/provision", body(880001, "onboarding"))
+		Expect(resp.Code).To(Equal(http.StatusCreated), resp.Body.String())
+		var rar entities.Registrar
+		Expect(DecodeJSON(resp, &rar)).To(Succeed())
+		Expect(rar.ClID.String()).To(Equal("880001-directory"))
+		Expect(rar.Name).To(Equal("Directory Registrar Ltd"))
+		Expect(rar.GurID).To(Equal(880001))
+		Expect(rar.Status).To(Equal(entities.RegistrarStatusOK))
+		Expect(rar.IANAStatus).To(Equal(entities.IANARegistrarStatusAccredited))
+		Expect(rar.Connection).To(Equal(entities.RegistrarConnectionOnboarding))
+		Expect(rar.RdapBaseURL.String()).To(Equal("https://rdap.directory-registrar.com/"))
+
+		// Again: the registrar that exists comes back untouched.
+		resp = api.POST("/registrars/provision", body(880001, "provisioned"))
+		Expect(resp.Code).To(Equal(http.StatusOK), resp.Body.String())
+		rar = entities.Registrar{}
+		Expect(DecodeJSON(resp, &rar)).To(Succeed())
+		Expect(rar.Connection).To(Equal(entities.RegistrarConnectionOnboarding))
+
+		Expect(api.POST("/registrars/provision", body(880003, "")).Code).To(Equal(http.StatusNotFound), "not in the directory")
+		Expect(api.POST("/registrars/provision", body(880002, "")).Code).To(Equal(http.StatusConflict), "a reserved ID")
+		Expect(api.POST("/registrars/provision", body(880001, "connected")).Code).To(Equal(http.StatusBadRequest), "never provisioned as connected")
+		Expect(api.POST("/registrars/provision", map[string]any{"GurID": 880001}).Code).To(Equal(http.StatusBadRequest), "the details are required")
+		Expect(api.GET("/ianaregistrars/880003").Code).To(Equal(http.StatusNotFound))
 	})
 
 	It("should delete the created registrar", func() {

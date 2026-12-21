@@ -18,14 +18,105 @@ import (
 type RegistrarService struct {
 	registrarRepository repositories.RegistrarRepository
 	eventPublisher      repositories.EventPublisher
+	// directory is the IANA registrar list registrars are provisioned
+	// from; nil where nothing provisions (WithRegistrarDirectory).
+	directory repositories.IANARegistrarRepository
+}
+
+// RegistrarServiceOption configures a RegistrarService.
+type RegistrarServiceOption func(*RegistrarService)
+
+// WithRegistrarDirectory gives the service the directory of IANA registrars
+// that ProvisionFromDirectory reads (ADR 0028).
+func WithRegistrarDirectory(directory repositories.IANARegistrarRepository) RegistrarServiceOption {
+	return func(s *RegistrarService) { s.directory = directory }
 }
 
 // NewRegistrarService creates a new RegistrarService
-func NewRegistrarService(registrarRepository repositories.RegistrarRepository, ep repositories.EventPublisher) *RegistrarService {
-	return &RegistrarService{
+func NewRegistrarService(registrarRepository repositories.RegistrarRepository, ep repositories.EventPublisher, opts ...RegistrarServiceOption) *RegistrarService {
+	s := &RegistrarService{
 		registrarRepository: registrarRepository,
 		eventPublisher:      ep,
 	}
+	for _, opt := range opts {
+		opt(s)
+	}
+	return s
+}
+
+// ProvisionFromDirectory makes the registrar with this IANA ID exist on the
+// platform, from its entry in the directory (ADR 0028), and reports whether
+// it created it. It is the one act that creates a registrar from the
+// directory, and it is idempotent: a registrar that already has the ID is
+// returned as it is, untouched, whatever the command carries.
+//
+// The entry decides the name, the ClID and the statuses; an ID that is not
+// in the directory is entities.ErrDirectoryRegistrarNotFound and a reserved
+// one entities.ErrDirectoryRegistrarReserved. The registrar is created
+// provisioned unless the command says onboarding.
+func (s *RegistrarService) ProvisionFromDirectory(ctx context.Context, cmd *commands.ProvisionRegistrarCommand) (*entities.Registrar, bool, error) {
+	if s.directory == nil {
+		return nil, false, errors.New("registrar service: no directory to provision from")
+	}
+	connection, err := entities.ProvisionConnection(cmd.Connection)
+	if err != nil {
+		return nil, false, errors.Join(entities.ErrInvalidRegistrar, err)
+	}
+	entry, err := s.directory.GetByGurID(ctx, cmd.GurID)
+	if err != nil {
+		return nil, false, err
+	}
+	provision, err := entry.Provision()
+	if err != nil {
+		return nil, false, err
+	}
+	existing, err := s.registrarRepository.GetByGurID(ctx, entry.GurID)
+	if err == nil {
+		return existing, false, nil
+	}
+	if !errors.Is(err, entities.ErrRegistrarNotFound) {
+		return nil, false, err
+	}
+
+	// IANA does not keep its names unique and this registry does. The
+	// first holder keeps a name; a later one is told apart by its ID.
+	name := entry.Name
+	taken, err := s.registrarRepository.NameTaken(ctx, entities.NormalizeString(name))
+	if err != nil {
+		return nil, false, err
+	}
+	if taken {
+		name = fmt.Sprintf("%s (IANA %d)", entry.Name, entry.GurID)
+	}
+	create := &commands.CreateRegistrarCommand{
+		ClID: provision.ClID.String(), Name: name, GurID: entry.GurID,
+		Email: cmd.Email, PostalInfo: cmd.PostalInfo, Voice: cmd.Voice, Fax: cmd.Fax, URL: cmd.URL, WhoisInfo: cmd.WhoisInfo,
+		Status: provision.Status.String(), IANAStatus: provision.IANAStatus,
+	}
+	// The directory's RDAP base URL is kept when it is one; a malformed
+	// one is IANA's to fix and no reason to refuse the registrar.
+	if _, err := entities.NewURL(entry.RdapURL); err == nil {
+		create.RdapBaseURL = entry.RdapURL
+	}
+	newRar, err := rarFromCmd(create)
+	if err != nil {
+		return nil, false, err
+	}
+	newRar.Connection = connection
+
+	createdRar, err := s.registrarRepository.Create(ctx, newRar)
+	if err != nil {
+		// Two callers provisioning the same ID race to one insert: the
+		// loser finds the winner's registrar.
+		if existing, lookupErr := s.registrarRepository.GetByGurID(ctx, entry.GurID); lookupErr == nil {
+			return existing, false, nil
+		}
+		return nil, false, err
+	}
+	event := entities.NewRegistrarLifecycleEvent(createdRar.ClID.String(), entities.RegistrarEventTypeCreate)
+	msg := fmt.Sprintf("registrar %s provisioned from the directory (IANA ID %d) as %s", createdRar.ClID, entry.GurID, connection)
+	s.publishRegistrarEvent(ctx, "registrar.provisioned", msg, event, cmd, createdRar, nil)
+	return createdRar, true, nil
 }
 
 // Create creates a new registrar

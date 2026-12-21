@@ -2,6 +2,7 @@ package postgres
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strconv"
 	"time"
@@ -102,6 +103,9 @@ func (r *IANARegistrarRepository) GetByGurID(ctx context.Context, gurID int) (*e
 	var dbRegistrar IANARegistrar
 	err := r.db.WithContext(ctx).First(&dbRegistrar, "gur_id = ?", gurID).Error
 	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, entities.ErrDirectoryRegistrarNotFound
+		}
 		return nil, err
 	}
 	return ToIanaRegistrar(&dbRegistrar), nil

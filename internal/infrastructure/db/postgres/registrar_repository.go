@@ -206,6 +206,13 @@ func (r *GormRegistrarRepository) SetConnection(ctx context.Context, clid string
 	return r.GetByClID(ctx, clid, false)
 }
 
+// NameTaken reports whether a registrar has name as its name or nickname.
+func (r *GormRegistrarRepository) NameTaken(ctx context.Context, name string) (bool, error) {
+	var n int64
+	err := dbFrom(ctx, r.db).Model(&Registrar{}).Where("name = ? OR nick_name = ?", name, name).Limit(1).Count(&n).Error
+	return n > 0, err
+}
+
 // Delete Deletes a registrar from the repository
 func (r *GormRegistrarRepository) Delete(ctx context.Context, clid string) error {
 	return dbFrom(ctx, r.db).Where("cl_id = ?", clid).Delete(&Registrar{}).Error

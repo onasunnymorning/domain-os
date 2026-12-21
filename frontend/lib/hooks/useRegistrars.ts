@@ -18,6 +18,8 @@ import {
   createRegistrar,
   updateRegistrar,
   updateRegistrarStatus,
+  setRegistrarConnection,
+  provisionRegistrar,
   deleteRegistrar,
   bulkCreateRegistrars,
 } from "@/lib/api/registrars";
@@ -26,6 +28,8 @@ import {
   IANARegistrarListParams,
   RegistrarListParams,
   Registrar,
+  RegistrarConnection,
+  ProvisionRegistrarRequest,
 } from "@/lib/types/registrar";
 
 /**
@@ -187,6 +191,40 @@ export function useUpdateRegistrarStatus() {
       // Invalidate specific registrar and list queries
       queryClient.invalidateQueries({ queryKey: ["registrar", variables.clid] });
       queryClient.invalidateQueries({ queryKey: ["registrars"] });
+      queryClient.invalidateQueries({ queryKey: FAMILY_SUGGESTIONS_KEY });
+    },
+  });
+}
+
+/**
+ * Hook to set a registrar's connection state. The registrar's EPP access is
+ * refetched too: its status strip says whether the registrar is connected.
+ */
+export function useSetRegistrarConnection() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({ clid, connection }: { clid: string; connection: RegistrarConnection }) =>
+      setRegistrarConnection(clid, connection),
+    onSuccess: (_, variables) => {
+      queryClient.invalidateQueries({ queryKey: ["registrar", variables.clid] });
+      queryClient.invalidateQueries({ queryKey: ["registrars"] });
+      queryClient.invalidateQueries({ queryKey: ["epp"] });
+    },
+  });
+}
+
+/**
+ * Hook to provision a registrar from the directory of IANA registrars
+ */
+export function useProvisionRegistrar() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (req: ProvisionRegistrarRequest) => provisionRegistrar(req),
+    onSuccess: ({ registrar }) => {
+      queryClient.invalidateQueries({ queryKey: ["registrars"] });
+      queryClient.invalidateQueries({ queryKey: ["registrar", "gurid", registrar.GurID] });
       queryClient.invalidateQueries({ queryKey: FAMILY_SUGGESTIONS_KEY });
     },
   });

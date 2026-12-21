@@ -8,6 +8,7 @@
 import { useState } from "react";
 import { useIANARegistrars, useIANARegistrarCount, useSyncIANARegistrars } from "@/lib/hooks/useRegistrars";
 import { IANARegistrarStatus, IANARegistrarListParams } from "@/lib/types/registrar";
+import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -293,6 +294,7 @@ export function IANARegistrarsTab() {
                         <TableHead>Name</TableHead>
                         <TableHead className="w-32">Status</TableHead>
                         <TableHead>RDAP URL</TableHead>
+                        <TableHead className="w-28 text-right">On this platform</TableHead>
                       </TableRow>
                     </TableHeader>
                     <TableBody>
@@ -321,6 +323,15 @@ export function IANARegistrarsTab() {
                               </a>
                             ) : (
                               <span className="text-muted-foreground">-</span>
+                            )}
+                          </TableCell>
+                          <TableCell className="text-right">
+                            {registrar.Status === IANARegistrarStatus.Reserved ? (
+                              <span className="text-muted-foreground text-xs" title="A reserved ID is not a registrar">-</span>
+                            ) : (
+                              <Button asChild size="sm" variant="outline">
+                                <Link href={`/registrars/onboard/${registrar.GurID}`}>Onboard</Link>
+                              </Button>
                             )}
                           </TableCell>
                         </TableRow>

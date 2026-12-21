@@ -10,7 +10,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { useRegistrars, useRegistrarCount, useStartRegistrarSyncWorkflow } from "@/lib/hooks/useRegistrars";
 import { useTLDs } from "@/lib/hooks/useTLDs";
-import { RegistrarListParams } from "@/lib/types/registrar";
+import { RegistrarListParams, RegistrarConnection } from "@/lib/types/registrar";
+import { RegistrarConnectionBadge } from "./RegistrarConnectionBadge";
 import { RegistrarSearchFilters, FAMILY_FILTER_ALL, FAMILY_FILTER_NONE } from "./RegistrarSearchFilters";
 import { useRegistrarFamilies } from "@/lib/hooks/useEPP";
 import Link from "next/link";
@@ -48,6 +49,9 @@ export function SystemRegistrarsTab() {
   const debouncedQuery = useDebounce(searchQuery, 300);
   const [pageSize] = useState(50);
   const [statusFilter, setStatusFilter] = useState<string>("all");
+  // Provisioned or onboarding, largest holder of domains first, is the
+  // queue of registrars still to connect.
+  const [connectionFilter, setConnectionFilter] = useState<string>("all");
   // New: dedicated IANA ID exact-match search input
   const [ianaIdQuery, setIanaIdQuery] = useState<string>("");
   // New: TLD filter and Sorting
@@ -72,6 +76,9 @@ export function SystemRegistrarsTab() {
       }
       if (statusFilter && statusFilter !== "all") {
         exportParams.status_equals = statusFilter.toLowerCase();
+      }
+      if (connectionFilter !== "all") {
+        exportParams.connection_equals = connectionFilter as RegistrarConnection;
       }
       const iid = (ianaIdQuery || "").trim();
       if (iid && /^\d+$/.test(iid)) {
@@ -150,6 +157,9 @@ export function SystemRegistrarsTab() {
       // Backend stores registrar status in lowercase (ok, readonly, terminated)
       params.status_equals = statusFilter.toLowerCase();
     }
+    if (connectionFilter !== "all") {
+      params.connection_equals = connectionFilter as RegistrarConnection;
+    }
     // Apply exact IANA ID match when provided
     const iid = (ianaIdQuery || "").trim();
     if (iid && /^\d+$/.test(iid)) {
@@ -174,7 +184,7 @@ export function SystemRegistrarsTab() {
       params.sort_order = "asc";
     }
     return params;
-  }, [pageSize, cursor, debouncedQuery, statusFilter, ianaIdQuery, tldFilter, familyFilter, sortBy]);
+  }, [pageSize, cursor, debouncedQuery, statusFilter, connectionFilter, ianaIdQuery, tldFilter, familyFilter, sortBy]);
 
   // Fetch data
   const { data, isLoading, error } = useRegistrars(queryParams);
@@ -187,7 +197,7 @@ export function SystemRegistrarsTab() {
   useEffect(() => {
     setCursor(undefined);
     setCursorStack([]);
-  }, [debouncedQuery, statusFilter, ianaIdQuery, tldFilter, familyFilter, sortBy]);
+  }, [debouncedQuery, statusFilter, connectionFilter, ianaIdQuery, tldFilter, familyFilter, sortBy]);
 
   const getStatusBadgeVariant = (status: string) => {
     switch (status.toLowerCase()) {
@@ -250,6 +260,8 @@ export function SystemRegistrarsTab() {
                 setIanaIdQuery={setIanaIdQuery}
                 statusFilter={statusFilter}
                 setStatusFilter={setStatusFilter}
+                connectionFilter={connectionFilter}
+                setConnectionFilter={setConnectionFilter}
                 tldFilter={tldFilter}
                 setTldFilter={setTldFilter}
                 tlds={tldData?.Data}
@@ -311,6 +323,7 @@ export function SystemRegistrarsTab() {
                       <TableHead className="w-24">IANA ID</TableHead>
                       <TableHead className="w-40">Family</TableHead>
                       <TableHead className="w-32">Status</TableHead>
+                      <TableHead className="w-32">Connection</TableHead>
                       <TableHead className="w-32">Auto-renew</TableHead>
                       <TableHead className="w-64">TLDs</TableHead>
                     </TableRow>
@@ -323,6 +336,7 @@ export function SystemRegistrarsTab() {
                         <TableCell><Skeleton className="h-4 w-40" /></TableCell>
                         <TableCell><Skeleton className="h-4 w-10" /></TableCell>
                         <TableCell><Skeleton className="h-4 w-24" /></TableCell>
+                        <TableCell><Skeleton className="h-5 w-24" /></TableCell>
                         <TableCell><Skeleton className="h-5 w-24" /></TableCell>
                         <TableCell><Skeleton className="h-5 w-20" /></TableCell>
                         <TableCell><Skeleton className="h-5 w-32" /></TableCell>
@@ -372,6 +386,7 @@ export function SystemRegistrarsTab() {
                         <TableHead className="w-24">IANA ID</TableHead>
                         <TableHead className="w-40">Family</TableHead>
                         <TableHead className="w-32">Status</TableHead>
+                      <TableHead className="w-32">Connection</TableHead>
                         <TableHead className="w-32">Auto-renew</TableHead>
                         <TableHead className="w-64">TLDs</TableHead>
                       </TableRow>
@@ -413,6 +428,9 @@ export function SystemRegistrarsTab() {
                             <Badge variant={getStatusBadgeVariant(registrar.Status)}>
                               {registrar.Status}
                             </Badge>
+                          </TableCell>
+                          <TableCell>
+                            <RegistrarConnectionBadge connection={registrar.Connection} />
                           </TableCell>
                           <TableCell>
                             <Badge variant={registrar.Autorenew ? "default" : "outline"}>

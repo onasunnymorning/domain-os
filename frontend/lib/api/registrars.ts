@@ -10,6 +10,9 @@ import {
   IANARegistrarListResponse,
   IANARegistrarCountResponse,
   Registrar,
+  RegistrarConnection,
+  ProvisionRegistrarRequest,
+  ProvisionedRegistrar,
   RegistrarListItem,
   RegistrarListParams,
   RegistrarListResponse,
@@ -137,6 +140,30 @@ export async function updateRegistrarStatus(
 ): Promise<Registrar> {
   const { data } = await apiClient.put(`/registrars/${encodeURIComponent(clid)}/status/${encodeURIComponent(status)}`);
   return data;
+}
+
+/**
+ * Set a registrar's connection state
+ * PUT /registrars/:clid/connection/:connection (needs epp:credentials:admin)
+ */
+export async function setRegistrarConnection(
+  clid: string,
+  connection: RegistrarConnection
+): Promise<Registrar> {
+  const { data } = await apiClient.put(
+    `/registrars/${encodeURIComponent(clid)}/connection/${encodeURIComponent(connection)}`
+  );
+  return data;
+}
+
+/**
+ * Provision a registrar from the directory of IANA registrars. Idempotent:
+ * a registrar that already has the IANA ID is returned untouched.
+ * POST /registrars/provision
+ */
+export async function provisionRegistrar(req: ProvisionRegistrarRequest): Promise<ProvisionedRegistrar> {
+  const { data, status } = await apiClient.post('/registrars/provision', req);
+  return { registrar: data, created: status === 201 };
 }
 
 /**

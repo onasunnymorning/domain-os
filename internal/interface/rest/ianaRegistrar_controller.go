@@ -1,6 +1,7 @@
 package rest
 
 import (
+	"errors"
 	"fmt"
 	"strconv"
 	"time"
@@ -8,6 +9,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/onasunnymorning/domain-os/internal/application/interfaces"
 	"github.com/onasunnymorning/domain-os/internal/interface/rest/response"
+	"github.com/onasunnymorning/domain-os/pkg/domain/entities"
 	"github.com/onasunnymorning/domain-os/pkg/domain/queries"
 )
 
@@ -111,6 +113,10 @@ func (ctrl *IANARegistrarController) GetByGurID(ctx *gin.Context) {
 
 	// Get the IANARegistrar
 	ianaRegistrar, err := ctrl.IanaRegistrarService.GetByGurID(ctx.Request.Context(), gurIDInt)
+	if errors.Is(err, entities.ErrDirectoryRegistrarNotFound) {
+		ctx.JSON(404, gin.H{"error": err.Error()})
+		return
+	}
 	if err != nil {
 		ctx.JSON(500, gin.H{"error": err.Error()})
 		return

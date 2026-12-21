@@ -329,7 +329,7 @@ func main() {
 	ianaRegistrarService := appservices.NewIANARegistrarService(iregistrarRepo)
 	// Registrars
 	registrarRepo := postgres.NewGormRegistrarRepository(gormDB)
-	registrarService := appservices.NewRegistrarService(registrarRepo, eventPublisher)
+	registrarService := appservices.NewRegistrarService(registrarRepo, eventPublisher, appservices.WithRegistrarDirectory(iregistrarRepo))
 	// Accreditations
 	accreditationRepo := postgres.NewAccreditationRepository(gormDB)
 	accreditationService := appservices.NewAccreditationService(accreditationRepo, registrarRepo, tldRepo, eventPublisher)

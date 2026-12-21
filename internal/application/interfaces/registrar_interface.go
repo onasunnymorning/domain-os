@@ -34,4 +34,12 @@ type RegistrarService interface {
 	// entities.ErrRegistrarNotFound; a state that is not one of the three
 	// is entities.ErrInvalidRegistrarConnection.
 	SetConnection(ctx context.Context, clid string, connection entities.RegistrarConnection) (*entities.Registrar, error)
+	// ProvisionFromDirectory makes the registrar with the command's IANA
+	// ID exist, from its entry in the directory (ADR 0028), and reports
+	// whether it created it: one that exists already is returned
+	// untouched. An ID not in the directory is
+	// entities.ErrDirectoryRegistrarNotFound, a reserved one
+	// entities.ErrDirectoryRegistrarReserved, and details that do not
+	// make a valid registrar entities.ErrInvalidRegistrar.
+	ProvisionFromDirectory(ctx context.Context, cmd *commands.ProvisionRegistrarCommand) (*entities.Registrar, bool, error)
 }

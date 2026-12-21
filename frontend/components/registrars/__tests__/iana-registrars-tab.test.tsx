@@ -189,6 +189,10 @@ describe('IANARegistrarsTab', () => {
       expect(screen.getByText('Accredited')).toBeInTheDocument();
       expect(screen.getByText('Terminated')).toBeInTheDocument();
       expect(screen.getByText('Reserved')).toBeInTheDocument();
+
+      // A registrar can be onboarded from its row; a reserved ID is not one.
+      const onboard = screen.getAllByRole('link', { name: 'Onboard' });
+      expect(onboard.map((a) => a.getAttribute('href'))).toEqual(['/registrars/onboard/1', '/registrars/onboard/2']);
     });
   });
 

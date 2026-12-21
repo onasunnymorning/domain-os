@@ -82,12 +82,41 @@ export interface RegistrarListItem {
   Name: string;
   GurID: number;
   Status: RegistrarStatus;
+  /** Absent from servers that predate the connection state. */
+  Connection?: RegistrarConnection;
   Autorenew: boolean;
   DomainCount?: number;
   TLDCount?: number;
   TLDList?: string[];
   /** The registrar family it is in (ADR 0025); absent when in none. */
   Family?: RegistrarFamilyRef;
+}
+
+/**
+ * How far a registrar is from transacting here: a sponsor of record only,
+ * being set up, or onboarded. Only a connected registrar logs in over EPP.
+ */
+export type RegistrarConnection = "provisioned" | "onboarding" | "connected";
+
+/** POST /registrars/provision: the IANA ID and what the directory does not hold. */
+export interface ProvisionRegistrarRequest {
+  GurID: number;
+  Email: string;
+  PostalInfo: [
+    { Type: "int" | "loc"; Address: { Street1?: string; City: string; SP?: string; PC?: string; CC: string } },
+    null,
+  ];
+  Voice?: string;
+  URL?: string;
+  /** "provisioned" (the default) or "onboarding"; never "connected". */
+  Connection?: "provisioned" | "onboarding";
+}
+
+/** What POST /registrars/provision answered: the registrar, and whether this call created it. */
+export interface ProvisionedRegistrar {
+  registrar: Registrar;
+  /** False when a registrar already had the IANA ID; it was returned untouched. */
+  created: boolean;
 }
 
 /** A registrar family as other objects name it. */
@@ -108,6 +137,8 @@ export interface Registrar {
   GurID: number;
   Status: RegistrarStatus;
   IANAStatus: IANARegistrarStatus;
+  /** Absent from servers that predate the connection state. */
+  Connection?: RegistrarConnection;
   Autorenew: boolean;
   PostalInfo: any[]; // Simplified for now
   Voice: string;
@@ -135,6 +166,8 @@ export interface RegistrarListParams {
   email_like?: string;
   status_equals?: string;
   iana_status_equals?: string;
+  /** Only registrars in this connection state. */
+  connection_equals?: RegistrarConnection;
   autorenew_equals?: "true" | "false";
   tld?: string;
   /** Only members of this family. */

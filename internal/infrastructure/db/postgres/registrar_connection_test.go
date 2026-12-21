@@ -174,3 +174,27 @@ func TestMigrateRegistrarConnection(t *testing.T) {
 	require.NoError(t, migrateRegistrarConnection(tx))
 	assert.Equal(t, "provisioned", read()["with-login"])
 }
+
+// NameTaken sees a name held as a name or as a nickname, and the directory
+// answers a missing ID with its sentinel (ADR 0028).
+func (s *RegistrarSuite) TestNameTaken() {
+	tx := s.db.Begin()
+	defer tx.Rollback()
+	ctx := context.Background()
+	repo := NewGormRegistrarRepository(tx)
+
+	registrar, _ := entities.NewRegistrar("name-taken-rar", "Gomamma Names Inc.",
+		"contact@gomamma.com", 12349, getValidRegistrarPostalInfoArr())
+	registrar.NickName = "Gomamma Names"
+	_, err := repo.Create(ctx, registrar)
+	require.NoError(s.T(), err)
+
+	for name, want := range map[string]bool{"Gomamma Names Inc.": true, "Gomamma Names": true, "Gomamma": false, "gomamma names inc.": false} {
+		taken, err := repo.NameTaken(ctx, name)
+		require.NoError(s.T(), err)
+		require.Equal(s.T(), want, taken, name)
+	}
+
+	_, err = NewIANARegistrarRepository(tx).GetByGurID(ctx, 987654321)
+	require.ErrorIs(s.T(), err, entities.ErrDirectoryRegistrarNotFound)
+}
