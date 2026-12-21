@@ -44,6 +44,11 @@ func RefreshReferenceData(ctx workflow.Context, params RefreshReferenceDataParam
 		return result, err
 	}
 
+	// A run started before the walk existed has no walk in its history, and
+	// ended as soon as the first activity failed. Asked here, before any
+	// activity, a run already in flight replays as that version.
+	walks := workflow.GetVersion(ctx, "walk-iana-rdap", workflow.DefaultVersion, 1) != workflow.DefaultVersion
+
 	filesCtx := workflow.WithActivityOptions(ctx, workflow.ActivityOptions{
 		// One download of up to two minutes per source, then its replace;
 		// the activity heartbeats every 30 seconds while it runs.
@@ -66,6 +71,14 @@ func RefreshReferenceData(ctx workflow.Context, params RefreshReferenceDataParam
 		result.Notes = append(result.Notes, "Reference data refresh failed: "+filesErr.Error())
 	} else if refreshed.Sources != nil {
 		result.Sources = refreshed.Sources
+	}
+	if !walks {
+		result.Refreshed, result.Failed = refreshed.Refreshed(), refreshed.Failed()
+		result.CompletedAt = workflow.Now(ctx)
+		if filesErr == nil {
+			result.Notes = append(result.Notes, fmt.Sprintf("%d of %d sources refreshed", result.Refreshed, len(result.Sources)))
+		}
+		return result, filesErr
 	}
 
 	walkCtx := workflow.WithActivityOptions(ctx, workflow.ActivityOptions{

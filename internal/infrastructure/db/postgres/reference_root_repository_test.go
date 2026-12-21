@@ -202,6 +202,24 @@ func TestReferenceRepository_RootTLDs(t *testing.T) {
 		assert.ErrorIs(t, repo.ReplaceRDAPBootstrap(ctx, bootstrap(gen, map[string]string{"amsterdam": "https://old.example/"})), entities.ErrReferenceStale, "never backwards")
 	})
 
+	t.Run("a TLD that leaves the root and comes back starts with no record", func(t *testing.T) {
+		// be has a record and, since the newer bootstrap file, an RDAP URL
+		// that keeps its row when the root list drops it.
+		require.NoError(t, repo.ReplaceRootTLDList(ctx, list(gen.Add(48*time.Hour), "AMSTERDAM", "NEW")))
+		gone, err := repo.GetRootTLD(ctx, "be")
+		require.NoError(t, err)
+		assert.Nil(t, gone)
+		require.NoError(t, repo.ReplaceRootTLDList(ctx, list(gen.Add(72*time.Hour), "AMSTERDAM", "BE", "NEW")))
+		be, err := repo.GetRootTLD(ctx, "be")
+		require.NoError(t, err)
+		require.NotNil(t, be)
+		assert.Equal(t, "https://rdap.example/be/", be.RDAPBaseURL, "what the bootstrap file says stands")
+		assert.Nil(t, be.Record, "the record of the delegation before is gone")
+		amsterdam, err := repo.GetRootTLD(ctx, "amsterdam")
+		require.NoError(t, err)
+		assert.NotNil(t, amsterdam.Record, "a TLD that stayed keeps its record")
+	})
+
 	t.Run("every source has its own header", func(t *testing.T) {
 		statuses, err := repo.Status(ctx)
 		require.NoError(t, err)

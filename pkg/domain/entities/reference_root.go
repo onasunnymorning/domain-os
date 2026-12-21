@@ -119,9 +119,9 @@ type RootTLDRecord struct {
 // name and the fetch time are required. Text is trimmed; name servers are
 // lower-cased, without a trailing dot, sorted and listed once. What is
 // optional and not in the expected form (an email with no @, a URL that is
-// not http or https, a contact with nothing in it) is left out; a record
-// with a field longer or a list larger than this registry stores, or with a
-// DS record that cannot be one, is refused.
+// not http or https, a text longer than this registry stores, a contact
+// with nothing in it) is left out; a record with a list larger than this
+// registry stores, or with a DS record that cannot be one, is refused.
 func NewRootTLDRecord(r RootTLDRecord) (*RootTLDRecord, error) {
 	name, err := NormalizeReferenceTLDName(r.Name)
 	if err != nil {
@@ -139,17 +139,8 @@ func NewRootTLDRecord(r RootTLDRecord) (*RootTLDRecord, error) {
 	r.RegistryURL = referenceWebURL(r.RegistryURL)
 	r.Administrative = normalizeRootContact(r.Administrative)
 	r.Technical = normalizeRootContact(r.Technical)
-	texts := []string{r.Manager, r.RegistryURL}
-	for _, c := range []*RootTLDContact{r.Administrative, r.Technical} {
-		if c != nil {
-			texts = append(texts, c.Name, c.Organisation, c.Email, c.Phone)
-		}
-	}
-	for _, text := range texts {
-		if len(text) > rootTextMax {
-			return refuse("a field is longer than this registry stores")
-		}
-	}
+	r.Manager = rootText(r.Manager)
+	r.RegistryURL = rootText(r.RegistryURL)
 
 	seen := make(map[string]bool, len(r.Nameservers))
 	nameservers := make([]string, 0, len(r.Nameservers))
@@ -192,6 +183,16 @@ func NewRootTLDRecord(r RootTLDRecord) (*RootTLDRecord, error) {
 	return &r, nil
 }
 
+// rootText is an optional text of a record, left out when it is longer than
+// this registry stores: one over-long field must not cost the TLD its whole
+// record.
+func rootText(text string) string {
+	if len(text) > rootTextMax {
+		return ""
+	}
+	return text
+}
+
 // normalizeRootContact trims a contact, drops an email that cannot be one,
 // and returns nil for a contact with nothing left in it.
 func normalizeRootContact(c *RootTLDContact) *RootTLDContact {
@@ -199,10 +200,10 @@ func normalizeRootContact(c *RootTLDContact) *RootTLDContact {
 		return nil
 	}
 	out := RootTLDContact{
-		Name:         strings.TrimSpace(c.Name),
-		Organisation: strings.TrimSpace(c.Organisation),
-		Email:        strings.TrimSpace(c.Email),
-		Phone:        strings.TrimSpace(c.Phone),
+		Name:         rootText(strings.TrimSpace(c.Name)),
+		Organisation: rootText(strings.TrimSpace(c.Organisation)),
+		Email:        rootText(strings.TrimSpace(c.Email)),
+		Phone:        rootText(strings.TrimSpace(c.Phone)),
 	}
 	if at := strings.Index(out.Email, "@"); at <= 0 || at == len(out.Email)-1 || strings.ContainsAny(out.Email, " \t\r\n") {
 		out.Email = ""

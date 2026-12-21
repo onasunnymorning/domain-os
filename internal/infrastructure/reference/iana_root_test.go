@@ -261,6 +261,21 @@ func TestSources_FetchIANA(t *testing.T) {
 	t.Run("a TLD the service does not know", func(t *testing.T) {
 		_, err := s.FetchRootTLDRecord(ctx, "zz")
 		assert.ErrorIs(t, err, entities.ErrReferenceFetch)
+		assert.ErrorIs(t, err, entities.ErrReferenceNotFound, "an answer, as opposed to no answer")
+	})
+
+	t.Run("a base URL with a path and a query keeps both", func(t *testing.T) {
+		var asked string
+		mirror := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			asked = r.URL.RequestURI()
+			_, _ = w.Write(be)
+		}))
+		defer mirror.Close()
+		m := NewSources(Config{RootRDAPURL: mirror.URL + "/rdap/?key=abc"}, nil)
+		_, err := m.FetchRootTLDRecord(ctx, "be")
+		require.NoError(t, err)
+		assert.Equal(t, "/rdap/domain/be?key=abc", asked)
+		assert.Equal(t, mirror.URL+"/rdap/", m.RootRDAPSource(), "the key is not shown")
 	})
 
 	t.Run("not a TLD is not asked for", func(t *testing.T) {

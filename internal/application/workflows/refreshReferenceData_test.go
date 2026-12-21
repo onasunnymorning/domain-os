@@ -7,6 +7,7 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/suite"
 	"go.temporal.io/sdk/testsuite"
+	"go.temporal.io/sdk/workflow"
 
 	"github.com/onasunnymorning/domain-os/internal/application/activities"
 	"github.com/onasunnymorning/domain-os/pkg/domain/queries"
@@ -87,6 +88,21 @@ func (s *RefreshReferenceDataWorkflowTestSuite) Test_RefreshReferenceData_WalkFa
 	err := s.env.GetWorkflowError()
 	s.Require().Error(err)
 	s.Contains(err.Error(), "in a row")
+}
+
+// A run that started before the walk existed replays as it ran: no walk,
+// and it ends when the first activity has.
+func (s *RefreshReferenceDataWorkflowTestSuite) Test_RefreshReferenceData_RunFromBeforeTheWalk() {
+	s.env.OnGetVersion("walk-iana-rdap", workflow.DefaultVersion, 1).Return(workflow.DefaultVersion)
+	s.env.OnActivity("RefreshReferenceData", mock.Anything, mock.Anything).Return(files(), nil)
+
+	s.env.ExecuteWorkflow(RefreshReferenceData, RefreshReferenceDataParams{})
+	s.Require().True(s.env.IsWorkflowCompleted())
+	s.Require().NoError(s.env.GetWorkflowError(), "RefreshRootRDAP is not mocked: calling it would fail the run")
+	var result RefreshReferenceDataResult
+	s.Require().NoError(s.env.GetWorkflowResult(&result))
+	s.Equal(1, result.Refreshed)
+	s.Equal([]string{"1 of 4 sources refreshed"}, result.Notes)
 }
 
 func TestRefreshReferenceDataWorkflowTestSuite(t *testing.T) {

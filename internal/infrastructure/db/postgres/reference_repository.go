@@ -328,8 +328,21 @@ func (r *ReferenceRepository) ReplaceRootTLDList(ctx context.Context, list *enti
 		if err := dropUnlistedRootTLDs(tx); err != nil {
 			return fmt.Errorf("drop reference root tlds no longer listed: %w", err)
 		}
+		// A row the bootstrap file keeps alive is no longer a root TLD: what
+		// the walk stored of it goes, so a TLD delegated again later starts
+		// with no record instead of its previous manager's.
+		if err := tx.Model(&ReferenceRootTLDRecord{}).Where("delegated = ? AND rdap_fetched_at IS NOT NULL", false).Updates(rootRecordCleared).Error; err != nil {
+			return fmt.Errorf("clear reference root tld records no longer delegated: %w", err)
+		}
 		return nil
 	})
+}
+
+// rootRecordCleared sets every column the walk writes back to nothing.
+var rootRecordCleared = map[string]interface{}{
+	"manager": nil, "admin_name": nil, "admin_organisation": nil, "admin_email": nil, "admin_phone": nil,
+	"tech_name": nil, "tech_organisation": nil, "tech_email": nil, "tech_phone": nil,
+	"nameservers": nil, "ds_records": nil, "registered_on": nil, "registry_url": nil, "rdap_fetched_at": nil,
 }
 
 // ReplaceRDAPBootstrap stores the bootstrap file: every listed TLD gets its

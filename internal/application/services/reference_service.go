@@ -36,9 +36,11 @@ const (
 	// RootRDAPPace is the least time between two requests to IANA's RDAP
 	// service (ADR 0027 decision 7): one request a second at most.
 	RootRDAPPace = time.Second
-	// rootRDAPGiveUpAfter is how many TLDs in a row may fail before the
-	// walk stops: by then the service is not answering, and asking for the
-	// other 1,400 would only add to whatever is wrong with it.
+	// rootRDAPGiveUpAfter is how many requests in a row may go unanswered
+	// before the walk stops: by then the service is not answering, and
+	// asking for the other 1,400 would only add to whatever is wrong with
+	// it. An answer about one TLD (it has no record, or its record is not
+	// valid) is not counted: the service is answering.
 	rootRDAPGiveUpAfter = 5
 	// rootRDAPPage is how many names the walk reads at a time.
 	rootRDAPPage = 200
@@ -223,6 +225,25 @@ func (s *ReferenceService) RefreshRootRDAP(ctx context.Context, after string, pr
 		return r, nil
 	}
 
+	// A walk that stored anything is recorded, however it ends: the
+	// records are in the table, and the status has to say so. A walk that
+	// resumes (after is set) is the end of one that did store something.
+	record := func() error {
+		status, err := s.repo.RecordRootRDAPWalk(ctx, s.fetcher.RootRDAPSource(), s.now(), r.Missed)
+		if err == nil {
+			r.Status = status
+		}
+		return err
+	}
+	stop := fail
+	fail = func(err error) (*queries.ReferenceSourceRefresh, error) {
+		if r.Fetched > 0 || after != "" {
+			// Best effort: the walk has already failed for another reason.
+			_ = record()
+		}
+		return stop(err)
+	}
+
 	due := s.now().Add(-s.rdapInterval)
 	cursor, inARow, asked := after, 0, false
 	for {
@@ -247,6 +268,11 @@ func (s *ReferenceService) RefreshRootRDAP(ctx context.Context, after string, pr
 				inARow = 0
 			case ctx.Err() != nil:
 				return fail(ctx.Err())
+			case errors.Is(err, entities.ErrReferenceNotFound), errors.Is(err, entities.ErrReferenceEntryInvalid), errors.Is(err, entities.ErrReferenceMalformed):
+				// The service answered, and the answer is no record for this
+				// TLD. It keeps the one it had, and the walk goes on.
+				r.Missed++
+				inARow = 0
 			default:
 				// The TLD keeps the record it had and is asked for again by
 				// the next walk.
@@ -264,16 +290,15 @@ func (s *ReferenceService) RefreshRootRDAP(ctx context.Context, after string, pr
 			break
 		}
 	}
-	if !asked {
+	if !asked && after == "" {
 		// Every record is fresh enough.
 		r.Outcome = queries.ReferenceUnchanged
 		return r, nil
 	}
-	status, err := s.repo.RecordRootRDAPWalk(ctx, s.fetcher.RootRDAPSource(), s.now(), r.Missed)
-	if err != nil {
-		return fail(err)
+	if err := record(); err != nil {
+		return stop(err)
 	}
-	r.Outcome, r.Status = queries.ReferenceRefreshed, status
+	r.Outcome = queries.ReferenceRefreshed
 	return r, nil
 }
 

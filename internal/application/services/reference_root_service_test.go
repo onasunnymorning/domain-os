@@ -3,6 +3,7 @@ package services
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sort"
 	"testing"
 	"time"
@@ -362,6 +363,60 @@ func TestReferenceService_RefreshRootRDAP(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, []string{"xn--3ds443g", "xn--p1ai"}, fetcher.asked)
 		assert.Equal(t, 2, r.Fetched)
+	})
+
+	t.Run("a walk that resumes with nothing left to ask for is still recorded", func(t *testing.T) {
+		repo, fetcher, svc, _ := seeded()
+		// The attempt before stored every record and stopped before it
+		// could record the walk.
+		for _, name := range all {
+			record, err := fetcher.FetchRootTLDRecord(ctx, name)
+			require.NoError(t, err)
+			require.NoError(t, repo.SaveRootTLDRecord(ctx, record))
+		}
+		fetcher.asked = nil
+		require.Nil(t, repo.walk)
+		r, err := svc.RefreshRootRDAP(ctx, "xn--p1ai", nil)
+		require.NoError(t, err)
+		assert.Empty(t, fetcher.asked)
+		assert.Equal(t, queries.ReferenceRefreshed, r.Outcome)
+		require.NotNil(t, repo.walk, "the status says the records are there")
+		assert.Equal(t, 5, r.Status.Entries)
+	})
+
+	t.Run("a walk that gives up records what it stored", func(t *testing.T) {
+		repo, fetcher, svc, _ := seeded()
+		fetcher.names = []string{"A0", "B1", "B2", "B3", "B4", "B5", "C0"}
+		fetcher.listAt = fetcher.listAt.Add(time.Hour)
+		_, err := svc.Refresh(ctx)
+		require.NoError(t, err)
+		fetcher.recordErr = map[string]error{}
+		for _, n := range []string{"b1", "b2", "b3", "b4", "b5"} {
+			fetcher.recordErr[n] = entities.ErrReferenceFetch
+		}
+		_, err = svc.RefreshRootRDAP(ctx, "", nil)
+		require.Error(t, err)
+		require.NotNil(t, repo.walk, "one record was stored before the service stopped answering")
+		assert.Equal(t, 1, repo.walk.Entries)
+		assert.Equal(t, 5, repo.walk.Rejected)
+	})
+
+	t.Run("TLDs the service has no valid record of do not stop the walk", func(t *testing.T) {
+		_, fetcher, svc, _ := seeded()
+		fetcher.names = []string{"A1", "A2", "A3", "A4", "A5", "A6", "A7"}
+		fetcher.listAt = fetcher.listAt.Add(time.Hour)
+		_, err := svc.Refresh(ctx)
+		require.NoError(t, err)
+		fetcher.recordErr = map[string]error{
+			"a1": fmt.Errorf("%w: %w", entities.ErrReferenceFetch, entities.ErrReferenceNotFound),
+			"a2": entities.ErrReferenceEntryInvalid, "a3": entities.ErrReferenceMalformed,
+			"a4": entities.ErrReferenceEntryInvalid, "a5": entities.ErrReferenceEntryInvalid, "a6": entities.ErrReferenceEntryInvalid,
+		}
+		r, err := svc.RefreshRootRDAP(ctx, "", nil)
+		require.NoError(t, err, "six answers in a row that are not a record: the service is answering")
+		assert.Equal(t, 6, r.Missed)
+		assert.Equal(t, 1, r.Fetched)
+		assert.Len(t, fetcher.asked, 7)
 	})
 
 	t.Run("a walk that is cancelled stops between two requests", func(t *testing.T) {

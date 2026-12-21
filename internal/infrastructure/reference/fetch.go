@@ -161,6 +161,8 @@ func (s *Sources) download(ctx context.Context, source, target, accept string, s
 	case http.StatusOK:
 	case http.StatusNotModified:
 		return nil, fmt.Errorf("%w: %s", ErrNotModified, source)
+	case http.StatusNotFound:
+		return nil, fmt.Errorf("%w: %w: %s answered %s", ErrFetch, entities.ErrReferenceNotFound, redacted(target), resp.Status)
 	default:
 		return nil, fmt.Errorf("%w: %s answered %s", ErrFetch, redacted(target), resp.Status)
 	}

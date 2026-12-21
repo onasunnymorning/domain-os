@@ -35,6 +35,10 @@ var (
 	ErrReferenceSourceDisabled = errors.New("the reference data source is disabled for this installation")
 	ErrReferenceFetch          = errors.New("reference data fetch failed")
 	ErrReferenceResponseLarge  = errors.New("reference data response larger than the configured limit")
+	// ErrReferenceNotFound is a publisher's answer that it has nothing at
+	// the address asked for (HTTP 404). It comes wrapped with
+	// ErrReferenceFetch.
+	ErrReferenceNotFound       = errors.New("the reference data source has nothing at that address")
 	ErrReferenceMalformed      = errors.New("malformed reference data")
 	ErrReferenceEntryInvalid   = errors.New("invalid reference data entry")
 	ErrReferenceEntriesRejects = errors.New("too many reference data entries rejected")

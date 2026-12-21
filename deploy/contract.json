@@ -1,6 +1,6 @@
 {
   "schema_version": "4",
-  "generated": "2026-12-21T01:58:33Z",
+  "generated": "2026-12-21T02:20:36Z",
   "services": {
     "admin-api": {
       "image": "gprins/domain-os-api",
@@ -323,6 +323,11 @@
             "name": "IANA_RDAP_URL",
             "default": "https://rdap.iana.org",
             "description": "IANA's RDAP service for the root zone, without the /domain/\u003ctld\u003e a request adds: each TLD's manager, contacts, name servers and DS records (public). The worker asks it for one TLD at a time, at most one request a second. Set to off to disable the source"
+          },
+          {
+            "name": "IANA_RDAP_INTERVAL",
+            "default": "168h",
+            "description": "How old a TLD's record from IANA's RDAP service may get before refresh-reference-data fetches it again (Go duration, at least 24h). Set to off to disable the source, as IANA_RDAP_URL=off does. The API reads it only to report whether the source is on, so set it the same for both"
           },
           {
             "name": "ESCROW_CUSTODY_BACKEND",
@@ -1244,7 +1249,7 @@
           {
             "name": "IANA_RDAP_INTERVAL",
             "default": "168h",
-            "description": "How old a TLD's record from IANA's RDAP service may get before refresh-reference-data fetches it again (Go duration, at least 24h). Set to off to disable the source, as IANA_RDAP_URL=off does"
+            "description": "How old a TLD's record from IANA's RDAP service may get before refresh-reference-data fetches it again (Go duration, at least 24h). Set to off to disable the source, as IANA_RDAP_URL=off does. The API reads it only to report whether the source is on, so set it the same for both"
           },
           {
             "name": "REFERENCE_REFRESH_INTERVAL",

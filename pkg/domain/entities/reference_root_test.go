@@ -74,6 +74,18 @@ func TestNewRootTLDRecord(t *testing.T) {
 			assert.Empty(t, r.Administrative.Email, email)
 			assert.Equal(t, "CEO", r.Administrative.Name, "the rest of the contact stands")
 		}
+		long := valid()
+		long.Manager = strings.Repeat("m", 256)
+		long.RegistryURL = "https://www.dnsbelgium.be/" + strings.Repeat("p", 256)
+		long.Administrative.Phone = strings.Repeat("1", 256)
+		kept, err := NewRootTLDRecord(long)
+		require.NoError(t, err, "a text too long to store does not cost the TLD its record")
+		assert.Empty(t, kept.Manager)
+		assert.Empty(t, kept.RegistryURL)
+		assert.Empty(t, kept.Administrative.Phone)
+		assert.Equal(t, "CEO", kept.Administrative.Name)
+		assert.Len(t, kept.Nameservers, 2)
+
 		in := valid()
 		in.Nameservers, in.DSRecords = nil, nil
 		r, err := NewRootTLDRecord(in)
@@ -83,11 +95,9 @@ func TestNewRootTLDRecord(t *testing.T) {
 	})
 
 	refused := map[string]func(*RootTLDRecord){
-		"no name":                  func(r *RootTLDRecord) { r.Name = "" },
-		"not a TLD":                func(r *RootTLDRecord) { r.Name = "dnsbelgium.be" },
-		"no fetch time":            func(r *RootTLDRecord) { r.FetchedAt = time.Time{} },
-		"a manager too long":       func(r *RootTLDRecord) { r.Manager = strings.Repeat("m", 256) },
-		"a contact field too long": func(r *RootTLDRecord) { r.Administrative.Phone = strings.Repeat("1", 256) },
+		"no name":       func(r *RootTLDRecord) { r.Name = "" },
+		"not a TLD":     func(r *RootTLDRecord) { r.Name = "dnsbelgium.be" },
+		"no fetch time": func(r *RootTLDRecord) { r.FetchedAt = time.Time{} },
 		"a name server with a space": func(r *RootTLDRecord) {
 			r.Nameservers = []string{"a nsset.be"}
 		},

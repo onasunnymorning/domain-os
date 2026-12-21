@@ -193,8 +193,15 @@ func (s *Sources) FetchRootTLDRecord(ctx context.Context, name string) (*entitie
 	if err != nil {
 		return nil, err
 	}
-	target := strings.TrimRight(base, "/") + "/domain/" + url.PathEscape(label)
-	body, err := s.download(ctx, entities.ReferenceSourceIANARDAP, target, "application/rdap+json", time.Time{}, min(s.cfg.MaxBytes, rootRDAPMaxBytes))
+	// The record's path is joined onto the base URL's path, so a base URL
+	// with a query string (a mirror's key) keeps it.
+	u, err := url.Parse(base)
+	if err != nil {
+		return nil, fmt.Errorf("%w: the RDAP base URL cannot be parsed", ErrFetch)
+	}
+	u.Path = strings.TrimRight(u.Path, "/") + "/domain/" + label
+	u.RawPath = ""
+	body, err := s.download(ctx, entities.ReferenceSourceIANARDAP, u.String(), "application/rdap+json", time.Time{}, min(s.cfg.MaxBytes, rootRDAPMaxBytes))
 	if err != nil {
 		return nil, err
 	}
