@@ -96,3 +96,28 @@ A block is kept whole, with its comments, so each rule's heading is the real one
 | private: `GitHub, Inc.` (`github.io` and three more), `uk.app` | two blocks of the private section, to prove they are skipped; `uk.app` would otherwise look like a zone under a TLD |
 
 The whole file as fetched that day parses with nothing rejected. `TestParsePublicSuffixList_LiveFile` repeats that check against a copy named in `PUBLIC_SUFFIX_LIST_FILE`; it is skipped otherwise, because the list's maintainers ask for no more than one request a day and a test must not make one.
+
+## *-transactions-*-en.csv
+
+Four of ICANN's monthly registry reports, the per-registrar transactions report of `.accountants` and `.accountant` for July and August 2026, fetched whole and unchanged from `https://www.icann.org/sites/default/files/mrr/<tld>/<tld>-transactions-<YYYYMM>-en.csv` on 2026-12-21, eleven seconds apart (ICANN's `robots.txt` asks for a crawl delay of ten). They are the peers and months of Explore's first demonstration (ADR 0029). `.gitattributes` keeps git from converting the line ends.
+
+| File | Bytes | SHA-256 | Registrars | Totals row, `total-domains` |
+|---|---:|---|---:|---:|
+| `accountants-transactions-202607-en.csv` | 299,283 | `15d1819918bde4d5286961b363461180b35e050f86612341ae635f37b3721c89` | 1,652 | 1,796 |
+| `accountants-transactions-202608-en.csv` | 300,183 | `6a5b978a896b02c22fb4ecc33a21c936e49b0c1e9118fab617d03148370cd116` | 1,657 | 1,807 |
+| `accountant-transactions-202607-en.csv` | 21,757 | `0ac19d0ee12f6843d27a93cf42ac5325d6b282ca7089809813c00b76d9c110dc` | 199 | 1,476 |
+| `accountant-transactions-202608-en.csv` | 21,961 | `7c65bfd0dd126362efed34f9187834b42cba8984a378f10d1c43fcf1e7a0e977` | 201 | 1,621 |
+
+They are kept whole because the parser's first promise is that a file's rows add up to its Totals row, which an excerpt cannot show. What they cover:
+
+| In the files | Why it matters |
+|---|---|
+| two registries (Binky Moon, LLC and dot Accountant Limited) | two ways of writing the same 39 columns: every field quoted, or only the names |
+| a last row `Totals` with an empty `iana-id`, and no line end after it | the reported total, never a row |
+| `9998` and `9999`, with 97 and 1 of `.accountant`'s 1,621 domains | the registry operator as registrar: a real volume that is left out of a comparison of registrars |
+| `9997` with 1 domain in each file; `9995` and `9996` with none in `.accountants` | ICANN's SLA monitoring and pre-delegation testing |
+| `1` ("Server") with no domains in `.accountant` | an ID that IANA lists as `Reserved`: unidentified, kept and flagged |
+| `10007` (Domain The Net Technologies Ltd.) | an accredited registrar whose ID is above the reserved block |
+| most rows with no domains | every registrar accredited for the TLD is listed |
+
+Every IANA ID in the four files was checked against IANA's registrar list (`https://www.iana.org/assignments/registrar-ids/registrar-ids-1.csv`, fetched once on 2026-12-21): all are in it, as `Accredited` or `Terminated` except the reserved IDs above. That list is not kept here; the tests stand in for it with a function that says so.
