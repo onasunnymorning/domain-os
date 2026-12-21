@@ -1,6 +1,7 @@
 package entities
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"sort"
@@ -54,7 +55,8 @@ const (
 	// the caller's to know and to say.
 	ExploreReasonReportMissing ExploreUnavailableReason = "report_missing"
 	// ExploreReasonReportQuarantined: the report has problems
-	// (RegistryTransactionsReport.Quarantine) and is not used.
+	// (RegistryTransactionsReport.Quarantine), or its rows do not add up to
+	// its reported total whatever its problems say, and is not used.
 	ExploreReasonReportQuarantined ExploreUnavailableReason = "report_quarantined"
 )
 
@@ -93,6 +95,24 @@ func (s ExploreShare) String() string {
 		return "Unavailable"
 	}
 	return fmt.Sprintf("%d.%02d%%", bp/100, bp%100)
+}
+
+// MarshalJSON writes the share with its rounded value beside the counts,
+// so that nothing that reads the JSON divides or rounds for itself:
+// basisPoints and percent ("54.17%") are there when the share is available,
+// and absent, not 0, when it is not.
+func (s ExploreShare) MarshalJSON() ([]byte, error) {
+	out := struct {
+		Available   bool   `json:"available"`
+		Numerator   int64  `json:"numerator"`
+		Denominator int64  `json:"denominator"`
+		BasisPoints *int64 `json:"basisPoints,omitempty"`
+		Percent     string `json:"percent,omitempty"`
+	}{Available: s.Available, Numerator: s.Numerator, Denominator: s.Denominator}
+	if bp, ok := s.BasisPoints(); ok {
+		out.BasisPoints, out.Percent = &bp, s.String()
+	}
+	return json.Marshal(out)
 }
 
 // ExploreCell is one registrar's count in one selected TLD.
@@ -212,13 +232,42 @@ type ExploreComparison struct {
 	Reconciliation ExploreReconciliation   `json:"reconciliation"`
 }
 
+// MarshalJSON writes a complete comparison as it is. An unavailable one is
+// written without any count: its selection, month, status and reason, and
+// per TLD only whether it has a usable report and why not. A count that
+// was never calculated must not leave as a 0, which would read as a
+// reported zero.
+func (c ExploreComparison) MarshalJSON() ([]byte, error) {
+	if c.Status == ExploreComparisonComplete {
+		type plain ExploreComparison // without this method
+		return json.Marshal(plain(c))
+	}
+	type tld struct {
+		TLD       string                   `json:"tld"`
+		Available bool                     `json:"available"`
+		Reason    ExploreUnavailableReason `json:"reason,omitempty"`
+	}
+	out := struct {
+		Selection []string                 `json:"selection"`
+		Month     ReportMonth              `json:"month"`
+		Status    ExploreComparisonStatus  `json:"status"`
+		Reason    ExploreUnavailableReason `json:"reason,omitempty"`
+		TLDs      []tld                    `json:"tlds"`
+	}{Selection: c.Selection, Month: c.Month, Status: c.Status, Reason: c.Reason, TLDs: make([]tld, len(c.TLDs))}
+	for i, t := range c.TLDs {
+		out.TLDs[i] = tld{TLD: t.TLD, Available: t.Available, Reason: t.Reason}
+	}
+	return json.Marshal(out)
+}
+
 // NewExploreComparison calculates the comparison for a selection of TLDs
 // and one month from the reports given. reports may hold more than is
 // asked for (other TLDs, other months): only the report of a selected TLD
 // for exactly this month is used, so months are never mixed.
 //
 // When a selected TLD has no report for the month, or its report is
-// quarantined, the comparison is unavailable: it says which TLD and why and
+// quarantined or does not add up to its reported total, the comparison is
+// unavailable: it says which TLD and why and
 // carries no numbers. The other TLDs are not summed without it.
 //
 // The result depends only on the selection, the month and the contents of
@@ -258,7 +307,10 @@ func NewExploreComparison(selection []string, month ReportMonth, reports []*Regi
 		switch {
 		case selected[i] == nil:
 			reason = ExploreReasonReportMissing
-		case selected[i].Quarantine():
+		case selected[i].Quarantine() || !selected[i].Reconciles():
+			// Reconciles is asked as well as Quarantine: a report that
+			// was not built by its constructor (read back from storage,
+			// say) may not add up and carry no problem saying so.
 			reason = ExploreReasonReportQuarantined
 		default:
 			continue
@@ -281,10 +333,18 @@ func NewExploreComparison(selection []string, month ReportMonth, reports []*Regi
 		tld.ReportedTotal = report.ReportedTotal
 		for _, row := range report.Rows {
 			if row.Class != RegistryReportRowSponsor {
-				volume := excluded[row.Class]
+				// A class this version does not know is unidentified, so
+				// that every excluded domain is listed under some class.
+				class := row.Class
+				switch class {
+				case RegistryReportRowRegistry, RegistryReportRowTest, RegistryReportRowMonitoring:
+				default:
+					class = RegistryReportRowUnidentified
+				}
+				volume := excluded[class]
 				if volume == nil {
-					volume = &ExploreExcludedVolume{Class: row.Class}
-					excluded[row.Class] = volume
+					volume = &ExploreExcludedVolume{Class: class}
+					excluded[class] = volume
 				}
 				volume.Domains += row.TotalDomains
 				volume.Rows++

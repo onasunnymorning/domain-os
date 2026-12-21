@@ -82,12 +82,20 @@ func TestRegistryReportRegistrars(t *testing.T) {
 		{GurID: 1, Name: "Reserved", Status: IANARegistrarStatusReserved},
 		{GurID: 146, Name: "GoDaddy.com, LLC", Status: IANARegistrarStatusAccredited},
 		{GurID: 1666, Name: "OpenTLD B.V.", Status: IANARegistrarStatusTerminated},
+		{GurID: 8, Name: "Test Registrar", Status: "reserved"},
+		{GurID: 472, Name: "Dynadot Inc", Status: " accredited "},
+		{GurID: 5000, Name: "No status", Status: ""},
+		{GurID: 5001, Name: "Unknown status", Status: IANARegistrarStatusUnknown},
 		nil,
 	})
 	assert.True(t, registrar(146))
 	assert.True(t, registrar(1666), "a registrar terminated since still sponsored what an older report gives it")
 	assert.False(t, registrar(1), "a reserved ID was never a registrar")
 	assert.False(t, registrar(4242), "an ID the list does not have")
+	assert.False(t, registrar(8), "reserved, however the status is spelled")
+	assert.True(t, registrar(472), "accredited, however the status is spelled")
+	assert.False(t, registrar(5000), "an entry with no status is not taken for a registrar")
+	assert.False(t, registrar(5001), "nor one whose status is not known")
 }
 
 func TestNewRegistryTransactionsReport(t *testing.T) {
@@ -177,6 +185,9 @@ func TestNewRegistryTransactionsReport(t *testing.T) {
 
 		_, err = NewRegistryTransactionsReport("peerone", june, 87, append(rows(), RegistryReportRow{IANAID: 300, TotalDomains: -5}), known)
 		assert.ErrorIs(t, err, ErrRegistryReportRowInvalid, "a negative count")
+
+		_, err = NewRegistryTransactionsReport("peerone", june, 87, append(rows(), RegistryReportRow{IANAID: 300, ReportedName: "Foo\x00Bar"}), known)
+		assert.ErrorIs(t, err, ErrRegistryReportRowInvalid, "a control character in a name")
 
 		_, err = NewRegistryTransactionsReport("peerone", june, 87, append(rows(), RegistryReportRow{IANAID: 0}), known)
 		assert.ErrorIs(t, err, ErrRegistryReportRowInvalid, "an IANA ID of 0")

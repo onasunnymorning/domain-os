@@ -6,6 +6,7 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode"
 )
 
 // ICANN's monthly registry reports (ADR 0029): what each gTLD registry
@@ -184,13 +185,19 @@ func ClassifyRegistryReportRow(ianaID int, registrar bool) RegistryReportRowClas
 
 // RegistryReportRegistrars turns IANA's registrar list into the test
 // NewRegistryTransactionsReport classifies with. An ID is a registrar when
-// the list has it with any status but Reserved: a registrar terminated since
-// still sponsored the domains an older report gives it, while a reserved ID
-// (1, 8 and the like) was never a registrar.
+// the list has it as Accredited or Terminated: a registrar terminated since
+// still sponsored the domains an older report gives it. A reserved ID (1, 8
+// and the like) was never a registrar, and an entry with any other status,
+// or none, is not taken for one: its domains then hold the report back for
+// someone to look at, which a wrong sponsor in a public ranking would not.
 func RegistryReportRegistrars(directory []*IANARegistrar) func(ianaID int) bool {
 	registrars := make(map[int]bool, len(directory))
 	for _, r := range directory {
-		if r != nil && r.Status != IANARegistrarStatusReserved {
+		if r == nil {
+			continue
+		}
+		status := strings.TrimSpace(r.Status.String())
+		if strings.EqualFold(status, IANARegistrarStatusAccredited.String()) || strings.EqualFold(status, IANARegistrarStatusTerminated.String()) {
 			registrars[r.GurID] = true
 		}
 	}
@@ -233,7 +240,7 @@ type RegistryTransactionsReport struct {
 // RegistryReportRegistrars); with nil, no ID is one.
 //
 // It refuses rows that cannot be facts: an IANA ID below 1, a negative
-// count, an ID listed twice. It does not refuse a report whose rows do not
+// count, an ID listed twice, a name with a control character in it. It does not refuse a report whose rows do not
 // add up to its reported total, or one that gives domains to an ID that is
 // not a registrar: those are returned with Problems, for quarantine, so
 // that what was received is kept and can be looked at.
@@ -265,6 +272,9 @@ func NewRegistryTransactionsReport(tld string, month ReportMonth, reportedTotal 
 		}
 		seen[row.IANAID] = true
 		row.ReportedName = strings.Join(strings.Fields(row.ReportedName), " ")
+		if strings.IndexFunc(row.ReportedName, unicode.IsControl) >= 0 {
+			return nil, fmt.Errorf("%w: IANA ID %d has a control character in its name", ErrRegistryReportRowInvalid, row.IANAID)
+		}
 		if len(row.ReportedName) > registryReportNameMax {
 			return nil, fmt.Errorf("%w: IANA ID %d has a name of %d bytes", ErrRegistryReportRowInvalid, row.IANAID, len(row.ReportedName))
 		}

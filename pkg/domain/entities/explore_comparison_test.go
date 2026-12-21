@@ -1,6 +1,7 @@
 package entities
 
 import (
+	"encoding/json"
 	"testing"
 	"time"
 
@@ -284,6 +285,35 @@ func TestNewExploreComparison(t *testing.T) {
 		assert.Empty(t, c.Rows)
 	})
 
+	t.Run("a report that does not add up and says nothing about it is not used either", func(t *testing.T) {
+		// As read back from storage without its problems, not built by
+		// the constructor.
+		silent := &RegistryTransactionsReport{TLD: explorePeerTwo, Month: exploreJune, ReportedTotal: 90, RowTotal: 87,
+			Rows: []RegistryReportRow{{IANAID: exploreRegistrarB, TotalDomains: 87, Class: RegistryReportRowSponsor}}}
+		require.False(t, silent.Quarantine())
+		c, err := NewExploreComparison([]string{explorePeerOne, explorePeerTwo}, exploreJune, []*RegistryTransactionsReport{explorePeerOneJune(t), silent})
+		require.NoError(t, err)
+		assert.Equal(t, ExploreComparisonUnavailable, c.Status)
+		assert.Equal(t, ExploreReasonReportQuarantined, c.Reason)
+	})
+
+	t.Run("a row of a class this version does not know is listed as unidentified", func(t *testing.T) {
+		report := &RegistryTransactionsReport{TLD: explorePeerOne, Month: exploreJune, ReportedTotal: 12, RowTotal: 12, Rows: []RegistryReportRow{
+			{IANAID: exploreRegistrarA, TotalDomains: 5, Class: RegistryReportRowSponsor},
+			{IANAID: 9000, TotalDomains: 4, Class: "escrow"},
+			{IANAID: 9001, TotalDomains: 3},
+		}}
+		c, err := NewExploreComparison([]string{explorePeerOne}, exploreJune, []*RegistryTransactionsReport{report})
+		require.NoError(t, err)
+		assert.Equal(t, ExploreExcludedVolume{Class: RegistryReportRowUnidentified, Domains: 7, Rows: 2}, c.Excluded[3])
+		var listed int64
+		for _, volume := range c.Excluded {
+			listed += volume.Domains
+		}
+		assert.Equal(t, c.Reconciliation.ExcludedDomains, listed, "the classes listed add up to what is excluded")
+		assert.True(t, c.Reconciliation.Reconciles)
+	})
+
 	t.Run("the reason is the first selected TLD's, and every TLD has its own", func(t *testing.T) {
 		bad, err := NewRegistryTransactionsReport(explorePeerTwo, exploreJune, 41, []RegistryReportRow{exploreSponsor(exploreRegistrarB, 35)}, exploreKnown)
 		require.NoError(t, err)
@@ -323,6 +353,66 @@ func TestNewExploreComparison(t *testing.T) {
 
 		_, err = NewExploreComparison([]string{explorePeerOne}, exploreJune, []*RegistryTransactionsReport{explorePeerOneJune(t), explorePeerOneJune(t)})
 		assert.ErrorIs(t, err, ErrExploreReportAmbiguous, "two versions of one report")
+	})
+}
+
+func TestExploreComparison_JSON(t *testing.T) {
+	reports := []*RegistryTransactionsReport{explorePeerOneJune(t)}
+
+	t.Run("an unavailable comparison carries no count at all", func(t *testing.T) {
+		c, err := NewExploreComparison([]string{explorePeerOne, explorePeerTwo}, exploreJune, reports)
+		require.NoError(t, err)
+		out, err := json.Marshal(c)
+		require.NoError(t, err)
+		assert.JSONEq(t, `{
+			"selection": ["peerone", "peertwo"], "month": "2026-06", "status": "unavailable", "reason": "report_missing",
+			"tlds": [{"tld": "peerone", "available": true}, {"tld": "peertwo", "available": false, "reason": "report_missing"}]
+		}`, string(out), "a count that was not calculated is absent, not 0")
+	})
+
+	t.Run("a complete one carries its counts, zeros included, and each share rounded", func(t *testing.T) {
+		c, err := NewExploreComparison([]string{explorePeerOne}, exploreJune, reports)
+		require.NoError(t, err)
+		out, err := json.Marshal(c)
+		require.NoError(t, err)
+		var got struct {
+			Status           string `json:"status"`
+			SponsoredDomains *int64 `json:"sponsoredDomains"`
+			Rows             []struct {
+				IANAID           int    `json:"ianaId"`
+				SponsoredDomains *int64 `json:"sponsoredDomains"`
+				Share            struct {
+					Available   bool   `json:"available"`
+					BasisPoints *int64 `json:"basisPoints"`
+					Percent     string `json:"percent"`
+				} `json:"share"`
+			} `json:"rows"`
+			Excluded []struct {
+				Domains *int64 `json:"domains"`
+			} `json:"excluded"`
+		}
+		require.NoError(t, json.Unmarshal(out, &got))
+		assert.Equal(t, "complete", got.Status)
+		require.NotNil(t, got.SponsoredDomains)
+		assert.Equal(t, int64(80), *got.SponsoredDomains)
+		require.Len(t, got.Rows, 3)
+		assert.Equal(t, "62.50%", got.Rows[0].Share.Percent)
+		require.NotNil(t, got.Rows[0].Share.BasisPoints)
+		assert.Equal(t, int64(6250), *got.Rows[0].Share.BasisPoints)
+		require.NotNil(t, got.Rows[2].SponsoredDomains, "C's reported 0 is written")
+		assert.Zero(t, *got.Rows[2].SponsoredDomains)
+		assert.Equal(t, "0.00%", got.Rows[2].Share.Percent)
+		require.Len(t, got.Excluded, 4)
+		require.NotNil(t, got.Excluded[0].Domains, "and so is an excluded volume of 0")
+	})
+
+	t.Run("an unavailable share has no rounded value", func(t *testing.T) {
+		out, err := json.Marshal(NewExploreShare(5, 0))
+		require.NoError(t, err)
+		assert.JSONEq(t, `{"available": false, "numerator": 0, "denominator": 0}`, string(out))
+		out, err = json.Marshal(NewExploreShare(0, 120))
+		require.NoError(t, err)
+		assert.JSONEq(t, `{"available": true, "numerator": 0, "denominator": 120, "basisPoints": 0, "percent": "0.00%"}`, string(out))
 	})
 }
 
