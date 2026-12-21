@@ -238,6 +238,133 @@ describe('TLDCreateDialog', () => {
     await createdWith('amsterdam', 'GLOBEX');
   });
 
+  it('finds the operator ICANN names on a later page of the registry\'s operators', async () => {
+    const user = userEvent.setup();
+    icannSays();
+    const page = (Data: RegistryOperator[], PageCursor?: string) =>
+      ({ Data, Meta: { PageCursor } }) as Awaited<ReturnType<typeof registryOperatorsApi.list>>;
+    listOperators.mockImplementation(async (params) =>
+      params?.cursor === 'next' ? page([op('GEM-AMS', 'Gemeente Amsterdam')]) : page([ACME, GLOBEX], 'next'),
+    );
+    open();
+
+    await nameIt(user, 'amsterdam');
+
+    expect(await screen.findByText(/that is your operator/)).toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: 'Registry operator' })).toHaveTextContent('GEM-AMS — Gemeente Amsterdam');
+    expect(screen.queryByRole('button', { name: /as a new operator/ })).not.toBeInTheDocument();
+    expect(listOperators).toHaveBeenCalledWith({ pagesize: 1000, cursor: 'next' });
+  });
+
+  it('does not offer to create the operator when not every operator could be loaded', async () => {
+    const user = userEvent.setup();
+    icannSays();
+    // A registry whose list never ends: every page names a next one.
+    listOperators.mockResolvedValue(
+      { Data: [ACME], Meta: { PageCursor: 'more' } } as Awaited<ReturnType<typeof registryOperatorsApi.list>>,
+    );
+    open();
+
+    await nameIt(user, 'amsterdam');
+
+    expect(await screen.findByText(/there are more than could be loaded/)).toBeInTheDocument();
+    expect(screen.queryByText(/No operator in this registry has that name/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /as a new operator/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: 'Registry operator' })).toBeInTheDocument();
+  });
+
+  it('says nothing about the registry when its operators cannot be loaded, and offers to try again', async () => {
+    const user = userEvent.setup();
+    icannSays();
+    listOperators.mockRejectedValueOnce(new Error('boom'));
+    open();
+
+    await nameIt(user, 'amsterdam');
+
+    expect(await screen.findByText(/could not be loaded/)).toBeInTheDocument();
+    expect(screen.queryByText(/No operator in this registry/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /as a new operator/ })).not.toBeInTheDocument();
+
+    registryHas(op('GEM-AMS', 'Gemeente Amsterdam'));
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+
+    expect(await screen.findByText(/that is your operator/)).toBeInTheDocument();
+  });
+
+  it('does not make the operator list wait for ICANN, and adds the proposal when the answer comes', async () => {
+    const user = userEvent.setup();
+    let answer: (ref: TLDReference) => void = () => {};
+    lookupTLD.mockReturnValue(new Promise<TLDReference>((resolve) => { answer = resolve; }));
+    registryHas(ACME, op('GEM-AMS', 'Gemeente Amsterdam'));
+    open();
+
+    await nameIt(user, 'amsterdam');
+
+    // The lookup has not answered: the list is there to pick from all the same.
+    const list = await screen.findByRole('combobox', { name: 'Registry operator' });
+    expect(list).toHaveTextContent('Select operator');
+    expect(screen.getByText(/You can pick one meanwhile/)).toBeInTheDocument();
+
+    answer({
+      name: 'amsterdam',
+      gtldContract: { name: 'amsterdam', registryOperator: 'Gemeente Amsterdam', contractTerminated: false },
+      icannGtlds: fetched,
+    });
+
+    expect(await screen.findByText(/that is your operator/)).toBeInTheDocument();
+    expect(list).toHaveTextContent('GEM-AMS — Gemeente Amsterdam');
+    expect(screen.queryByText(/You can pick one meanwhile/)).not.toBeInTheDocument();
+  });
+
+  it('keeps a pick made before ICANN answered', async () => {
+    const user = userEvent.setup();
+    let answer: (ref: TLDReference) => void = () => {};
+    lookupTLD.mockReturnValue(new Promise<TLDReference>((resolve) => { answer = resolve; }));
+    registryHas(ACME, op('GEM-AMS', 'Gemeente Amsterdam'));
+    open();
+
+    await nameIt(user, 'amsterdam');
+    await pickFromList('ACME');
+    answer({
+      name: 'amsterdam',
+      gtldContract: { name: 'amsterdam', registryOperator: 'Gemeente Amsterdam', contractTerminated: false },
+      icannGtlds: fetched,
+    });
+
+    await screen.findByText(/that is your operator/);
+    expect(screen.getByRole('combobox', { name: 'Registry operator' })).toHaveTextContent('ACME — Acme Registry Inc.');
+  });
+
+  it('asks for the operator after all when the one the caller gave no longer exists', async () => {
+    const user = userEvent.setup();
+    icannSays({ gtldContract: null });
+    registryHas(ACME, GLOBEX);
+    getOperator.mockRejectedValue({ response: { status: 404, data: { error: 'not found' } } });
+    open({ defaultRyId: 'GONE' });
+
+    expect(await screen.findByText(/no longer exists/)).toHaveTextContent('Registry operator GONE no longer exists');
+    await user.type(await screen.findByPlaceholderText('best'), 'amsterdam{Enter}');
+
+    expect(await screen.findByText(/Which registry operator/)).toBeInTheDocument();
+    await pickFromList('GLOBEX');
+    await user.click(screen.getByRole('button', { name: 'Next step' }));
+    await user.click(await screen.findByRole('button', { name: /Looks good, create/ }));
+    await createdWith('amsterdam', 'GLOBEX');
+  });
+
+  it('still trusts the caller\'s operator when its name cannot be read for another reason', async () => {
+    const user = userEvent.setup();
+    icannSays({ gtldContract: null });
+    getOperator.mockRejectedValue({ response: { status: 500 } });
+    open({ defaultRyId: 'ACME' });
+
+    await user.type(await screen.findByPlaceholderText('best'), 'amsterdam{Enter}');
+
+    await user.click(await screen.findByRole('button', { name: /Looks good, create/ }));
+    await createdWith('amsterdam', 'ACME');
+    expect(listOperators).not.toHaveBeenCalled();
+  });
+
   it('does not look up a name that cannot be a gTLD', async () => {
     const user = userEvent.setup();
     registryHas(ACME);

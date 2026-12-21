@@ -3,7 +3,7 @@
 import { useReducer, useRef, useEffect, useState, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import { useCreateTLD } from '@/lib/hooks/useTLDs';
-import { useRegistryOperator, useRegistryOperators } from '@/lib/hooks/useRegistryOperators';
+import { useAllRegistryOperators, useRegistryOperator } from '@/lib/hooks/useRegistryOperators';
 import { useDebounce } from '@/lib/hooks/useDebounce';
 import { TLDReferenceHint } from '@/components/reference/TLDReferenceHint';
 import { TLDOperatorStep } from './TLDOperatorStep';
@@ -196,18 +196,31 @@ export function TLDCreateDialog({ open, onOpenChange, defaultRyId, defaultName }
   const { mutate } = useCreateTLD();
   const router = useRouter();
 
-  // The registry's own operators, for the operator step
-  const { data: operatorsData, isLoading: isLoadingOperators } = useRegistryOperators({ pagesize: 100 });
-  const operators = operatorsData?.Data ?? [];
-
   // An operator given by the caller is not asked for again. Its name is read
-  // for the label and for comparing with ICANN's; the wizard does not wait for it.
-  const { data: presetOperator } = useRegistryOperator(defaultRyId ?? '');
-  const presetName =
-    (presetOperator?.RyID === defaultRyId ? presetOperator?.Name : undefined) ??
-    operators.find((o) => o.RyID === defaultRyId)?.Name ??
-    '';
-  const presetLabel = defaultRyId ? (presetName ? `${defaultRyId} — ${presetName}` : defaultRyId) : '';
+  // for the label and for comparing with ICANN's; the wizard does not wait for
+  // it. Only an operator the API says does not exist (deleted since the caller
+  // learned of it) is not taken on trust: the wizard then asks, as it would
+  // with no operator given.
+  const {
+    data: presetOperator,
+    error: presetError,
+    failureReason: presetFailure,
+  } = useRegistryOperator(defaultRyId ?? '');
+  const presetStatus = ((presetError ?? presetFailure) as { response?: { status?: number } } | null)?.response?.status;
+  const presetMissing = !!defaultRyId && !presetOperator && presetStatus === 404;
+  const presetRyId = defaultRyId && !presetMissing ? defaultRyId : undefined;
+  const presetName = (presetOperator?.RyID === presetRyId ? presetOperator?.Name : undefined) ?? '';
+  const presetLabel = presetRyId ? (presetName ? `${presetRyId} — ${presetName}` : presetRyId) : '';
+
+  // The registry's own operators, for the operator step: all of them, so the
+  // step never says ICANN's operator is missing when it is only on a later page.
+  const {
+    data: operatorsData,
+    isLoading: isLoadingOperators,
+    isError: operatorsFailed,
+    refetch: refetchOperators,
+  } = useAllRegistryOperators(open && !presetRyId);
+  const operators = operatorsData?.operators ?? [];
 
   // Per-step local input
   const [nameInput, setNameInput] = useState('');
@@ -253,10 +266,10 @@ export function TLDCreateDialog({ open, onOpenChange, defaultRyId, defaultName }
     const err = validateName(name);
     if (err) { setNameError(err); return; }
     dispatch({ type: 'SET_NAME', name, tldType: detectTLDType(name) });
-    if (defaultRyId) {
-      dispatch({ type: 'SET_OPERATOR', ryid: defaultRyId, label: presetLabel, operatorName: presetName });
+    if (presetRyId) {
+      dispatch({ type: 'SET_OPERATOR', ryid: presetRyId, label: presetLabel, operatorName: presetName });
     }
-  }, [nameInput, defaultRyId, presetLabel, presetName]);
+  }, [nameInput, presetRyId, presetLabel, presetName]);
 
   const handleOperatorChosen = useCallback(({ ryid, name }: { ryid: string; name: string }) => {
     dispatch({ type: 'SET_OPERATOR', ryid, label: `${ryid} — ${name}`, operatorName: name });
@@ -296,7 +309,7 @@ export function TLDCreateDialog({ open, onOpenChange, defaultRyId, defaultName }
   }, [state.step, state.error, handleSubmit]);
 
   const stepOrder: Step[] = ['name', 'operator', 'defaults', 'confirm', 'submitting', 'done'];
-  const progressSteps: Step[] = defaultRyId ? ['name', 'defaults'] : ['name', 'operator', 'defaults'];
+  const progressSteps: Step[] = presetRyId ? ['name', 'defaults'] : ['name', 'operator', 'defaults'];
   const currentIndex = stepOrder.indexOf(state.step);
   const pastStep = (s: Step) => stepOrder.indexOf(s) < currentIndex;
 
@@ -333,9 +346,15 @@ export function TLDCreateDialog({ open, onOpenChange, defaultRyId, defaultName }
           className="px-6 py-5 space-y-4 max-h-[420px] overflow-y-auto scroll-smooth"
         >
           {/* The operator the caller chose, when there is one */}
-          {defaultRyId && (
+          {presetRyId && (
             <SystemBubble icon={Building2}>
               Adding a TLD for <span className="font-medium text-foreground">{presetLabel}</span>.
+            </SystemBubble>
+          )}
+          {presetMissing && (
+            <SystemBubble icon={AlertTriangle}>
+              Registry operator <span className="font-mono">{defaultRyId}</span> no longer exists. You can pick
+              another after the name.
             </SystemBubble>
           )}
 
@@ -395,13 +414,13 @@ export function TLDCreateDialog({ open, onOpenChange, defaultRyId, defaultName }
           )}
 
           {/* Step 2: Registry Operator, proposed from what ICANN says about the name */}
-          {!defaultRyId && (pastStep('operator') || state.step === 'operator') && (
+          {!presetRyId && (pastStep('operator') || state.step === 'operator') && (
             <SystemBubble icon={Building2}>
               Which registry operator will manage <span className="font-mono">.{state.name}</span>?
             </SystemBubble>
           )}
 
-          {!defaultRyId && pastStep('operator') && (
+          {!presetRyId && pastStep('operator') && (
             <UserBubble>{state.ryidLabel}</UserBubble>
           )}
 
@@ -409,7 +428,10 @@ export function TLDCreateDialog({ open, onOpenChange, defaultRyId, defaultName }
             <TLDOperatorStep
               tldName={state.name}
               operators={operators}
+              operatorsComplete={operatorsData?.complete ?? true}
               isLoadingOperators={isLoadingOperators}
+              operatorsFailed={operatorsFailed}
+              onRetryOperators={refetchOperators}
               onChosen={handleOperatorChosen}
               onLayoutChange={scrollToBottom}
             />

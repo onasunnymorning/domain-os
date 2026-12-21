@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { ArrowRight, BookOpen, Building2, Loader2, Plus } from 'lucide-react';
+import { AlertTriangle, ArrowRight, BookOpen, Building2, Loader2, Plus, RotateCcw } from 'lucide-react';
 import { useCreateRegistryOperator } from '@/lib/hooks/useRegistryOperators';
 import { useTLDReference } from '@/lib/hooks/useReference';
 import type { RegistryOperator } from '@/lib/api/types';
@@ -17,9 +17,14 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 interface TLDOperatorStepProps {
   /** The TLD being set up: lower-case, without a dot. */
   tldName: string;
-  /** The registry's own operators. */
+  /** The registry's own operators: all of them, unless `operatorsComplete` is false. */
   operators: RegistryOperator[];
+  /** False when the registry has more operators than were loaded. */
+  operatorsComplete?: boolean;
   isLoadingOperators: boolean;
+  /** The operators could not be loaded: nothing can be said about which the registry has. */
+  operatorsFailed?: boolean;
+  onRetryOperators?: () => void;
   /** Called once the administrator has settled on an operator. Never called without a click. */
   onChosen: (operator: { ryid: string; name: string }) => void;
   /** Called when what the step shows changes height, so the wizard can keep it in view. */
@@ -38,9 +43,23 @@ interface TLDOperatorStepProps {
  *   failed: the plain list, as before there was reference data.
  *
  * Whatever is proposed, the full list stays, and nothing is chosen until the
- * administrator clicks.
+ * administrator clicks. The list does not wait for ICANN's answer: a proposal
+ * is added to it when the answer comes, and a lookup that never answers costs
+ * only the proposal. What the step says about the registry ("that is your
+ * operator", "no operator has that name") it says only of operators it has
+ * loaded: none of it when the list failed, and no "create" when the list is
+ * incomplete.
  */
-export function TLDOperatorStep({ tldName, operators, isLoadingOperators, onChosen, onLayoutChange }: TLDOperatorStepProps) {
+export function TLDOperatorStep({
+  tldName,
+  operators,
+  operatorsComplete = true,
+  isLoadingOperators,
+  operatorsFailed = false,
+  onRetryOperators,
+  onChosen,
+  onLayoutChange,
+}: TLDOperatorStepProps) {
   const lookupable = isReferenceLookupName(tldName);
   const { data, isLoading: isLoadingReference } = useTLDReference(tldName, lookupable);
 
@@ -48,10 +67,9 @@ export function TLDOperatorStep({ tldName, operators, isLoadingOperators, onChos
   const icannOperator =
     (data && data.name === tldName && data.icannGtlds ? data.gtldContract?.registryOperator?.trim() : '') || null;
 
-  const waiting = isLoadingOperators || isLoadingReference;
   const match = icannOperator ? operators.find((o) => sameOperatorName(o.Name, icannOperator)) : undefined;
   const closeMatches = icannOperator && !match ? rankByOperatorName(icannOperator, operators, (o) => o.Name) : [];
-  const canCreate = !!icannOperator && !match && !validateOperatorName(icannOperator);
+  const canCreate = !!icannOperator && !match && operatorsComplete && !validateOperatorName(icannOperator);
 
   // What the list shows: the administrator's own pick, else the operator ICANN names.
   const [picked, setPicked] = useState<string | null>(null);
@@ -65,7 +83,17 @@ export function TLDOperatorStep({ tldName, operators, isLoadingOperators, onChos
   const [createError, setCreateError] = useState<string | null>(null);
   const { mutate: createOperator, isPending: isCreating } = useCreateRegistryOperator();
 
-  const proposal = waiting ? 'waiting' : match ? 'match' : icannOperator ? 'no-match' : 'none';
+  const proposal = isLoadingOperators
+    ? 'loading'
+    : operatorsFailed
+      ? 'failed'
+      : match
+        ? 'match'
+        : icannOperator
+          ? 'no-match'
+          : isLoadingReference
+            ? 'asking'
+            : 'none';
   useEffect(() => {
     onLayoutChange?.();
   }, [onLayoutChange, proposal, creating, ryidError, emailError, createError]);
@@ -107,17 +135,40 @@ export function TLDOperatorStep({ tldName, operators, isLoadingOperators, onChos
     );
   };
 
-  if (waiting) {
+  if (isLoadingOperators) {
     return (
       <div className="flex items-center gap-2 text-xs text-muted-foreground animate-in fade-in duration-200">
         <Loader2 className="h-3.5 w-3.5 animate-spin text-primary" />
-        Looking up the operator of .{tldName}…
+        Loading your operators…
+      </div>
+    );
+  }
+
+  if (operatorsFailed) {
+    return (
+      <div className="animate-in fade-in duration-200 space-y-2">
+        <div className="flex gap-2 items-start rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-xs text-destructive">
+          <AlertTriangle className="h-3.5 w-3.5 shrink-0 mt-0.5" />
+          <p>Your registry operators could not be loaded, so there is nothing to pick from yet.</p>
+        </div>
+        {onRetryOperators && (
+          <Button size="sm" variant="outline" onClick={onRetryOperators} className="gap-1.5">
+            <RotateCcw className="h-3.5 w-3.5" />
+            Try again
+          </Button>
+        )}
       </div>
     );
   }
 
   return (
     <div className="animate-in fade-in slide-in-from-bottom-2 duration-300 space-y-3">
+      {!icannOperator && isLoadingReference && (
+        <p className="flex items-center gap-2 text-[11px] text-muted-foreground">
+          <Loader2 className="h-3 w-3 animate-spin text-primary" />
+          Checking who ICANN names as the operator of .{tldName}. You can pick one meanwhile.
+        </p>
+      )}
       {icannOperator && (
         <div className="rounded-lg border border-border/60 bg-muted/30 p-3 space-y-2.5">
           <p className="flex gap-2 items-start text-xs text-foreground/80">
@@ -134,7 +185,12 @@ export function TLDOperatorStep({ tldName, operators, isLoadingOperators, onChos
                   . Continue with it, or pick another.
                 </>
               ) : (
-                <>. No operator in this registry has that name.</>
+                <>
+                  .{' '}
+                  {operatorsComplete
+                    ? 'No operator in this registry has that name.'
+                    : `None of the first ${operators.length} operators in this registry has that name; there are more than could be loaded.`}
+                </>
               )}
             </span>
           </p>

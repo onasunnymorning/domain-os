@@ -44,6 +44,8 @@ export interface RegistryOperator {
 export interface ListQueryParams {
   pagesize?: number;
   pagecursor?: string;
+  /** The cursor of the previous page (Meta.PageCursor); the parameter the list endpoints read. */
+  cursor?: string;
   ryid_like?: string;
   name_like?: string;
   email_like?: string;
