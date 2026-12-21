@@ -14,14 +14,39 @@ import (
 	"github.com/onasunnymorning/domain-os/pkg/domain/repositories"
 )
 
-// reconcileSource is IANA's list as fetched; err stands for a failed fetch.
+// reconcileSource stands for the reference service: it stores IANA's list
+// as fetched in the directory. err stands for a failed fetch, a source
+// that is off or a list that has not changed.
 type reconcileSource struct {
-	listed []*entities.IANARegistrar
-	err    error
+	listed    []*entities.IANARegistrar
+	err       error
+	directory *reconcileDirectory
+	forced    []bool
 }
 
-func (s *reconcileSource) ListRegistrars(context.Context) ([]*entities.IANARegistrar, error) {
-	return s.listed, s.err
+func (s *reconcileSource) RefreshSource(ctx context.Context, source string, force bool) (*queries.ReferenceSourceRefresh, error) {
+	s.forced = append(s.forced, force)
+	r := &queries.ReferenceSourceRefresh{Source: source}
+	switch {
+	case source != entities.ReferenceSourceIANARegistrars:
+		return nil, entities.ErrReferenceSourceUnknown
+	case errors.Is(s.err, entities.ErrReferenceSourceDisabled):
+		r.Outcome = queries.ReferenceDisabled
+		return r, nil
+	case errors.Is(s.err, entities.ErrReferenceNotModified):
+		r.Outcome = queries.ReferenceUnchanged
+		return r, nil
+	}
+	err := s.err
+	if err == nil {
+		err = s.directory.UpdateAll(ctx, s.listed, force)
+	}
+	if err != nil {
+		r.Outcome, r.Error = queries.ReferenceFailed, err.Error()
+		return r, err
+	}
+	r.Outcome = queries.ReferenceRefreshed
+	return r, nil
 }
 
 // reconcileDirectory is the stored directory.
@@ -137,6 +162,7 @@ func reconcileFixture() (*reconcileSource, *reconcileDirectory, *reconcileRepo, 
 		{GurID: 9000, Name: "Never Onboarded Ltd", Status: entities.IANARegistrarStatusAccredited},
 	}}
 	directory := &reconcileDirectory{entries: map[int]*entities.IANARegistrar{}}
+	source.directory = directory
 	repo := &reconcileRepo{
 		registrars: []*entities.RegistrarListItem{
 			{ClID: "292-markmonitor", Name: "MarkMonitor Inc.", GurID: 292, Status: entities.RegistrarStatusOK, IANAStatus: entities.IANARegistrarStatusAccredited},
@@ -245,6 +271,24 @@ func TestRegistrarReconcileService_DirectoryNotRefreshed(t *testing.T) {
 	require.NoError(t, err)
 	assert.False(t, result.DirectoryRefreshed)
 	assert.Contains(t, result.DirectoryNote, "turned off")
+	assert.Equal(t, []bool{false}, source.forced, "the job never forces a list the guard refused")
+
+	// A list IANA has not changed is no failure, and the registrars are
+	// still compared against what is stored.
+	source, directory, repo, _, svc = reconcileFixture()
+	directory.entries = map[int]*entities.IANARegistrar{381: {GurID: 381, Name: "Gone Registrar LLC", Status: entities.IANARegistrarStatusTerminated}}
+	source.err = entities.ErrReferenceNotModified
+	result, err = svc.Reconcile(ctx)
+	require.NoError(t, err)
+	assert.False(t, result.DirectoryRefreshed)
+	assert.Contains(t, result.DirectoryNote, "has not changed")
+	assert.Len(t, repo.cases, 1)
+
+	// A process that fetches nothing compares against the stored directory.
+	svc = NewRegistrarReconcileService(nil, directory, repo, passThroughTx{}, &eventTypeRecorder{}, "test")
+	result, err = svc.Reconcile(ctx)
+	require.NoError(t, err)
+	assert.Contains(t, result.DirectoryNote, "does not fetch")
 }
 
 // A registrar that cannot be written is reported and fails the run; the

@@ -43,7 +43,7 @@ Returns `error` only. Returns `nil` on success.
 - **Activity**: `RefreshSpec5Labels` (`activities.DirectoryActivities`)
 - **Timeout**: Start-to-close 10min, heartbeat 5min
 - **Retry**: Max 3 attempts, initial interval 1s, backoff coefficient 2.0, max interval 10min
-- **Description**: Replaces the labels in `spec5_labels` with the latest records from ICANN and the local static lists, in one transaction. A fetched list that is empty or more than a tenth shorter than the stored one is refused and the stored labels stay.
+- **Description**: Replaces the labels in `spec5_labels` with the latest records from ICANN and the local static lists, in one transaction with the list's freshness in `reference_sets` (source `icann-spec5`). The file is fetched every time, changed or not, so that a release that changes the static lists reaches the table. A source turned off is no failure. A fetched list that is empty or more than a tenth shorter than the stored one is refused and the stored labels stay.
 
 ## Failure Modes
 
@@ -51,7 +51,7 @@ Returns `error` only. Returns `nil` on success.
 |---------|-------|-------------------|-----------------|
 | XML Download Failure | ICANN site is down or URL changed | Activity retries, then workflow fails | Verify ICANN registry URL availability; trigger manual run when up |
 | DB Write Failure | DB transaction or network failure during update | Activity retries, then workflow fails; the stored labels are unchanged | Check PostgreSQL health, reset/retry workflow |
-| Fetched list refused | ICANN's file is empty, truncated or much shorter than the stored list | Activity retries, then workflow fails; the stored labels are unchanged | Look at the file at `ICANN_SPEC5_URL`. If the shorter list is right, `PUT /sync/icann-spec5?force=true` (needs `registry:policy:admin`) |
+| Fetched list refused | ICANN's file is empty, truncated or much shorter than the stored list | Activity retries, then workflow fails; the stored labels are unchanged | Look at the file at `ICANN_SPEC5_URL`. If the shorter list is right, `POST /reference/refresh/icann-spec5?force=true` (needs `registry:policy:admin`) |
 
 ## Artifacts
 
@@ -67,7 +67,7 @@ Runs daily to pull updates from ICANN.
 - Monitor the `spec5_labels` table row count (expect about 8,000 entries).
 
 ### Manual Intervention
-- Trigger workflow execution via Temporal CLI/Web Console or `/sync/icann-spec5` API endpoint directly.
+- Trigger workflow execution via Temporal CLI/Web Console, or refresh the labels directly with `POST /reference/refresh/icann-spec5` (needs `registry:policy:admin`). `GET /reference` shows when ICANN last changed the file and when it was last checked.
 
 ---
 

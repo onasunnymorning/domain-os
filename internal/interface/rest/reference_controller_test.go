@@ -32,7 +32,16 @@ type fakeReference struct {
 	refresh    *queries.ReferenceRefreshResult
 	refreshErr error
 	refreshes  int
+	// one is what RefreshSource answers; asked records what it was asked.
+	one    *queries.ReferenceSourceRefresh
+	oneErr error
+	asked  []string
 	fakeReferenceUpload
+}
+
+func (f *fakeReference) RefreshSource(_ context.Context, source string, force bool) (*queries.ReferenceSourceRefresh, error) {
+	f.asked = append(f.asked, fmt.Sprintf("%s force=%t", source, force))
+	return f.one, f.oneErr
 }
 
 func (f *fakeReference) Status(context.Context) ([]entities.ReferenceSourceStatus, error) {
@@ -391,4 +400,56 @@ func TestReferenceController_Refresh_ReportsTheDailySourceAsSkipped(t *testing.T
 	require.NotNil(t, result.Sources[1].Status)
 	assert.Equal(t, 6953, result.Sources[1].Status.Entries)
 	assert.Zero(t, result.Failed())
+}
+
+func TestReferenceController_RefreshSource(t *testing.T) {
+	const path = "/reference/refresh/" + entities.ReferenceSourceIANARegistrars
+	refreshed := &queries.ReferenceSourceRefresh{Source: entities.ReferenceSourceIANARegistrars, Outcome: queries.ReferenceRefreshed,
+		Status: &entities.ReferenceSetStatus{Source: entities.ReferenceSourceIANARegistrars, Entries: 4500}}
+
+	t.Run("needs registry:policy:admin, forced or not", func(t *testing.T) {
+		svc := &fakeReference{one: refreshed}
+		assert.Equal(t, http.StatusForbidden, referenceDo(referenceRouter(svc), http.MethodPost, path).Code)
+		assert.Equal(t, http.StatusForbidden, referenceDo(referenceRouter(svc, ScopeRegistryPlatformAdmin), http.MethodPost, path+"?force=true").Code)
+		assert.Empty(t, svc.asked, "a refused request fetches nothing")
+	})
+
+	t.Run("refreshes the one source and says what it did", func(t *testing.T) {
+		svc := &fakeReference{one: refreshed}
+		w := referenceDo(referenceRouter(svc, ScopeRegistryPolicyAdmin), http.MethodPost, path)
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+		var got queries.ReferenceSourceRefresh
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &got))
+		assert.Equal(t, queries.ReferenceRefreshed, got.Outcome)
+		assert.Equal(t, 4500, got.Status.Entries)
+		assert.Equal(t, []string{"iana-registrars force=false"}, svc.asked)
+		assert.Zero(t, svc.refreshes, "the other sources are left alone")
+
+		referenceDo(referenceRouter(svc, ScopeRegistryPolicyAdmin), http.MethodPost, path+"?force=yes")
+		referenceDo(referenceRouter(svc, ScopeRegistryPolicyAdmin), http.MethodPost, "/reference/refresh/"+entities.ReferenceSourceICANNSpec5+"?force=true")
+		assert.Equal(t, []string{"iana-registrars force=false", "iana-registrars force=false", "icann-spec5 force=true"}, svc.asked, "only force=true forces")
+	})
+
+	t.Run("a refused list is a conflict that says how to force it", func(t *testing.T) {
+		failed := &queries.ReferenceSourceRefresh{Source: entities.ReferenceSourceIANARegistrars, Outcome: queries.ReferenceFailed}
+		svc := &fakeReference{one: failed, oneErr: fmt.Errorf("IANA registrars: %w: 10 entries fetched, 4500 stored", entities.ErrReferenceShrunk)}
+		w := referenceDo(referenceRouter(svc, ScopeRegistryPolicyAdmin), http.MethodPost, path)
+		assert.Equal(t, http.StatusConflict, w.Code)
+		assert.Contains(t, w.Body.String(), "force=true")
+		assert.Contains(t, w.Body.String(), "10 entries fetched, 4500 stored")
+		assert.Contains(t, w.Body.String(), `"outcome":"failed"`)
+	})
+
+	t.Run("force is for the two lists, an unknown source is not found, a failed fetch is a bad gateway", func(t *testing.T) {
+		svc := &fakeReference{one: refreshed}
+		w := referenceDo(referenceRouter(svc, ScopeRegistryPolicyAdmin), http.MethodPost, "/reference/refresh/"+entities.ReferenceSourceICANNGTLDs+"?force=true")
+		assert.Equal(t, http.StatusBadRequest, w.Code)
+		assert.Empty(t, svc.asked)
+
+		svc = &fakeReference{oneErr: fmt.Errorf("%w: sync", entities.ErrReferenceSourceUnknown)}
+		assert.Equal(t, http.StatusNotFound, referenceDo(referenceRouter(svc, ScopeRegistryPolicyAdmin), http.MethodPost, "/reference/refresh/sync").Code)
+
+		svc = &fakeReference{one: &queries.ReferenceSourceRefresh{Outcome: queries.ReferenceFailed}, oneErr: fmt.Errorf("%w: answered 503", entities.ErrReferenceFetch)}
+		assert.Equal(t, http.StatusBadGateway, referenceDo(referenceRouter(svc, ScopeRegistryPolicyAdmin), http.MethodPost, path).Code)
+	})
 }

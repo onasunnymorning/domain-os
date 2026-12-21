@@ -75,6 +75,17 @@ type ReferenceRepository interface {
 	// at most entities.PublicSuffixZonesMax of them.
 	ListPublicSuffixZones(ctx context.Context, tld string) ([]entities.PublicSuffix, error)
 
+	// ReplaceIANARegistrars stores IANA's registrar list in place of the
+	// directory stored, with its header, in one transaction: on any failure
+	// both are as they were. A list that is empty or much shorter than the
+	// stored one is refused with entities.ErrReferenceShrunk
+	// (entities.CheckReferenceReplacement); allowShrink lets a shorter,
+	// non-empty list through. A list that was fetched is always the latest
+	// word: there is no generation check.
+	ReplaceIANARegistrars(ctx context.Context, set *entities.IANARegistrarSet, allowShrink bool) error
+	// ReplaceSpec5Labels does the same for the Specification 5 labels.
+	ReplaceSpec5Labels(ctx context.Context, set *entities.Spec5LabelSet, allowShrink bool) error
+
 	// MarkFetched records that a source was fetched at fetchedAt and found
 	// unchanged; nothing else changes. A source never stored is left alone.
 	MarkFetched(ctx context.Context, source string, fetchedAt time.Time) error

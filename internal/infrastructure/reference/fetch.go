@@ -11,6 +11,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strings"
 	"time"
 
 	"github.com/onasunnymorning/domain-os/pkg/domain/entities"
@@ -112,6 +113,10 @@ func (s *Sources) url(source string) string {
 		return s.cfg.RootRDAPURL
 	case entities.ReferenceSourcePublicSuffixList:
 		return s.cfg.PublicSuffixListURL
+	case entities.ReferenceSourceIANARegistrars:
+		return s.cfg.RegistrarsURL
+	case entities.ReferenceSourceICANNSpec5:
+		return s.cfg.Spec5URL
 	default:
 		return ""
 	}
@@ -205,4 +210,40 @@ func (s *Sources) fetch(ctx context.Context, source, target, accept string, cond
 		return nil, nil, fmt.Errorf("%w: %s", ErrTooLarge, redacted(target))
 	}
 	return bytes.TrimPrefix(body, utf8BOM), resp.Header, nil
+}
+
+// getList downloads one of the two registry files in IANA's XML format (the
+// registrar IDs and the reserved names), conditionally on what is stored. It
+// returns the body, when the server says the file last changed (zero when it
+// does not say) and the address as a status shows it.
+func (s *Sources) getList(ctx context.Context, source string, stored *entities.ReferenceSetStatus) (body []byte, modified time.Time, shown string, err error) {
+	target := s.url(source)
+	if target == "" {
+		return nil, time.Time{}, "", fmt.Errorf("%w: %s", ErrDisabled, source)
+	}
+	var cond condition
+	if stored != nil {
+		cond.since = stored.GeneratedAt
+	}
+	body, header, err := s.fetch(ctx, source, target, "application/xml", cond, s.cfg.MaxBytes)
+	if err != nil {
+		return nil, time.Time{}, "", err
+	}
+	if t, perr := http.ParseTime(header.Get("Last-Modified")); perr == nil {
+		modified = t.UTC()
+	}
+	return body, modified, redacted(target), nil
+}
+
+// listGeneratedAt is when a registry file was last changed: what the server
+// said, else the date the file carries in its updated element, else now. A
+// date is a whole day, so it is only used when the server gave no time.
+func listGeneratedAt(modified time.Time, updated string, now time.Time) time.Time {
+	if !modified.IsZero() {
+		return modified
+	}
+	if t, err := time.Parse("2006-01-02", strings.TrimSpace(updated)); err == nil {
+		return t.UTC()
+	}
+	return now.UTC()
 }

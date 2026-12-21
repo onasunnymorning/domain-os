@@ -2,33 +2,147 @@ package tests
 
 import (
 	"net/http"
+	"net/http/httptest"
 	"os"
+	"time"
 
+	"github.com/onasunnymorning/domain-os/internal/infrastructure/db/postgres"
+	"github.com/onasunnymorning/domain-os/internal/interface/rest"
 	"github.com/onasunnymorning/domain-os/internal/interface/rest/response"
+	"github.com/onasunnymorning/domain-os/pkg/domain/entities"
+	"github.com/onasunnymorning/domain-os/pkg/domain/queries"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 )
 
-// Sync Controller Integration Test
-//
-// Story: verify that sync & read endpoints for external-data sources exist and respond.
-//
-// These endpoints call external APIs (IANA, ICANN, OpenExchangeRates) that may
-// not be reachable in CI. Tests are therefore written to be RESILIENT: they
-// accept both success and failure status codes and never fail due to missing
-// API keys or network connectivity.
+// The two lists the registry reads from IANA and ICANN are refreshed under
+// /reference, from a fixture server (reference_lists_test_server.go); the
+// FX specs below accept failure, since they would call a live API.
 var _ = Describe("SyncController", Ordered, func() {
+	refresh := func(source, query, scopes string) *httptest.ResponseRecorder {
+		req, _ := http.NewRequest(http.MethodPost, api.Server.URL+"/reference/refresh/"+source+query, nil)
+		if scopes != "" {
+			req.Header.Set(TestAuthScopesHeader, scopes)
+		}
+		resp, err := http.DefaultClient.Do(req)
+		Expect(err).NotTo(HaveOccurred())
+		return toRecorder(resp)
+	}
+	stored := func(source string) *entities.ReferenceSetStatus {
+		var status struct {
+			Sources []entities.ReferenceSourceStatus `json:"sources"`
+		}
+		Expect(DecodeJSON(api.GET("/reference"), &status)).To(Succeed())
+		for _, s := range status.Sources {
+			if s.Source == source {
+				Expect(s.Enabled).To(BeTrue(), source)
+				return s.Stored
+			}
+		}
+		Fail(source + " is not reported")
+		return nil
+	}
+	const admin = rest.ScopeRegistryPolicyAdmin
 
-	// ================================================================== //
-	//  Spec 1: Sync IANA registrars                                       //
-	// ================================================================== //
-	It("should accept a PUT to /sync/iana-registrars without crashing", func() {
-		resp := api.PUT("/sync/iana-registrars", nil)
-		// The sync may succeed (200) or fail (500) depending on network access
-		Expect(resp.Code).To(SatisfyAny(
-			Equal(http.StatusOK),
-			Equal(http.StatusInternalServerError),
-		))
+	It("refreshes the directory of IANA registrars with its freshness, and guards it", func() {
+		// The directory other specs seeded is put back afterwards.
+		var before []postgres.IANARegistrar
+		Expect(api.DB.Find(&before).Error).To(Succeed())
+		Expect(api.DB.Exec("DELETE FROM iana_registrars").Error).To(Succeed())
+		Expect(api.DB.Exec("DELETE FROM reference_sets WHERE source = ?", entities.ReferenceSourceIANARegistrars).Error).To(Succeed())
+		DeferCleanup(func() {
+			api.DB.Exec("DELETE FROM iana_registrars")
+			api.DB.Exec("DELETE FROM reference_sets WHERE source = ?", entities.ReferenceSourceIANARegistrars)
+			if len(before) > 0 {
+				api.DB.Create(&before)
+			}
+		})
+		count := func() int64 {
+			var result response.CountResult
+			Expect(DecodeJSON(api.GET("/ianaregistrars/count"), &result)).To(Succeed())
+			return result.Count
+		}
+		const source = entities.ReferenceSourceIANARegistrars
+		changed := time.Date(2026, 12, 18, 14, 30, 0, 0, time.UTC)
+		publishRegistrars(40, changed)
+
+		Expect(api.PUT("/sync/iana-registrars", nil).Code).To(Equal(http.StatusNotFound), "the old route is gone")
+		Expect(refresh(source, "", "").Code).To(Equal(http.StatusForbidden), "needs registry:policy:admin")
+		Expect(stored(source)).To(BeNil(), "never fetched")
+
+		resp := refresh(source, "", admin)
+		Expect(resp.Code).To(Equal(http.StatusOK), resp.Body.String())
+		var got queries.ReferenceSourceRefresh
+		Expect(DecodeJSON(resp, &got)).To(Succeed())
+		Expect(got.Outcome).To(Equal(queries.ReferenceRefreshed))
+		Expect(count()).To(Equal(int64(40)))
+		st := stored(source)
+		Expect(st).NotTo(BeNil())
+		Expect(st.Entries).To(Equal(40))
+		Expect(st.Rejected).To(Equal(1), "the range record is left out and counted")
+		Expect(st.GeneratedAt.Equal(changed)).To(BeTrue(), "when the server says the file last changed")
+		Expect(st.URL).To(HavePrefix(referenceListServer.URL))
+
+		// The same file again is not downloaded; only the fetch is recorded.
+		resp = refresh(source, "", admin)
+		Expect(DecodeJSON(resp, &got)).To(Succeed())
+		Expect(got.Outcome).To(Equal(queries.ReferenceUnchanged))
+		Expect(stored(source).FetchedAt.Before(st.FetchedAt)).To(BeFalse())
+
+		// A file that lost most of its registrars is refused and nothing changes.
+		publishRegistrars(3, changed.Add(24*time.Hour))
+		resp = refresh(source, "", admin)
+		Expect(resp.Code).To(Equal(http.StatusConflict), resp.Body.String())
+		Expect(resp.Body.String()).To(ContainSubstring("force=true"))
+		Expect(count()).To(Equal(int64(40)))
+		Expect(stored(source).Entries).To(Equal(40))
+
+		resp = refresh(source, "?force=true", admin)
+		Expect(resp.Code).To(Equal(http.StatusOK), resp.Body.String())
+		Expect(count()).To(Equal(int64(3)))
+		Expect(stored(source).Entries).To(Equal(3))
+		Expect(stored(source).GeneratedAt.Equal(changed.Add(24 * time.Hour))).To(BeTrue())
+
+		// A refresh of every source takes it too.
+		publishRegistrars(4, changed.Add(48*time.Hour))
+		req, _ := http.NewRequest(http.MethodPost, api.Server.URL+"/reference/refresh", nil)
+		req.Header.Set(TestAuthScopesHeader, admin)
+		all, err := http.DefaultClient.Do(req)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(toRecorder(all).Code).To(Equal(http.StatusOK))
+		Expect(count()).To(Equal(int64(4)))
+	})
+
+	It("refreshes the Specification 5 labels with their freshness", func() {
+		var before []postgres.Spec5Label
+		Expect(api.DB.Find(&before).Error).To(Succeed())
+		Expect(api.DB.Exec("DELETE FROM spec5_labels").Error).To(Succeed())
+		Expect(api.DB.Exec("DELETE FROM reference_sets WHERE source = ?", entities.ReferenceSourceICANNSpec5).Error).To(Succeed())
+		DeferCleanup(func() {
+			api.DB.Exec("DELETE FROM spec5_labels")
+			api.DB.Exec("DELETE FROM reference_sets WHERE source = ?", entities.ReferenceSourceICANNSpec5)
+			if len(before) > 0 {
+				api.DB.CreateInBatches(&before, 500)
+			}
+		})
+		const source = entities.ReferenceSourceICANNSpec5
+		publishRegistrars(4, time.Date(2026, 12, 21, 0, 0, 0, 0, time.UTC))
+
+		Expect(api.PUT("/sync/icann-spec5", nil).Code).To(Equal(http.StatusNotFound), "the old route is gone")
+		resp := refresh(source, "", admin)
+		Expect(resp.Code).To(Equal(http.StatusOK), resp.Body.String())
+		st := stored(source)
+		Expect(st).NotTo(BeNil())
+		var labels int64
+		Expect(api.DB.Model(&postgres.Spec5Label{}).Count(&labels).Error).To(Succeed())
+		Expect(int64(st.Entries)).To(Equal(labels), "the published labels and the lists ICANN does not publish as a file")
+		Expect(labels).To(BeNumerically(">", 2))
+		var fixture int64
+		Expect(api.DB.Model(&postgres.Spec5Label{}).Where("label = ?", "fixture-igo").Count(&fixture).Error).To(Succeed())
+		Expect(fixture).To(Equal(int64(1)))
+
+		Expect(refresh(entities.ReferenceSourceICANNGTLDs, "?force=true", admin).Code).To(Equal(http.StatusBadRequest), "force is for the two lists")
+		Expect(refresh("no-such-source", "", admin).Code).To(Equal(http.StatusNotFound))
 	})
 
 	// ================================================================== //
@@ -56,18 +170,6 @@ var _ = Describe("SyncController", Ordered, func() {
 		Expect(err).NotTo(HaveOccurred())
 		// Count may be 0 if sync didn't succeed
 		Expect(result.Count).To(BeNumerically(">=", int64(0)))
-	})
-
-	// ================================================================== //
-	//  Spec 4: Sync ICANN Spec5 labels                                    //
-	// ================================================================== //
-	It("should accept a PUT to /sync/icann-spec5 without crashing", func() {
-		resp := api.PUT("/sync/icann-spec5", nil)
-		// The sync may succeed (200) or fail (500) depending on network access
-		Expect(resp.Code).To(SatisfyAny(
-			Equal(http.StatusOK),
-			Equal(http.StatusInternalServerError),
-		))
 	})
 
 	// ================================================================== //

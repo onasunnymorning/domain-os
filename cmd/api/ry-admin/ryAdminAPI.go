@@ -330,7 +330,7 @@ func main() {
 	// the same bounded fetcher as the other reference sources.
 	spec5Repo := postgres.NewSpec5Repository(gormDB)
 	iregistrarRepo := postgres.NewIANARegistrarRepository(gormDB)
-	syncService := appservices.NewSyncService(iregistrarRepo, spec5Repo, referenceSources, referenceSources, fxRepo)
+	syncService := appservices.NewSyncService(fxRepo)
 	// Spec5
 	spec5Service := appservices.NewSpec5Service(spec5Repo)
 	// IANA Registrars
@@ -456,7 +456,7 @@ func main() {
 	// case's domains are to land.
 	terminationCases := postgres.NewRegistrarReconcileRepository(gormDB)
 	rest.NewRegistrarTerminationController(r,
-		appservices.NewRegistrarReconcileService(referenceSources, iregistrarRepo, terminationCases, postgres.NewTransactor(gormDB), eventPublisher, "domain-os/api"),
+		appservices.NewRegistrarReconcileService(referenceService, iregistrarRepo, terminationCases, postgres.NewTransactor(gormDB), eventPublisher, "domain-os/api"),
 		appservices.NewRegistrarTerminationService(terminationCases, registrarRepo, registrarService, postgres.NewTransactor(gormDB), eventPublisher, "domain-os/api"),
 		authMiddleware)
 	rest.NewRegistrarController(r, registrarService, ianaRegistrarService, authMiddleware)

@@ -6,18 +6,17 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/onasunnymorning/domain-os/pkg/domain/entities"
-	"github.com/onasunnymorning/domain-os/pkg/domain/repositories"
 )
 
-// The fetcher is the port both syncs are handed.
 var (
-	_ repositories.IANARepository  = (*Sources)(nil)
-	_ repositories.ICANNRepository = (*Sources)(nil)
+	testListNow  = time.Date(2026, 12, 21, 9, 0, 0, 0, time.UTC)
+	testModified = time.Date(2026, 12, 18, 14, 30, 0, 0, time.UTC)
 )
 
 const registrarIDsXML = `<?xml version='1.0' encoding='UTF-8'?>
@@ -63,9 +62,21 @@ const reservedNamesXML = `<?xml version="1.0" encoding="UTF-8"?>
 </registry>`
 
 func TestParseIANARegistrars(t *testing.T) {
-	registrars, err := ParseIANARegistrars([]byte(registrarIDsXML))
+	set, err := ParseIANARegistrars([]byte(registrarIDsXML), "https://www.iana.org/registrar-ids.xml", time.Time{}, testListNow)
 	require.NoError(t, err)
+	registrars := set.Registrars
 	require.Len(t, registrars, 3, "a record whose ID is not a number is left out")
+	assert.Equal(t, 1, set.Rejected, "and counted")
+	assert.Equal(t, time.Date(2026, 12, 18, 0, 0, 0, 0, time.UTC), set.GeneratedAt, "the file's own date when the server gave no time")
+	assert.Equal(t, testListNow, set.FetchedAt)
+	status := set.Status()
+	assert.Equal(t, entities.ReferenceSourceIANARegistrars, status.Source)
+	assert.Equal(t, 3, status.Entries)
+	assert.Equal(t, "https://www.iana.org/registrar-ids.xml", status.URL)
+
+	set, err = ParseIANARegistrars([]byte(registrarIDsXML), "", testModified, testListNow)
+	require.NoError(t, err)
+	assert.Equal(t, testModified, set.GeneratedAt, "the server's time is finer than the file's date and wins")
 	assert.Equal(t, 1, registrars[0].GurID)
 	assert.Equal(t, entities.IANARegistrarStatusReserved, registrars[0].Status)
 	assert.Equal(t, 292, registrars[1].GurID)
@@ -84,15 +95,19 @@ func TestParseIANARegistrars_Refused(t *testing.T) {
 		"another kind of file": `<registry id="reserved-names"><registry id="igo"><record><label1>a</label1></record></registry></registry>`,
 	} {
 		t.Run(name, func(t *testing.T) {
-			_, err := ParseIANARegistrars([]byte(body))
+			_, err := ParseIANARegistrars([]byte(body), "", time.Time{}, testListNow)
 			assert.ErrorIs(t, err, entities.ErrReferenceMalformed)
 		})
 	}
 }
 
 func TestParseSpec5Labels(t *testing.T) {
-	labels, err := ParseSpec5Labels([]byte(reservedNamesXML))
+	set, err := ParseSpec5Labels([]byte(reservedNamesXML), "https://www.icann.org/ReservedNames.xml", time.Time{}, testListNow)
 	require.NoError(t, err)
+	labels := set.Labels
+	assert.Equal(t, testListNow, set.GeneratedAt, "a file with no date and a server with no time: the fetch time")
+	assert.Equal(t, entities.ReferenceSourceICANNSpec5, set.Status().Source)
+	assert.Equal(t, len(labels), set.Status().Entries)
 	byLabel := map[string]string{}
 	for _, l := range labels {
 		_, dup := byLabel[l.Label]
@@ -120,7 +135,7 @@ func TestParseSpec5Labels_Refused(t *testing.T) {
 		"truncated": reservedNamesXML[:len(reservedNamesXML)/2],
 	} {
 		t.Run(name, func(t *testing.T) {
-			_, err := ParseSpec5Labels([]byte(body))
+			_, err := ParseSpec5Labels([]byte(body), "", time.Time{}, testListNow)
 			assert.ErrorIs(t, err, entities.ErrReferenceMalformed, "the static lists alone never replace the published reservations")
 		})
 	}
@@ -132,6 +147,11 @@ func TestSources_RegistrarAndSpec5Fetches(t *testing.T) {
 		seen = r.Header.Clone()
 		switch r.URL.Path {
 		case "/registrar-ids.xml":
+			w.Header().Set("Last-Modified", testModified.Format(http.TimeFormat))
+			if since, err := http.ParseTime(r.Header.Get("If-Modified-Since")); err == nil && !testModified.After(since) {
+				w.WriteHeader(http.StatusNotModified)
+				return
+			}
 			_, _ = w.Write([]byte(registrarIDsXML))
 		case "/ReservedNames.xml":
 			_, _ = w.Write([]byte(reservedNamesXML))
@@ -150,47 +170,62 @@ func TestSources_RegistrarAndSpec5Fetches(t *testing.T) {
 
 	t.Run("registrars", func(t *testing.T) {
 		s := NewSources(Config{RegistrarsURL: srv.URL + "/registrar-ids.xml"}, nil)
-		registrars, err := s.ListRegistrars(ctx)
+		assert.True(t, s.Enabled(entities.ReferenceSourceIANARegistrars))
+		assert.False(t, s.Enabled(entities.ReferenceSourceICANNSpec5))
+		set, err := s.FetchIANARegistrars(ctx, nil)
 		require.NoError(t, err)
-		assert.Len(t, registrars, 3)
+		assert.Len(t, set.Registrars, 3)
+		assert.Equal(t, testModified, set.GeneratedAt, "when the server says the file last changed")
+		assert.Equal(t, srv.URL+"/registrar-ids.xml", set.URL)
 		assert.Equal(t, userAgent, seen.Get("User-Agent"))
-		assert.Empty(t, seen.Get("If-Modified-Since"), "the list is fetched whole every time")
+		assert.Empty(t, seen.Get("If-Modified-Since"), "nothing stored: the request is unconditional")
+
+		stored := set.Status()
+		_, err = s.FetchIANARegistrars(ctx, &stored)
+		assert.ErrorIs(t, err, entities.ErrReferenceNotModified, "an unchanged file is not downloaded again")
+		assert.Equal(t, testModified.Format(http.TimeFormat), seen.Get("If-Modified-Since"))
+
+		stored.GeneratedAt = testModified.Add(-time.Hour)
+		set, err = s.FetchIANARegistrars(ctx, &stored)
+		require.NoError(t, err, "a file changed since is")
+		assert.Len(t, set.Registrars, 3)
 	})
 
 	t.Run("spec 5 labels", func(t *testing.T) {
 		s := NewSources(Config{Spec5URL: srv.URL + "/ReservedNames.xml"}, nil)
-		labels, err := s.ListSpec5Labels(ctx)
+		set, err := s.FetchSpec5Labels(ctx, nil)
 		require.NoError(t, err)
-		assert.Greater(t, len(labels), 4)
+		assert.Greater(t, len(set.Labels), 4)
+		assert.WithinDuration(t, time.Now(), set.GeneratedAt, time.Minute, "no time from the server and no date in the file")
 	})
 
 	t.Run("a source turned off makes no request", func(t *testing.T) {
 		seen = nil
 		s := NewSources(Config{}, nil)
-		_, err := s.ListRegistrars(ctx)
+		_, err := s.FetchIANARegistrars(ctx, nil)
 		assert.ErrorIs(t, err, entities.ErrReferenceSourceDisabled)
-		_, err = s.ListSpec5Labels(ctx)
+		_, err = s.FetchSpec5Labels(ctx, nil)
 		assert.ErrorIs(t, err, entities.ErrReferenceSourceDisabled)
 		assert.Nil(t, seen)
 	})
 
 	t.Run("an answer that is not 200 is a failed fetch, not an empty list", func(t *testing.T) {
 		s := NewSources(Config{RegistrarsURL: srv.URL + "/unavailable", Spec5URL: srv.URL + "/missing"}, nil)
-		_, err := s.ListRegistrars(ctx)
+		_, err := s.FetchIANARegistrars(ctx, nil)
 		assert.ErrorIs(t, err, entities.ErrReferenceFetch)
-		_, err = s.ListSpec5Labels(ctx)
+		_, err = s.FetchSpec5Labels(ctx, nil)
 		assert.ErrorIs(t, err, entities.ErrReferenceFetch)
 	})
 
 	t.Run("a redirect to another host is refused", func(t *testing.T) {
 		s := NewSources(Config{RegistrarsURL: srv.URL + "/elsewhere"}, nil)
-		_, err := s.ListRegistrars(ctx)
+		_, err := s.FetchIANARegistrars(ctx, nil)
 		assert.ErrorIs(t, err, entities.ErrReferenceFetch)
 	})
 
 	t.Run("a body over the limit is refused", func(t *testing.T) {
 		s := NewSources(Config{Spec5URL: srv.URL + "/large", MaxBytes: 1024}, nil)
-		_, err := s.ListSpec5Labels(ctx)
+		_, err := s.FetchSpec5Labels(ctx, nil)
 		assert.ErrorIs(t, err, entities.ErrReferenceResponseLarge)
 	})
 
@@ -198,7 +233,7 @@ func TestSources_RegistrarAndSpec5Fetches(t *testing.T) {
 		cancelled, cancel := context.WithCancel(ctx)
 		cancel()
 		s := NewSources(Config{RegistrarsURL: srv.URL + "/registrar-ids.xml"}, nil)
-		_, err := s.ListRegistrars(cancelled)
+		_, err := s.FetchIANARegistrars(cancelled, nil)
 		assert.ErrorIs(t, err, entities.ErrReferenceFetch)
 		assert.ErrorIs(t, err, context.Canceled)
 	})

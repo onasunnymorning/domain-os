@@ -199,14 +199,6 @@ export interface RegistrarCountResponse {
   Timestamp: string;
 }
 
-/**
- * Response for sync operations
- */
-export interface SyncResult {
-  message: string;
-  success: boolean;
-}
-
 // =============================================================================
 // Termination cases (ADR 0028, decision 8)
 // =============================================================================

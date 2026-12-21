@@ -19,7 +19,6 @@ import (
 	"github.com/google/uuid"
 	"github.com/onasunnymorning/domain-os/internal/appcontext"
 	"github.com/onasunnymorning/domain-os/internal/application/services"
-	sharedconfig "github.com/onasunnymorning/domain-os/internal/config"
 	"github.com/onasunnymorning/domain-os/internal/infrastructure/db/postgres"
 	"github.com/onasunnymorning/domain-os/internal/infrastructure/reference"
 	"github.com/onasunnymorning/domain-os/internal/infrastructure/secrets"
@@ -130,9 +129,12 @@ func NewTestAPI() (*TestAPI, error) {
 	premiumListRepo := postgres.NewGORMPremiumListRepository(db)
 	premiumLabelRepo := postgres.NewGORMPremiumLabelRepository(db)
 	spec5Repo := postgres.NewSpec5Repository(db)
-	syncSources := reference.NewSources(reference.Config{
-		RegistrarsURL: sharedconfig.DefaultIANARegistrarsURL, Spec5URL: sharedconfig.DefaultICANNSpec5URL,
-	}, nil)
+	// The two lists the registry reads from IANA and ICANN: served by a
+	// local fixture server, so their refresh runs without the network.
+	referenceListServer = newReferenceListServer()
+	referenceService := services.NewReferenceService(postgres.NewReferenceRepository(db), reference.NewSources(reference.Config{
+		RegistrarsURL: referenceListServer.URL + "/registrar-ids.xml", Spec5URL: referenceListServer.URL + "/ReservedNames.xml",
+	}, nil))
 
 	// --- Services ---
 	registryOperatorService := services.NewRegistryOperatorService(registryOperatorRepo)
@@ -156,7 +158,7 @@ func NewTestAPI() (*TestAPI, error) {
 	premiumLabelService := services.NewPremiumLabelService(premiumLabelRepo)
 	whoisService := services.NewWhoisService(domainRepo, registrarRepo)
 	spec5Service := services.NewSpec5Service(spec5Repo)
-	syncService := services.NewSyncService(ianaRegistrarRepo, spec5Repo, syncSources, syncSources, fxRepo)
+	syncService := services.NewSyncService(fxRepo)
 
 	// --- Router + Controllers ---
 	router := gin.New()
@@ -192,6 +194,7 @@ func NewTestAPI() (*TestAPI, error) {
 	rest.NewNNDNController(router, nndnService, auth)
 	rest.NewWhoisController(router, whoisService, auth)
 	rest.NewSyncController(router, syncService, auth)
+	rest.NewReferenceController(router, referenceService, auth)
 	rest.NewSpec5Controller(router, spec5Service, auth)
 	rest.NewIANARegistrarController(router, ianaRegistrarService, auth)
 	terminationCases := postgres.NewRegistrarReconcileRepository(db)

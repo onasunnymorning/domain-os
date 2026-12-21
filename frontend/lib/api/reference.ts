@@ -271,6 +271,21 @@ export const referenceApi = {
   },
 
   /**
+   * Fetch one source now. Needs registry:policy:admin. force is for the two
+   * lists the registry acts on (iana-registrars, icann-spec5): it replaces
+   * the stored list with a much shorter one, which is otherwise refused with
+   * 409 and nothing changed.
+   */
+  refreshSource: async (source: string, force: boolean = false): Promise<ReferenceSourceRefresh> => {
+    const { data } = await apiClient.post(
+      `/reference/refresh/${encodeURIComponent(source)}`,
+      undefined,
+      force ? { params: { force: 'true' } } : undefined,
+    );
+    return data;
+  },
+
+  /**
    * Upload the CSV that ICANN's 2026 round site exports, in place of the
    * applications stored. Needs registry:policy:admin. The site allows no
    * automated access, so this is the only way the applications get here.

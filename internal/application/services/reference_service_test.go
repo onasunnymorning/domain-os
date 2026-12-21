@@ -25,6 +25,7 @@ type fakeReferenceRepo struct {
 	fakeRootStore
 	fakeApplicationsStore
 	fakePublicSuffixStore
+	fakeListStore
 }
 
 func (r *fakeReferenceRepo) ReplaceGTLDContracts(_ context.Context, set *entities.GTLDContractSet) error {
@@ -63,6 +64,10 @@ func (r *fakeReferenceRepo) MarkFetched(_ context.Context, source string, at tim
 		r.markSuffixesFetched(at)
 		return nil
 	}
+	if entities.ReferenceSourceGuarded(source) {
+		r.markListFetched(source, at)
+		return nil
+	}
 	r.marked = append(r.marked, at)
 	if r.gtlds != nil {
 		r.gtlds.FetchedAt = at
@@ -79,6 +84,9 @@ func (r *fakeReferenceRepo) SourceStatus(_ context.Context, source string) (*ent
 	}
 	if source == entities.ReferenceSourcePublicSuffixList {
 		return r.suffixesStatus(), nil
+	}
+	if entities.ReferenceSourceGuarded(source) {
+		return r.listStatus(source), nil
 	}
 	if source != entities.ReferenceSourceICANNGTLDs {
 		return r.rootStatus(source), nil
@@ -115,9 +123,13 @@ type fakeReferenceFetcher struct {
 	sawStored   *entities.ReferenceSetStatus
 	fakeRootFetcher
 	fakePublicSuffixFetcher
+	fakeListFetcher
 }
 
 func (f *fakeReferenceFetcher) Enabled(source string) bool {
+	if entities.ReferenceSourceGuarded(source) {
+		return f.lists
+	}
 	if source == entities.ReferenceSourcePublicSuffixList {
 		return f.suffixes
 	}
@@ -256,6 +268,7 @@ type staleFetcher struct {
 	generatedAt time.Time
 	fakeRootFetcher
 	fakePublicSuffixFetcher
+	fakeListFetcher
 }
 
 func (f *staleFetcher) Enabled(source string) bool {

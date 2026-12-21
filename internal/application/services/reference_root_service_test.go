@@ -228,6 +228,8 @@ func TestReferenceService_RefreshIANAFiles(t *testing.T) {
 		entities.ReferenceSourceIANARDAP:              queries.ReferenceDeferred,
 		entities.ReferenceSourcePublicSuffixList:      queries.ReferenceDisabled,
 		entities.ReferenceSourceICANNGTLDApplications: queries.ReferenceUploaded,
+		entities.ReferenceSourceIANARegistrars:        queries.ReferenceDisabled,
+		entities.ReferenceSourceICANNSpec5:            queries.ReferenceDisabled,
 	}, outcomes, "the files are fetched; the walk is left to the worker")
 	assert.Empty(t, fetcher.asked, "a refresh on request never asks IANA's RDAP service")
 	assert.Equal(t, 5, repo.list.Entries)

@@ -9,14 +9,11 @@ import (
 	"github.com/onasunnymorning/domain-os/pkg/domain/entities"
 )
 
-// sourceICANNSpec5 names ICANN's reserved names file in errors. It is not
-// yet one of the sources the reference status reports on.
-const sourceICANNSpec5 = "icann-spec5"
-
 // spec5File is ReservedNames.xml as ICANN publishes it: one registry per
 // list of Specification 5, each holding records of one or two labels.
 type spec5File struct {
 	XMLName    xml.Name        `xml:"registry"`
+	Updated    string          `xml:"updated"`
 	Registries []spec5Registry `xml:"registry"`
 }
 
@@ -30,26 +27,26 @@ type spec5Record struct {
 	Label2 string `xml:"label2"`
 }
 
-// ListSpec5Labels downloads and parses ICANN's reserved names and adds the
-// lists of Specification 5 that ICANN does not publish as a file (sections
-// 1, 2, 4 and 5; section 3 is label validation). It is the ICANN port
-// (repositories.ICANNRepository).
-func (s *Sources) ListSpec5Labels(ctx context.Context) ([]*entities.Spec5Label, error) {
-	if s.cfg.Spec5URL == "" {
-		return nil, fmt.Errorf("%w: %s", ErrDisabled, sourceICANNSpec5)
-	}
-	body, err := s.download(ctx, sourceICANNSpec5, s.cfg.Spec5URL, "application/xml", time.Time{}, s.cfg.MaxBytes)
+// FetchSpec5Labels downloads and parses ICANN's reserved names and adds
+// the lists of Specification 5 that ICANN does not publish as a file
+// (sections 1, 2, 4 and 5; section 3 is label validation). stored is what
+// the installation holds of it: with it the request is conditional, and an
+// unchanged file is entities.ErrReferenceNotModified. The reference service
+// passes nil, so that a release that changes the static lists is stored.
+func (s *Sources) FetchSpec5Labels(ctx context.Context, stored *entities.ReferenceSetStatus) (*entities.Spec5LabelSet, error) {
+	body, modified, shown, err := s.getList(ctx, entities.ReferenceSourceICANNSpec5, stored)
 	if err != nil {
 		return nil, err
 	}
-	return ParseSpec5Labels(body)
+	return ParseSpec5Labels(body, shown, modified, s.now())
 }
 
 // ParseSpec5Labels reads ReservedNames.xml and returns its labels with the
 // static lists, each label once: the first list that names it wins. A file
 // that holds no label is refused, since it would replace the published
-// reservations with the static lists alone.
-func ParseSpec5Labels(body []byte) ([]*entities.Spec5Label, error) {
+// reservations with the static lists alone. modified is when the server
+// says the file last changed, zero when it did not say.
+func ParseSpec5Labels(body []byte, url string, modified, now time.Time) (*entities.Spec5LabelSet, error) {
 	var file spec5File
 	if err := xml.Unmarshal(body, &file); err != nil {
 		return nil, fmt.Errorf("%w: ReservedNames.xml: %w", entities.ErrReferenceMalformed, err)
@@ -88,5 +85,7 @@ func ParseSpec5Labels(body []byte) ([]*entities.Spec5Label, error) {
 			add(label, static.list)
 		}
 	}
-	return labels, nil
+	return &entities.Spec5LabelSet{
+		Labels: labels, GeneratedAt: listGeneratedAt(modified, file.Updated, now), FetchedAt: now.UTC(), URL: url,
+	}, nil
 }

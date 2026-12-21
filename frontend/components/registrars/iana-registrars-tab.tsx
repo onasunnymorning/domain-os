@@ -7,6 +7,8 @@
 
 import { useState } from "react";
 import { useIANARegistrars, useIANARegistrarCount, useSyncIANARegistrars } from "@/lib/hooks/useRegistrars";
+import { useReferenceStatus } from "@/lib/hooks/useReference";
+import { IANA_REGISTRARS_SOURCE, isShrunkListRefusal, referenceErrorMessage } from "@/lib/utils/reference";
 import { IANARegistrarStatus, IANARegistrarListParams } from "@/lib/types/registrar";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
@@ -61,15 +63,32 @@ export function IANARegistrarsTab() {
   const { data: countData } = useIANARegistrarCount();
   const syncMutation = useSyncIANARegistrars();
 
-  const handleSync = async () => {
+  const { data: sources } = useReferenceStatus();
+  const directory = sources?.find((s) => s.source === IANA_REGISTRARS_SOURCE);
+
+  const handleSync = async (force: boolean = false) => {
     try {
-      await syncMutation.mutateAsync();
-      toast.success("IANA registrar data has been updated");
+      const result = await syncMutation.mutateAsync(force);
+      if (result?.outcome === "unchanged") {
+        toast.info("IANA has not changed its list since it was last fetched.");
+      } else if (result?.outcome === "disabled") {
+        toast.warning("This installation has the IANA registrar source turned off.");
+      } else {
+        const entries = result?.status?.entries;
+        toast.success(entries ? `Directory updated: ${entries.toLocaleString()} registrars listed by IANA.` : "The directory has been updated from IANA.");
+      }
       refetch();
     } catch (error) {
-      toast.error(
-        error instanceof Error ? error.message : "Failed to sync IANA registrars"
-      );
+      if (!force && isShrunkListRefusal(error)) {
+        // Nothing was changed. Replacing is for an operator who has looked
+        // at IANA's file and knows the shorter list is right.
+        toast.error(referenceErrorMessage(error, "IANA's list is much shorter than the stored directory.") + " Nothing was changed.", {
+          action: { label: "Replace anyway", onClick: () => handleSync(true) },
+          duration: 20000,
+        });
+        return;
+      }
+      toast.error(referenceErrorMessage(error, "The directory could not be refreshed from IANA."));
     }
   };
 
@@ -206,7 +225,7 @@ export function IANARegistrarsTab() {
 
             <div className="flex items-center gap-3">
               <Button
-                onClick={handleSync}
+                onClick={() => handleSync()}
                 disabled={syncMutation.isPending}
                 variant="outline"
                 className="h-9 shrink-0"
@@ -215,12 +234,12 @@ export function IANARegistrarsTab() {
                 {syncMutation.isPending ? (
                   <>
                     <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                    Syncing...
+                    Refreshing...
                   </>
                 ) : (
                   <>
                     <RefreshCw className="mr-2 h-4 w-4" />
-                    Sync from IANA
+                    Refresh from IANA
                   </>
                 )}
               </Button>
@@ -241,6 +260,16 @@ export function IANARegistrarsTab() {
         >
           IANA Registrar IDs Registry
         </a>
+        {directory && (
+          <span title={directory.stored ? `Checked ${new Date(directory.stored.fetchedAt).toLocaleString()}` : undefined}>
+            {" · "}
+            {!directory.enabled
+              ? "this installation does not fetch it"
+              : directory.stored
+                ? `IANA last changed it ${new Date(directory.stored.generatedAt).toLocaleDateString()} · checked ${new Date(directory.stored.fetchedAt).toLocaleDateString()}`
+                : "never fetched"}
+          </span>
+        )}
       </div>
 
       {/* Results Table */}

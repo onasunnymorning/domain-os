@@ -157,7 +157,7 @@ func (s *ReferenceService) Refresh(ctx context.Context) (*queries.ReferenceRefre
 	result := &queries.ReferenceRefreshResult{StartedAt: s.now(), Sources: []queries.ReferenceSourceRefresh{}}
 	var failures []error
 	for _, source := range entities.ReferenceSources() {
-		r, err := s.refreshSource(ctx, source)
+		r, err := s.refreshSource(ctx, source, false)
 		if err != nil {
 			r.Outcome, r.Error = queries.ReferenceFailed, err.Error()
 			failures = append(failures, fmt.Errorf("%s: %w", source, err))
@@ -168,10 +168,26 @@ func (s *ReferenceService) Refresh(ctx context.Context) (*queries.ReferenceRefre
 	return result, errors.Join(failures...)
 }
 
+// RefreshSource refreshes one source now; see interfaces.ReferenceService.
+func (s *ReferenceService) RefreshSource(ctx context.Context, source string, force bool) (*queries.ReferenceSourceRefresh, error) {
+	known := false
+	for _, k := range entities.ReferenceSources() {
+		known = known || k == source
+	}
+	if !known {
+		return nil, fmt.Errorf("%w: %s", entities.ErrReferenceSourceUnknown, source)
+	}
+	r, err := s.refreshSource(ctx, source, force && entities.ReferenceSourceGuarded(source))
+	if err != nil {
+		r.Outcome, r.Error = queries.ReferenceFailed, err.Error()
+	}
+	return &r, err
+}
+
 // refreshSource refreshes one source and reports what it did, with the
 // status stored afterwards. An error means the source failed; the caller
-// records it on the outcome.
-func (s *ReferenceService) refreshSource(ctx context.Context, source string) (queries.ReferenceSourceRefresh, error) {
+// records it on the outcome. force is read for a guarded list only.
+func (s *ReferenceService) refreshSource(ctx context.Context, source string, force bool) (queries.ReferenceSourceRefresh, error) {
 	r := queries.ReferenceSourceRefresh{Source: source}
 	stored, err := s.repo.SourceStatus(ctx, source)
 	if err != nil {
@@ -242,6 +258,23 @@ func (s *ReferenceService) refreshSource(ctx context.Context, source string) (qu
 			ferr = s.repo.ReplacePublicSuffixes(ctx, set)
 		}
 		err = ferr
+	case entities.ReferenceSourceIANARegistrars:
+		set, ferr := s.fetcher.FetchIANARegistrars(ctx, unlessForced(stored, force))
+		if ferr == nil {
+			fetched = set.Status()
+			ferr = s.repo.ReplaceIANARegistrars(ctx, set, force)
+		}
+		err = ferr
+	case entities.ReferenceSourceICANNSpec5:
+		// Never conditional: part of this list is compiled in, and a
+		// release that changes it has to be stored whether or not ICANN
+		// changed its file.
+		set, ferr := s.fetcher.FetchSpec5Labels(ctx, nil)
+		if ferr == nil {
+			fetched = set.Status()
+			ferr = s.repo.ReplaceSpec5Labels(ctx, set, force)
+		}
+		err = ferr
 	default:
 		err = fmt.Errorf("%w: %s", entities.ErrReferenceSourceUnknown, source)
 	}
@@ -266,6 +299,16 @@ func (s *ReferenceService) refreshSource(ctx context.Context, source string) (qu
 		return r, err
 	}
 	return r, nil
+}
+
+// unlessForced is the stored status a fetch is made conditional on, or nil
+// when the refresh is forced: the publisher is then asked for the file
+// whatever it thinks this installation has.
+func unlessForced(stored *entities.ReferenceSetStatus, force bool) *entities.ReferenceSetStatus {
+	if force {
+		return nil
+	}
+	return stored
 }
 
 // askedToday reports whether a once-a-day source was already asked today,

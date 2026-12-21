@@ -245,15 +245,17 @@ type APIError struct {
 
 // SyncIANARegistrars triggers the API backend to refresh the ICANN registrars
 func SyncIANARegistrars() {
-	URL := BASE_URL + "/sync/iana-registrars"
-	req, err := http.NewRequest(http.MethodPut, URL, nil)
+	// The directory is a reference source (ADR 0027): the refresh needs the
+	// registry:policy:admin permission where the API checks permissions.
+	URL := BASE_URL + "/reference/refresh/iana-registrars"
+	req, err := http.NewRequest(http.MethodPost, URL, nil)
 	if err != nil {
-		log.Fatalf("[ERR] error creating PUT request to sync IANA registrars: %v", err)
+		log.Fatalf("[ERR] error creating POST request to refresh IANA registrars: %v", err)
 	}
 	// Create a new HTTP client
 	client := &http.Client{}
 
-	// Send the PUT request
+	// Send the request
 	resp, err := client.Do(req)
 	if err != nil {
 		log.Printf("[ERR] error syncing IANA registrars via API(%s): %v", URL, err)
@@ -562,7 +564,7 @@ func updateStatus(irars []entities.IANARegistrar) error {
 		}
 		// Create a new HTTP client
 		client := &http.Client{}
-		// Send the PUT request
+		// Send the request
 		resp, err := client.Do(req)
 		if err != nil {
 			return fmt.Errorf("error updating registrar status via API(%s): %v", URL, err)

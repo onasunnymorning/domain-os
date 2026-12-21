@@ -124,18 +124,16 @@ describe('IANA Registrar API Functions', () => {
   });
 
   describe('syncIANARegistrars', () => {
-    it('should trigger IANA registrar sync', async () => {
-      const mockResult = {
-        message: 'Sync completed successfully',
-        success: true,
-      };
+    it('refreshes the directory as a reference source, forced only when asked', async () => {
+      const refreshed = { source: 'iana-registrars', outcome: 'refreshed' };
+      vi.mocked(apiClient.post).mockResolvedValue({ data: refreshed });
 
-      vi.mocked(apiClient.put).mockResolvedValue({ data: mockResult });
+      expect(await syncIANARegistrars()).toEqual(refreshed);
+      expect(apiClient.post).toHaveBeenLastCalledWith('/reference/refresh/iana-registrars', undefined, undefined);
 
-      const result = await syncIANARegistrars();
-
-      expect(apiClient.put).toHaveBeenCalledWith('/sync/iana-registrars');
-      expect(result).toEqual(mockResult);
+      await syncIANARegistrars(true);
+      expect(apiClient.post).toHaveBeenLastCalledWith('/reference/refresh/iana-registrars', undefined, { params: { force: 'true' } });
+      expect(apiClient.put).not.toHaveBeenCalled();
     });
   });
 });
