@@ -1,5 +1,25 @@
 package entities
 
+// The IANA IDs reserved for reporting. A registry's monthly reports to
+// ICANN carry rows under them, so a report row is classified by these
+// (ClassifyRegistryReportRow).
+const (
+	// ReservedGurIDRegistryDirected is "Reserved for Registry Operator
+	// acting as Registrar where directed by ICANN". No registrar is created
+	// for it here; it is named because a report can carry a row for it.
+	ReservedGurIDRegistryDirected = 9994
+	// ReservedGurIDPreDelegationTest1 and 2 report pre-delegation testing.
+	ReservedGurIDPreDelegationTest1 = 9995
+	ReservedGurIDPreDelegationTest2 = 9996
+	// ReservedGurIDSLAMonitoring reports ICANN's Registry SLA Monitoring
+	// System.
+	ReservedGurIDSLAMonitoring = 9997
+	// ReservedGurIDRegistryBillable and NonBillable report the Registry
+	// Operator acting as Registrar.
+	ReservedGurIDRegistryBillable    = 9998
+	ReservedGurIDRegistryNonBillable = 9999
+)
+
 // SpecialReservedGurIDs are the IANA reserved GurIDs that should be
 // created as system registrars despite having "Reserved" IANA status.
 // These are global (per-system) reservations that exist in every ICANN
@@ -7,9 +27,9 @@ package entities
 //
 // See: https://www.iana.org/assignments/registrar-ids/registrar-ids.xhtml
 var SpecialReservedGurIDs = map[int]string{
-	9995: "Reserved for Pre-Delegation Testing transactions #1 reporting",
-	9996: "Reserved for Pre-Delegation Testing transactions #2 reporting",
-	9997: "Reserved for ICANN's Registry SLA Monitoring System transactions reporting",
+	ReservedGurIDPreDelegationTest1: "Reserved for Pre-Delegation Testing transactions #1 reporting",
+	ReservedGurIDPreDelegationTest2: "Reserved for Pre-Delegation Testing transactions #2 reporting",
+	ReservedGurIDSLAMonitoring:      "Reserved for ICANN's Registry SLA Monitoring System transactions reporting",
 }
 
 // SpecialReservedClIDs provides explicit, descriptive ClIDs for the
@@ -25,8 +45,8 @@ var SpecialReservedClIDs = map[int]string{
 // per-TLD registrar account (e.g. 9998-com, 9999-com). These represent
 // transactions where the Registry Operator acts as Registrar.
 var TLDScopedReservedGurIDs = map[int]string{
-	9998: "Reserved for billable transactions where Registry Operator acts as Registrar",
-	9999: "Reserved for non-billable transactions where Registry Operator acts as Registrar",
+	ReservedGurIDRegistryBillable:    "Reserved for billable transactions where Registry Operator acts as Registrar",
+	ReservedGurIDRegistryNonBillable: "Reserved for non-billable transactions where Registry Operator acts as Registrar",
 }
 
 // IsSpecialReservedGurID returns true if the given GurID is a global
@@ -44,4 +64,3 @@ func SpecialReservedClID(gurID int) (string, bool) {
 	clid, ok := SpecialReservedClIDs[gurID]
 	return clid, ok
 }
-
