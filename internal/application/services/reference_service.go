@@ -266,7 +266,10 @@ func (s *ReferenceService) refreshSource(ctx context.Context, source string, for
 		}
 		err = ferr
 	case entities.ReferenceSourceICANNSpec5:
-		set, ferr := s.fetcher.FetchSpec5Labels(ctx, unlessForced(stored, force))
+		// Never conditional: part of this list is compiled in, and a
+		// release that changes it has to be stored whether or not ICANN
+		// changed its file.
+		set, ferr := s.fetcher.FetchSpec5Labels(ctx, nil)
 		if ferr == nil {
 			fetched = set.Status()
 			ferr = s.repo.ReplaceSpec5Labels(ctx, set, force)

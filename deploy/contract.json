@@ -1,6 +1,6 @@
 {
   "schema_version": "4",
-  "generated": "2026-12-21T14:00:49Z",
+  "generated": "2026-12-21T21:40:48Z",
   "services": {
     "admin-api": {
       "image": "gprins/domain-os-api",
@@ -337,12 +337,12 @@
           {
             "name": "IANA_REGISTRARS_URL",
             "default": "https://www.iana.org/assignments/registrar-ids/registrar-ids.xml",
-            "description": "Where IANA publishes registrar-ids.xml, the registry of registrar IDs and their accreditation status (public). Set to off to disable the source: syncing the IANA registrar list then fails with a message that says so"
+            "description": "Where IANA publishes registrar-ids.xml, the registry of registrar IDs and their accreditation status (public). The reconcile-registrars job on the worker and POST /reference/refresh on the API fetch it. Set to off to disable the source: the stored directory is then used as it is"
           },
           {
             "name": "ICANN_SPEC5_URL",
             "default": "https://www.icann.org/sites/default/files/packages/reserved-names/ReservedNames.xml",
-            "description": "Where ICANN publishes ReservedNames.xml, the reserved names of Specification 5 of the Registry Agreement (public). Set to off to disable the source: syncing the Spec 5 labels then fails with a message that says so"
+            "description": "Where ICANN publishes ReservedNames.xml, the reserved names of Specification 5 of the Registry Agreement (public). The sync-spec5 job on the worker and POST /reference/refresh on the API fetch it. Set to off to disable the source: the stored labels are then used as they are"
           },
           {
             "name": "ESCROW_CUSTODY_BACKEND",
@@ -1270,6 +1270,16 @@
             "name": "PUBLIC_SUFFIX_LIST_URL",
             "default": "https://publicsuffix.org/list/public_suffix_list.dat",
             "description": "Where the Public Suffix List is published: a community list, maintained by volunteers at publicsuffix.org and not by ICANN or IANA, of the names under which the public can register, second-level zones such as co.uk included (public). Its maintainers ask that it be fetched from this address only, so change it only for a mirror of your own. It is asked at most once a day whatever REFERENCE_REFRESH_INTERVAL says. Set to off to disable the source"
+          },
+          {
+            "name": "IANA_REGISTRARS_URL",
+            "default": "https://www.iana.org/assignments/registrar-ids/registrar-ids.xml",
+            "description": "Where IANA publishes registrar-ids.xml, the registry of registrar IDs and their accreditation status (public). The reconcile-registrars job on the worker and POST /reference/refresh on the API fetch it. Set to off to disable the source: the stored directory is then used as it is"
+          },
+          {
+            "name": "ICANN_SPEC5_URL",
+            "default": "https://www.icann.org/sites/default/files/packages/reserved-names/ReservedNames.xml",
+            "description": "Where ICANN publishes ReservedNames.xml, the reserved names of Specification 5 of the Registry Agreement (public). The sync-spec5 job on the worker and POST /reference/refresh on the API fetch it. Set to off to disable the source: the stored labels are then used as they are"
           },
           {
             "name": "REFERENCE_REFRESH_INTERVAL",

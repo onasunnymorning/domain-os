@@ -81,17 +81,18 @@ export function useIANARegistrarCount() {
 }
 
 /**
- * Hook to sync IANA Registrars from IANA XML repository
- * This is a mutation that triggers a background sync operation
+ * Hook to refresh the directory of IANA registrars from IANA now. Pass true
+ * to replace the stored list with a much shorter one the API refused.
  */
 export function useSyncIANARegistrars() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: syncIANARegistrars,
-    onSuccess: () => {
-      // Invalidate all IANA registrar queries to refetch fresh data
+    mutationFn: (force: boolean | void) => syncIANARegistrars(force === true),
+    onSettled: () => {
+      // The directory and its freshness, whether or not anything was stored.
       queryClient.invalidateQueries({ queryKey: ["ianaRegistrars"] });
+      queryClient.invalidateQueries({ queryKey: ["reference"] });
     },
   });
 }

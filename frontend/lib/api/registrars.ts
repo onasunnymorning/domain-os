@@ -4,6 +4,7 @@
  */
 
 import { apiClient } from './client';
+import { referenceApi, type ReferenceSourceRefresh } from './reference';
 import {
   IANARegistrar,
   IANARegistrarListParams,
@@ -17,7 +18,6 @@ import {
   RegistrarListParams,
   RegistrarListResponse,
   RegistrarCountResponse,
-  SyncResult,
   RegistrarTerminationCase,
   SetTerminationDestinationRequest,
 } from "@/lib/types/registrar";

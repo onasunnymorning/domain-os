@@ -147,6 +147,16 @@ func TestReferenceService_RefreshSource_GuardedLists(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, queries.ReferenceRefreshed, r.Outcome)
 		assert.Len(t, repo.labels, 500)
+
+		// Part of the labels is compiled in, so they are never asked for
+		// conditionally: a release that changes them has to be stored
+		// whether or not ICANN changed its file.
+		asked := len(fetcher.listSaw)
+		r, err = svc.RefreshSource(ctx, spec5, false)
+		require.NoError(t, err)
+		assert.Equal(t, queries.ReferenceRefreshed, r.Outcome)
+		require.Len(t, fetcher.listSaw, asked+1)
+		assert.Nil(t, fetcher.listSaw[asked], "the labels are fetched whatever is stored")
 	})
 
 	t.Run("a much shorter list is refused until it is forced", func(t *testing.T) {

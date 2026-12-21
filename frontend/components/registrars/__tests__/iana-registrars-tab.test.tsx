@@ -7,14 +7,19 @@ import { render, screen, waitFor, fireEvent } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { IANARegistrarsTab } from '../iana-registrars-tab';
 import * as registrarHooks from '@/lib/hooks/useRegistrars';
+import * as referenceHooks from '@/lib/hooks/useReference';
+import { toast } from 'sonner';
 import { IANARegistrarStatus } from '@/lib/types/registrar';
 
 // Mock the hooks
 vi.mock('@/lib/hooks/useRegistrars');
+vi.mock('@/lib/hooks/useReference', () => ({ useReferenceStatus: vi.fn(() => ({ data: undefined })) }));
 vi.mock('sonner', () => ({
   toast: {
     success: vi.fn(),
     error: vi.fn(),
+    info: vi.fn(),
+    warning: vi.fn(),
   },
 }));
 
@@ -270,7 +275,7 @@ describe('IANARegistrarsTab', () => {
 
       render(<IANARegistrarsTab />, { wrapper: createWrapper() });
 
-      expect(screen.getByText('Sync from IANA')).toBeInTheDocument();
+      expect(screen.getByText('Refresh from IANA')).toBeInTheDocument();
     });
 
     it('should show loading state when syncing', () => {
@@ -293,7 +298,65 @@ describe('IANARegistrarsTab', () => {
 
       render(<IANARegistrarsTab />, { wrapper: createWrapper() });
 
-      expect(screen.getByText('Syncing...')).toBeInTheDocument();
+      expect(screen.getByText('Refreshing...')).toBeInTheDocument();
+    });
+  });
+
+  describe('Refreshing from IANA', () => {
+    const mutateAsync = vi.fn();
+    const refetch = vi.fn();
+    const stored = { source: 'iana-registrars', generatedAt: '2026-12-18T14:30:00Z', fetchedAt: '2026-12-21T02:00:00Z', url: 'https://www.iana.org/registrar-ids.xml', entries: 4500 };
+    const open = () => {
+      vi.mocked(registrarHooks.useIANARegistrars).mockReturnValue({ data: { Data: [] }, isLoading: false, error: null, refetch } as any);
+      vi.mocked(registrarHooks.useIANARegistrarCount).mockReturnValue({ data: undefined, isLoading: false } as any);
+      vi.mocked(registrarHooks.useSyncIANARegistrars).mockReturnValue({ mutateAsync, isPending: false } as any);
+      render(<IANARegistrarsTab />, { wrapper: createWrapper() });
+    };
+
+    it('shows when IANA last changed the list and when it was checked', () => {
+      vi.mocked(referenceHooks.useReferenceStatus).mockReturnValue({ data: [{ source: 'iana-registrars', enabled: true, stored }] } as any);
+      open();
+      expect(screen.getByText(/IANA last changed it .* · checked /)).toBeInTheDocument();
+    });
+
+    it('says so when the list was never fetched or the source is off', () => {
+      vi.mocked(referenceHooks.useReferenceStatus).mockReturnValue({ data: [{ source: 'iana-registrars', enabled: true, stored: null }] } as any);
+      open();
+      expect(screen.getByText(/never fetched/)).toBeInTheDocument();
+    });
+
+    it('reports what the refresh did', async () => {
+      mutateAsync.mockResolvedValueOnce({ source: 'iana-registrars', outcome: 'refreshed', status: stored });
+      open();
+      fireEvent.click(screen.getByText('Refresh from IANA'));
+      await waitFor(() => expect(toast.success).toHaveBeenCalledWith(expect.stringMatching(/4,500 registrars/)));
+      expect(mutateAsync).toHaveBeenCalledWith(false);
+      expect(refetch).toHaveBeenCalled();
+
+      mutateAsync.mockResolvedValueOnce({ source: 'iana-registrars', outcome: 'unchanged', status: stored });
+      fireEvent.click(screen.getByText('Refresh from IANA'));
+      await waitFor(() => expect(toast.info).toHaveBeenCalledWith(expect.stringMatching(/has not changed/)));
+    });
+
+    it('offers to replace a list the API refused as much shorter, and forces only then', async () => {
+      mutateAsync.mockRejectedValueOnce({ response: { status: 409, data: { error: 'IANA registrars: 10 entries fetched, 4500 stored' } } });
+      open();
+      fireEvent.click(screen.getByText('Refresh from IANA'));
+      await waitFor(() => expect(toast.error).toHaveBeenCalled());
+      const [message, options] = vi.mocked(toast.error).mock.calls[0] as [string, { action: { label: string; onClick: () => void } }];
+      expect(message).toMatch(/10 entries fetched, 4500 stored.*Nothing was changed/);
+      expect(options.action.label).toBe('Replace anyway');
+
+      mutateAsync.mockResolvedValueOnce({ source: 'iana-registrars', outcome: 'refreshed', status: { ...stored, entries: 10 } });
+      options.action.onClick();
+      await waitFor(() => expect(mutateAsync).toHaveBeenLastCalledWith(true));
+    });
+
+    it('says which permission is missing', async () => {
+      mutateAsync.mockRejectedValueOnce({ response: { status: 403, data: { error: 'forbidden' } } });
+      open();
+      fireEvent.click(screen.getByText('Refresh from IANA'));
+      await waitFor(() => expect(toast.error).toHaveBeenCalledWith(expect.stringMatching(/registry:policy:admin/)));
     });
   });
 

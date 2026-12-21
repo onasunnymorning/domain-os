@@ -23,7 +23,7 @@ type FXRatesSource interface {
 // that also synced the IANA registrar list and the Specification 5 labels:
 // those are reference sources now (interfaces.ReferenceService).
 //
-// TODO(#ISSUE): rename it to an FX service and move PUT /sync/fx/:currency.
+// TODO(#590): rename it to an FX service and move PUT /sync/fx/:currency.
 type SyncService struct {
 	FXRepository repositories.FXRepository
 	fxRates      FXRatesSource

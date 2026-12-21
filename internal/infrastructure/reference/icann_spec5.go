@@ -31,7 +31,8 @@ type spec5Record struct {
 // the lists of Specification 5 that ICANN does not publish as a file
 // (sections 1, 2, 4 and 5; section 3 is label validation). stored is what
 // the installation holds of it: with it the request is conditional, and an
-// unchanged file is entities.ErrReferenceNotModified.
+// unchanged file is entities.ErrReferenceNotModified. The reference service
+// passes nil, so that a release that changes the static lists is stored.
 func (s *Sources) FetchSpec5Labels(ctx context.Context, stored *entities.ReferenceSetStatus) (*entities.Spec5LabelSet, error) {
 	body, modified, shown, err := s.getList(ctx, entities.ReferenceSourceICANNSpec5, stored)
 	if err != nil {

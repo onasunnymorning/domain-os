@@ -102,6 +102,18 @@ The request is conditional on the entity tag the server gave with the stored cop
 
 `vendor/golang.org/x/net/publicsuffix` is in the tree as a dependency of other code. It is a snapshot of the list compiled in when that module was released, with no age the registry could show, and it is not used for any of this.
 
+## The two lists the registry acts on
+
+Two older lists are fetched the same way and are **not** suggestions: the directory of IANA registrars (`iana-registrars`, IANA's `registrar-ids.xml`; ADR 0028) and the reserved labels of Specification 5 (`icann-spec5`, ICANN's `ReservedNames.xml` with the lists of it that ICANN does not publish as a file). Registration reads the labels, and the daily reconcile compares the registrars against the directory. They became sources so that they are fetched by the same bounded fetcher, carry the same freshness and are refreshed from the same place; decisions 1, 2 and 5 hold for them only in part:
+
+- **They keep their own tables** (`iana_registrars`, `spec5_labels`), read where they always were. `reference_sets` holds their header, written in the transaction that replaces the list.
+- **They are guarded, not compared by generation.** A fetched list that is empty or more than a tenth shorter than the stored one is refused and nothing changes (`entities.CheckReferenceReplacement`, INV-05). A list that passes is stored whatever its date: IANA dates its file by the day, so a second change on one day would otherwise be missed. The time shown as the publisher's is what its server says the file last changed (`Last-Modified`), else the date in the file, else the fetch time, and the request for the directory is conditional on it, so an unchanged file is not downloaded. The labels are fetched and stored every time: part of that list is compiled into the registry, and a release that changes it has to reach the table whether or not ICANN changed its file.
+- **One of them can be forced.** `POST /reference/refresh/{source}` refreshes one source now; with `force=true`, accepted for these two only, it asks unconditionally and stores a shorter (never an empty) list. Both need `registry:policy:admin`. `PUT /sync/iana-registrars` and `PUT /sync/icann-spec5` are gone.
+- **Each has its own schedule on the worker** (`reconcile-registrars`, `sync-spec5`), which goes through the same service, never forced. The worker's `refresh-reference-data` leaves them to those schedules, so a list the guard refuses fails one workflow and not two; `POST /reference/refresh` on the admin API takes them with the other sources.
+- **Refreshing the directory changes no registrar.** Only the reconcile job compares registrars against it, and it never changes a registrar's `Status` (ADR 0028, decision 7).
+
+Their settings are `IANA_REGISTRARS_URL` and `ICANN_SPEC5_URL`, with `off` as for the others.
+
 ## Consequences
 
 - The worker makes one outbound HTTPS request a day to `publicsuffix.org`, and the admin API one more only on a day when an administrator asks for a refresh before the worker has. Deployments with egress rules need to allow it or set `PUBLIC_SUFFIX_LIST_URL=off`.

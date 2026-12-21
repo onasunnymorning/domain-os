@@ -16,7 +16,7 @@ The Reconcile Registrars Workflow keeps the **directory of IANA registrars** cur
 
 One activity, `ReconcileRegistrars`, runs on the worker's own database connection:
 
-1. It downloads IANA's registrar ID registry (`IANA_REGISTRARS_URL`) and replaces the stored directory in one transaction. A list that is empty or more than a tenth shorter than the stored one is refused and the stored directory stays.
+1. It asks IANA for its registrar ID registry (`IANA_REGISTRARS_URL`), only if it changed since it was stored, and replaces the stored directory in one transaction with its freshness (reference source `iana-registrars`, shown by `GET /reference`). An unchanged list is noted and the stored directory is compared. A list that is empty or more than a tenth shorter than the stored one is refused and the stored directory stays.
 2. It compares each registrar **that has an IANA ID** with its entry:
    - `IANAStatus` is brought in step and a `registrar.iana_status_updated` event is raised.
    - A name that differs is reported as a **proposal**. Nothing is renamed.
@@ -83,7 +83,7 @@ type ReconcileRegistrarsResult struct {
 | Failure | Cause | Workflow Behavior | Manual Recovery |
 |---------|-------|-------------------|-----------------|
 | Download failure | IANA is down, or `IANA_REGISTRARS_URL` is wrong | The comparison still runs against the stored directory; the activity then errors and retries; the workflow fails after 3 attempts | Check the URL; start the workflow again when IANA is back |
-| Fetched list refused | IANA's file is empty, truncated or much shorter than the stored directory | As above; the stored directory is unchanged | Look at the file. If the shorter list is right, `PUT /sync/iana-registrars?force=true` (needs `registry:policy:admin`), then start the workflow again |
+| Fetched list refused | IANA's file is empty, truncated or much shorter than the stored directory | As above; the stored directory is unchanged | Look at the file. If the shorter list is right, `POST /reference/refresh/iana-registrars?force=true` (needs `registry:policy:admin`), then start the workflow again |
 | A registrar could not be written | Database error for that registrar | The others are reconciled; the registrar is listed under `failures`; the activity errors and retries | Check PostgreSQL health; the next run picks it up |
 | Source turned off | `IANA_REGISTRARS_URL=off` | Not a failure: noted in the result, the stored directory is compared | None |
 
