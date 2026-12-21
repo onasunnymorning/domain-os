@@ -34,6 +34,9 @@ type RegistrarRepository interface {
 	// An unknown registrar is entities.ErrRegistrarNotFound; a state that
 	// is not one of the three is entities.ErrInvalidRegistrarConnection.
 	SetConnection(ctx context.Context, clid string, connection entities.RegistrarConnection) (*entities.Registrar, error)
+	// NameTaken reports whether a registrar already has name as its name
+	// or its nickname, both of which are unique.
+	NameTaken(ctx context.Context, name string) (bool, error)
 	Delete(ctx context.Context, clid string) error
 	List(ctx context.Context, params queries.ListItemsQuery) ([]*entities.RegistrarListItem, string, error)
 	Count(ctx context.Context) (int64, error)
@@ -88,6 +91,12 @@ func (m *MockRegistrarRepository) SetConnection(ctx context.Context, clid string
 	args := m.Called(ctx, clid, connection)
 	rar, _ := args.Get(0).(*entities.Registrar)
 	return rar, args.Error(1)
+}
+
+// NameTaken reports whether a registrar holds the name
+func (m *MockRegistrarRepository) NameTaken(ctx context.Context, name string) (bool, error) {
+	args := m.Called(ctx, name)
+	return args.Bool(0), args.Error(1)
 }
 
 // Delete deletes a registrar by its clid

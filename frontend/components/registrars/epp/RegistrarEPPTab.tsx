@@ -14,6 +14,7 @@ import {
   eppErrorMessage,
 } from "@/lib/hooks/useEPP";
 import { EPPStatusStrip } from "./EPPStatusStrip";
+import { EPPConnectionSection } from "./EPPConnectionSection";
 import { EPPLoginsSection } from "./EPPLoginsSection";
 import { EPPNetworksSection } from "./EPPNetworksSection";
 import { EPPCertificatesSection } from "./EPPCertificatesSection";
@@ -69,6 +70,7 @@ export function RegistrarEPPTab({ clid }: { clid: string }) {
         </div>
       ) : (
         <>
+          {access.data.connection && <EPPConnectionSection clid={clid} connection={access.data.connection} />}
           <EPPLoginsSection
             clid={clid}
             logins={access.data.logins}

@@ -26,6 +26,9 @@ interface RegistrarSearchFiltersProps {
   setIanaIdQuery: (val: string) => void;
   statusFilter?: string;
   setStatusFilter?: (val: string) => void;
+  /** "all" or a connection state: provisioned, onboarding, connected. */
+  connectionFilter?: string;
+  setConnectionFilter?: (val: string) => void;
   tldFilter?: string;
   setTldFilter?: (val: string) => void;
   tlds?: TLDConfig[];
@@ -46,6 +49,8 @@ export function RegistrarSearchFilters({
   setIanaIdQuery,
   statusFilter,
   setStatusFilter,
+  connectionFilter,
+  setConnectionFilter,
   tldFilter,
   setTldFilter,
   tlds,
@@ -61,6 +66,7 @@ export function RegistrarSearchFilters({
     searchQuery !== "" ||
     ianaIdQuery !== "" ||
     (statusFilter !== undefined && statusFilter !== "all") ||
+    (connectionFilter !== undefined && connectionFilter !== "all") ||
     (tldFilter !== undefined && tldFilter !== "all") ||
     (familyFilter !== undefined && familyFilter !== FAMILY_FILTER_ALL);
 
@@ -68,6 +74,7 @@ export function RegistrarSearchFilters({
     setSearchQuery("");
     setIanaIdQuery("");
     if (setStatusFilter) setStatusFilter("all");
+    if (setConnectionFilter) setConnectionFilter("all");
     if (setTldFilter) setTldFilter("all");
     if (setFamilyFilter) setFamilyFilter(FAMILY_FILTER_ALL);
     if (setSortBy) setSortBy("domains_desc");
@@ -128,6 +135,22 @@ export function RegistrarSearchFilters({
               <SelectItem value={RegistrarStatus.OK}>OK</SelectItem>
               <SelectItem value={RegistrarStatus.Readonly}>Readonly</SelectItem>
               <SelectItem value={RegistrarStatus.Terminated}>Terminated</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
+      )}
+
+      {connectionFilter !== undefined && setConnectionFilter && (
+        <div className="w-40">
+          <Select value={connectionFilter} onValueChange={setConnectionFilter}>
+            <SelectTrigger className="h-9" aria-label="Connection">
+              <SelectValue placeholder="Any connection" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">Any connection</SelectItem>
+              <SelectItem value="provisioned">Provisioned</SelectItem>
+              <SelectItem value="onboarding">Onboarding</SelectItem>
+              <SelectItem value="connected">Connected</SelectItem>
             </SelectContent>
           </Select>
         </div>

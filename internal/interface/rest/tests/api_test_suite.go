@@ -140,7 +140,7 @@ func NewTestAPI() (*TestAPI, error) {
 	eventPublisher := &dbEventPublisher{db: db}
 	domainService := services.NewDomainService(domainRepo, hostRepo, *roidService, nndnRepo, tldRepo, phaseRepo, premiumLabelRepo, fxRepo, registrarRepo, eventPublisher, postgres.NewTransactor(db))
 	hostService := services.NewHostService(hostRepo, hostAddressRepo, roidService, eventPublisher)
-	registrarService := services.NewRegistrarService(registrarRepo, eventPublisher)
+	registrarService := services.NewRegistrarService(registrarRepo, eventPublisher, services.WithRegistrarDirectory(ianaRegistrarRepo))
 	contactService := services.NewContactService(contactRepo, *roidService, eventPublisher)
 	lifecyclePolicyRepo := postgres.NewLifecyclePolicyRepository(db)
 	launchApplicationRepo := postgres.NewLaunchApplicationRepository(db, "APEX")

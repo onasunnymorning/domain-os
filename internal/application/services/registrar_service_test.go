@@ -9,6 +9,7 @@ import (
 	"github.com/onasunnymorning/domain-os/internal/application/commands"
 	"github.com/onasunnymorning/domain-os/pkg/domain/entities"
 	"github.com/onasunnymorning/domain-os/pkg/domain/queries"
+	"github.com/onasunnymorning/domain-os/pkg/domain/repositories"
 )
 
 type MockRegistrarRepository struct {
@@ -66,6 +67,15 @@ func (m *MockRegistrarRepository) Update(ctx context.Context, rar *entities.Regi
 	m.UpdateCalled = true
 	m.Registrars[rar.ClID.String()] = rar
 	return rar, nil
+}
+
+func (m *MockRegistrarRepository) NameTaken(ctx context.Context, name string) (bool, error) {
+	for _, rar := range m.Registrars {
+		if rar.Name == name || rar.NickName == name {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 func (m *MockRegistrarRepository) SetConnection(ctx context.Context, clid string, connection entities.RegistrarConnection) (*entities.Registrar, error) {
@@ -504,5 +514,103 @@ func TestRegistrarService_SetConnection(t *testing.T) {
 
 	if _, err = service.SetConnection(ctx, "no-such-registrar", entities.RegistrarConnectionConnected); !errors.Is(err, entities.ErrRegistrarNotFound) {
 		t.Fatalf("expected ErrRegistrarNotFound, got %v", err)
+	}
+}
+
+// fakeDirectory is the IANA registrar list as ProvisionFromDirectory reads it.
+type fakeDirectory struct {
+	repositories.IANARegistrarRepository
+	entries map[int]*entities.IANARegistrar
+}
+
+func (d *fakeDirectory) GetByGurID(_ context.Context, gurID int) (*entities.IANARegistrar, error) {
+	if e, ok := d.entries[gurID]; ok {
+		return e, nil
+	}
+	return nil, entities.ErrDirectoryRegistrarNotFound
+}
+
+// TestRegistrarService_ProvisionFromDirectory: a registrar is made from its
+// directory entry once, provisioned, with one event; asking again returns
+// it untouched; and what is not a registrar in the directory is refused.
+func TestRegistrarService_ProvisionFromDirectory(t *testing.T) {
+	ctx := context.Background()
+	directory := &fakeDirectory{entries: map[int]*entities.IANARegistrar{
+		292:  {GurID: 292, Name: "MarkMonitor Inc.", Status: entities.IANARegistrarStatusAccredited, RdapURL: "https://rdap.markmonitor.com/rdap/"},
+		293:  {GurID: 293, Name: "MarkMonitor Inc.", Status: entities.IANARegistrarStatusAccredited, RdapURL: "not a url"},
+		381:  {GurID: 381, Name: "Gone Registrar LLC", Status: entities.IANARegistrarStatusTerminated},
+		9999: {GurID: 9999, Name: "Reserved", Status: entities.IANARegistrarStatusReserved},
+	}}
+	repo := &MockRegistrarRepository{Registrars: map[string]*entities.Registrar{}}
+	pub := &countingPublisher{}
+	service := NewRegistrarService(repo, pub, WithRegistrarDirectory(directory))
+	cmd := func(gurID int) *commands.ProvisionRegistrarCommand {
+		return &commands.ProvisionRegistrarCommand{GurID: gurID, Email: "abuse@registrar.example", PostalInfo: [2]*entities.RegistrarPostalInfo{
+			{Type: "int", Address: &entities.Address{City: "Amsterdam", CountryCode: "NL"}},
+		}}
+	}
+
+	rar, created, err := service.ProvisionFromDirectory(ctx, cmd(292))
+	if err != nil || !created {
+		t.Fatalf("provisioning: created %v, err %v", created, err)
+	}
+	if rar.ClID != "292-markmonitor" || rar.Name != "MarkMonitor Inc." || rar.GurID != 292 ||
+		rar.Status != entities.RegistrarStatusOK || rar.IANAStatus != entities.IANARegistrarStatusAccredited ||
+		rar.Connection != entities.RegistrarConnectionProvisioned || rar.RdapBaseURL != "https://rdap.markmonitor.com/rdap/" {
+		t.Fatalf("the registrar is not what the directory says: %+v", rar)
+	}
+	if pub.published != 1 {
+		t.Fatalf("expected one event, got %d", pub.published)
+	}
+
+	// Again, with other details: the registrar that exists is returned as it is.
+	again := cmd(292)
+	again.Email, again.Connection = "other@registrar.example", "onboarding"
+	rar, created, err = service.ProvisionFromDirectory(ctx, again)
+	if err != nil || created || rar.Email != "abuse@registrar.example" || rar.Connection != entities.RegistrarConnectionProvisioned || pub.published != 1 || len(repo.Registrars) != 1 {
+		t.Fatalf("provisioning again: created %v, err %v, registrar %+v, events %d", created, err, rar, pub.published)
+	}
+
+	// A second registrar under a name already held is told apart by its ID,
+	// straight into onboarding; a malformed RDAP URL is left out.
+	second := cmd(293)
+	second.Connection = "onboarding"
+	rar, created, err = service.ProvisionFromDirectory(ctx, second)
+	if err != nil || !created || rar.Name != "MarkMonitor Inc. (IANA 293)" || rar.Connection != entities.RegistrarConnectionOnboarding || rar.RdapBaseURL != "" {
+		t.Fatalf("a second holder of a name: created %v, err %v, registrar %+v", created, err, rar)
+	}
+
+	// A terminated registrar is a sponsor of record that may not transact.
+	rar, created, err = service.ProvisionFromDirectory(ctx, cmd(381))
+	if err != nil || !created || rar.Status != entities.RegistrarStatusTerminated || rar.IANAStatus != entities.IANARegistrarStatusTerminated {
+		t.Fatalf("a terminated registrar: created %v, err %v, registrar %+v", created, err, rar)
+	}
+
+	before, events := len(repo.Registrars), pub.published
+	if _, _, err = service.ProvisionFromDirectory(ctx, cmd(123456)); !errors.Is(err, entities.ErrDirectoryRegistrarNotFound) {
+		t.Fatalf("expected ErrDirectoryRegistrarNotFound, got %v", err)
+	}
+	if _, _, err = service.ProvisionFromDirectory(ctx, cmd(9999)); !errors.Is(err, entities.ErrDirectoryRegistrarReserved) {
+		t.Fatalf("expected ErrDirectoryRegistrarReserved, got %v", err)
+	}
+	connected := cmd(381)
+	connected.Connection = "connected"
+	if _, _, err = service.ProvisionFromDirectory(ctx, connected); !errors.Is(err, entities.ErrProvisionedConnected) || !errors.Is(err, entities.ErrInvalidRegistrar) {
+		t.Fatalf("expected ErrProvisionedConnected, got %v", err)
+	}
+	noEmail := cmd(293)
+	noEmail.GurID, noEmail.Email = 381, ""
+	directory.entries[500] = &entities.IANARegistrar{GurID: 500, Name: "No Email Ltd", Status: entities.IANARegistrarStatusAccredited}
+	noEmail.GurID = 500
+	if _, _, err = service.ProvisionFromDirectory(ctx, noEmail); !errors.Is(err, entities.ErrInvalidRegistrar) {
+		t.Fatalf("expected ErrInvalidRegistrar, got %v", err)
+	}
+	if len(repo.Registrars) != before || pub.published != events {
+		t.Fatalf("a refusal wrote something: registrars %d (was %d), events %d (was %d)", len(repo.Registrars), before, pub.published, events)
+	}
+
+	// Without a directory nothing is provisioned.
+	if _, _, err = NewRegistrarService(repo, pub).ProvisionFromDirectory(ctx, cmd(292)); err == nil {
+		t.Fatal("expected an error without a directory")
 	}
 }

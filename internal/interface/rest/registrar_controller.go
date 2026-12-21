@@ -37,6 +37,8 @@ func NewRegistrarController(e *gin.Engine, rarService interfaces.RegistrarServic
 		rarGroup.GET("count", controller.GetRegistrarCount)
 		rarGroup.POST("", controller.Create)
 		rarGroup.POST("/bulk", controller.BulkCreate)
+		// Provision a registrar from the directory of IANA registrars (ADR 0028)
+		rarGroup.POST("/provision", controller.Provision)
 		rarGroup.PUT(":clid", controller.UpdateRegistrar)
 		rarGroup.PUT(":clid/status/:status", controller.SetRegistrarStatus)
 		// The connection state decides whether any of the registrar's
@@ -229,6 +231,43 @@ func (ctrl *RegistrarController) Create(ctx *gin.Context) {
 	}
 
 	ctx.JSON(201, result)
+}
+
+// Provision godoc
+// @Summary Provision a Registrar from the directory of IANA registrars
+// @Description Makes the registrar with this IANA ID exist on the platform, from its entry in the directory (ADR 0028). The entry supplies the name, the ClID, the IANA status and the RDAP base URL; the body supplies the abuse email and at least one postal info, which the directory does not hold. The registrar is created 'provisioned' (a sponsor of record), or 'onboarding' if Connection says so; it cannot log in over EPP until it is connected. The call is idempotent: a registrar that already has the IANA ID is returned untouched with 200.
+// @Tags Registrars
+// @Accept json
+// @Produce json
+// @Param registrar body commands.ProvisionRegistrarCommand true "IANA ID and the details the directory does not hold"
+// @Success 200 {object} entities.Registrar "The registrar already existed"
+// @Success 201 {object} entities.Registrar "The registrar was created"
+// @Failure 400
+// @Failure 404 "No registrar with this IANA ID in the directory"
+// @Failure 409 "The IANA ID is reserved"
+// @Failure 500
+// @Router /registrars/provision [post]
+func (ctrl *RegistrarController) Provision(ctx *gin.Context) {
+	var cmd commands.ProvisionRegistrarCommand
+	if err := ctx.ShouldBindJSON(&cmd); err != nil {
+		ctx.JSON(400, gin.H{"error": err.Error()})
+		return
+	}
+	rar, created, err := ctrl.rarService.ProvisionFromDirectory(ctx.Request.Context(), &cmd)
+	switch {
+	case errors.Is(err, entities.ErrDirectoryRegistrarNotFound):
+		ctx.JSON(404, gin.H{"error": err.Error()})
+	case errors.Is(err, entities.ErrDirectoryRegistrarReserved):
+		ctx.JSON(409, gin.H{"error": err.Error()})
+	case errors.Is(err, entities.ErrInvalidRegistrar):
+		ctx.JSON(400, gin.H{"error": err.Error()})
+	case err != nil:
+		ctx.JSON(500, gin.H{"error": err.Error()})
+	case created:
+		ctx.JSON(201, rar)
+	default:
+		ctx.JSON(200, rar)
+	}
 }
 
 // BulkCreate godoc

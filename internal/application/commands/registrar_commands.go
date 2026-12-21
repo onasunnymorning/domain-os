@@ -23,6 +23,23 @@ type CreateRegistrarCommand struct {
 	IANAStatus entities.IANARegistrarStatus `json:"IANAStatus,omitempty"`
 }
 
+// ProvisionRegistrarCommand provisions a registrar from its entry in the
+// directory of IANA registrars (ADR 0028). The entry supplies the name, the
+// ClID, the IANA status and the RDAP base URL; the caller supplies what the
+// directory does not hold.
+type ProvisionRegistrarCommand struct {
+	GurID      int                              `json:"GurID" binding:"required"`
+	Email      string                           `json:"Email" binding:"required"`
+	PostalInfo [2]*entities.RegistrarPostalInfo `json:"PostalInfo" binding:"required"`
+	Voice      string                           `json:"Voice"`
+	Fax        string                           `json:"Fax"`
+	URL        string                           `json:"URL"`
+	WhoisInfo  *entities.WhoisInfo              `json:"WhoisInfo"`
+	// Connection is the state the registrar is provisioned in:
+	// "provisioned" (the default), a sponsor of record, or "onboarding".
+	Connection string `json:"Connection,omitempty"`
+}
+
 // UpdateRegistrarStatusCommand represents a command to update the status of a registrar.
 // It can carry updates for platform status, IANA status, or both.
 type UpdateRegistrarStatusCommand struct {

@@ -35,8 +35,8 @@ export function statusReasons(
   if (access.connection && access.connection !== "connected") {
     reasons.push({
       key: "not-connected",
-      text: `This registrar is ${access.connection}, not connected: every login is refused until its connection state is set to connected.`,
-      href: "#epp-logins",
+      text: `This registrar is ${access.connection}, not connected: every login is refused until it is marked connected.`,
+      href: "#epp-connection",
     });
   }
 
