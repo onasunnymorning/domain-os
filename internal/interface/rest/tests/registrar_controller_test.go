@@ -3,9 +3,12 @@ package tests
 import (
 	"fmt"
 	"net/http"
+	"net/http/httptest"
+	"strings"
 	"time"
 
 	"github.com/onasunnymorning/domain-os/internal/application/commands"
+	"github.com/onasunnymorning/domain-os/internal/interface/rest"
 	"github.com/onasunnymorning/domain-os/internal/interface/rest/response"
 	"github.com/onasunnymorning/domain-os/pkg/domain/entities"
 	"github.com/onasunnymorning/domain-os/pkg/domain/queries"
@@ -92,6 +95,42 @@ var _ = Describe("RegistrarController", Ordered, func() {
 		Expect(rar.TMCHTested()).To(BeFalse())
 
 		Expect(policyReq(http.MethodPut, "/registrars/no-such-registrar/tmch-tested", nil).Code).To(Equal(http.StatusNotFound))
+	})
+
+	It("moves the registrar through its connection states and filters the list on them", func() {
+		var rar entities.Registrar
+		Expect(DecodeJSON(api.GET("/registrars/"+createdID), &rar)).To(Succeed())
+		Expect(rar.Connection).To(Equal(entities.RegistrarConnectionProvisioned), "a new registrar is a sponsor of record")
+
+		listed := func(connection string) bool {
+			resp := api.GET("/registrars?clid_like=" + createdID + "&connection_equals=" + connection)
+			Expect(resp.Code).To(Equal(http.StatusOK), resp.Body.String())
+			return strings.Contains(resp.Body.String(), `"ClID":"`+createdID+`"`)
+		}
+		Expect(listed("provisioned")).To(BeTrue())
+		Expect(listed("connected")).To(BeFalse())
+
+		path := fmt.Sprintf("/registrars/%s/connection/", createdID)
+		Expect(api.PUT(path+"connected", nil).Code).To(Equal(http.StatusForbidden), "without the permission")
+		set := func(p string) *httptest.ResponseRecorder {
+			return keyReq(http.MethodPut, p, "", rest.ScopeEPPCredentialsAdmin, nil)
+		}
+		for _, state := range []string{"onboarding", "Connected"} {
+			resp := set(path + state)
+			Expect(resp.Code).To(Equal(http.StatusOK), resp.Body.String())
+			rar = entities.Registrar{}
+			Expect(DecodeJSON(resp, &rar)).To(Succeed())
+			Expect(rar.Connection.String()).To(Equal(strings.ToLower(state)))
+		}
+		Expect(listed("connected")).To(BeTrue())
+		Expect(listed("provisioned")).To(BeFalse())
+
+		Expect(set(path + "live").Code).To(Equal(http.StatusBadRequest))
+		Expect(api.GET("/registrars?connection_equals=live").Code).To(Equal(http.StatusBadRequest))
+		Expect(set("/registrars/no-such-registrar/connection/connected").Code).To(Equal(http.StatusNotFound))
+		rar = entities.Registrar{}
+		Expect(DecodeJSON(api.GET("/registrars/"+createdID), &rar)).To(Succeed())
+		Expect(rar.IsConnected()).To(BeTrue(), "a refused state changes nothing")
 	})
 
 	It("should delete the created registrar", func() {

@@ -56,6 +56,8 @@ export interface EPPLogin {
 /** GET /registrars/{clid}/epp */
 export interface EPPRegistrarAccess {
   clid: string;
+  /** The registrar's connection state. No login is admitted unless it is "connected". */
+  connection?: "provisioned" | "onboarding" | "connected";
   logins: EPPLogin[];
   certificate_pins: EPPCertificatePin[];
   allowed_networks: EPPAllowedNetwork[];

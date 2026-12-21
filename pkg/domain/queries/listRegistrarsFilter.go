@@ -14,6 +14,9 @@ type ListRegistrarsFilter struct {
 	EmailLike        string
 	StatusEquals     string
 	IANAStatusEquals string
+	// ConnectionEquals keeps the registrars in one connection state
+	// (ADR 0028): provisioned, onboarding or connected.
+	ConnectionEquals string
 	AutorenewEquals  string
 	TLD              string
 	// FamilyEquals keeps the members of the named registrar family.
@@ -48,6 +51,9 @@ func (f ListRegistrarsFilter) ToQueryParams() string {
 	}
 	if f.IANAStatusEquals != "" {
 		queryString += "&iana_status_equals=" + f.IANAStatusEquals
+	}
+	if f.ConnectionEquals != "" {
+		queryString += "&connection_equals=" + f.ConnectionEquals
 	}
 	if f.AutorenewEquals != "" {
 		queryString += "&autorenew_equals=" + f.AutorenewEquals

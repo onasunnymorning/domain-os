@@ -37,6 +37,7 @@ func loginFailureReason(err error) string {
 	for reason, sentinel := range map[string]error{
 		"unknown_login":           entities.ErrEPPUnknownLogin,
 		"login_disabled":          entities.ErrEPPLoginDisabled,
+		"registrar_not_connected": entities.ErrEPPRegistrarNotConnected,
 		"source_not_allowed":      entities.ErrEPPSourceNotAllowed,
 		"no_certificate":          entities.ErrEPPCertificateMissing,
 		"certificate_not_pinned":  entities.ErrEPPCertificateNotPinned,
@@ -52,7 +53,7 @@ func loginFailureReason(err error) string {
 }
 
 // login handles <login>. It checks, in order, that the login exists and is
-// enabled, that the session comes from one of the registrar's allowed
+// enabled, that its registrar is connected (ADR 0028), that the session comes from one of the registrar's allowed
 // networks, that its certificate is pinned and in date, that the (login,
 // source) pair is not locked out, and that the password matches (ADR 0014).
 //

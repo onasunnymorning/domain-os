@@ -336,6 +336,15 @@ func eppAccessIDs(a *entities.EPPRegistrarAccess) eppAccessKeys {
 func loadEPPAccess(db *gorm.DB, clid string) (*entities.EPPRegistrarAccess, error) {
 	access := &entities.EPPRegistrarAccess{ClID: entities.ClIDType(clid)}
 
+	// The registrar's connection state decides whether a login is admitted
+	// (ADR 0028). A registrar that is gone has no logins either, and reads
+	// as not connected.
+	var connection string
+	if err := db.Raw("SELECT COALESCE(connection, '') FROM registrars WHERE cl_id = ?", clid).Scan(&connection).Error; err != nil {
+		return nil, fmt.Errorf("load connection state of %s: %w", clid, err)
+	}
+	access.Connection = entities.RegistrarConnection(connection).OrProvisioned()
+
 	var logins []EPPLoginRecord
 	if err := db.Where("cl_id = ?", clid).Order("created_at, login_id").Find(&logins).Error; err != nil {
 		return nil, fmt.Errorf("load EPP logins of %s: %w", clid, err)

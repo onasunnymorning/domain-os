@@ -64,7 +64,7 @@ The audit log is in the database (`epp_transactions`), so these are database fai
 
 `EPPLockoutStorm`: many logins refused while locked out. `EPPLoginFailureStorm`: many failed logins.
 
-`epp_login_failures_total{reason}` says why logins fail: a wrong password (counts towards lockouts), an unknown login, a source not allowed, a certificate not pinned. A storm of one registrar's wrong passwords is usually a client deployed with an old password; a storm of unknown logins or unpinned certificates from many sources is someone probing, and is refused before any password is checked. `GET $API/epp/lockouts?clid=` lists the locked (login, source) pairs.
+`epp_login_failures_total{reason}` says why logins fail: a wrong password (counts towards lockouts), an unknown login, a source not allowed, a certificate not pinned, a registrar that is not connected (`registrar_not_connected`: its credentials are right and its onboarding is not finished; `PUT $API/registrars/{clid}/connection/connected` when it is). A storm of one registrar's wrong passwords is usually a client deployed with an old password; a storm of unknown logins or unpinned certificates from many sources is someone probing, and is refused before any password is checked. `GET $API/epp/lockouts?clid=` lists the locked (login, source) pairs.
 
 For a registrar's own misconfigured client: once it is fixed, lift the lockouts ([§ Lift a suspension or a lockout](#lift-a-suspension-or-a-lockout)).
 

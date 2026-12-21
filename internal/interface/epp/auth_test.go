@@ -177,3 +177,33 @@ func TestCompromisingAReplacedPasswordEndsItsSessions(t *testing.T) {
 	creds.refresh()
 	c.requireClosed()
 }
+
+// A registrar that has not completed onboarding cannot log in (ADR 0028),
+// whatever its credentials: they can be prepared before it connects, and
+// work once it does. The refusal reads like any other and counts towards
+// no lockout.
+func TestLoginRefusedUnlessTheRegistrarIsConnected(t *testing.T) {
+	creds := newTestCredentials(t)
+	ts := startServerWith(t, testConfig(), listenLoopback(t), creds)
+
+	for _, state := range []entities.RegistrarConnection{entities.RegistrarConnectionProvisioned, entities.RegistrarConnectionOnboarding} {
+		creds.store.SetConnection(testRegistrar, state)
+		c := dial(t, ts.addr)
+		requireCode(t, c.roundTrip(loginXML("NOT-CONNECTED")), "2200")
+		_ = c.conn.Close()
+	}
+	assert.Equal(t, 2.0, ts.counter(t, "loginFailures", "registrar_not_connected"))
+	assert.Equal(t, 0.0, ts.counter(t, "loginFailures", "wrong_password"))
+	for _, sess := range ts.sessions.all() {
+		assert.Empty(t, sess.loggedInAs(), "no session was authenticated")
+	}
+
+	creds.store.SetConnection(testRegistrar, entities.RegistrarConnectionConnected)
+	c := dial(t, ts.addr)
+	c.login()
+
+	// Taking the registrar back refuses its next login.
+	creds.store.SetConnection(testRegistrar, entities.RegistrarConnectionOnboarding)
+	c2 := dial(t, ts.addr)
+	requireCode(t, c2.roundTrip(loginXML("TAKEN-BACK")), "2200")
+}

@@ -69,6 +69,11 @@ type Registrar struct {
 	// IANAStatus is the status of the registrar as defined by IANA here Ref: https://www.iana.org/assignments/registrar-ids/registrar-ids.xhtml
 	// can be one of the following: "Accredited", "Reserved", "Terminated"
 	IANAStatus IANARegistrarStatus
+	// Connection is how far the registrar is from transacting here:
+	// "provisioned", "onboarding" or "connected" (ADR 0028). A registrar is
+	// created provisioned and only a connected one logs in over EPP. It has
+	// one writer, RegistrarService.SetConnection.
+	Connection RegistrarConnection
 	// A flag that indicates whether the registrar has opted-in to automatically renew domains that are eligible for auto-renewal.
 	Autorenew  bool
 	PostalInfo [2]*RegistrarPostalInfo
@@ -136,6 +141,7 @@ type RegistrarListItem struct {
 	GurID       int
 	Status      RegistrarStatus
 	IANAStatus  IANARegistrarStatus
+	Connection  RegistrarConnection
 	Autorenew   bool
 	DomainCount int
 	TLDCount    int
@@ -160,6 +166,7 @@ func (r *Registrar) GetListRegistrarItem() *RegistrarListItem {
 		GurID:       r.GurID,
 		Status:      r.Status,
 		IANAStatus:  r.IANAStatus,
+		Connection:  r.Connection.OrProvisioned(),
 		Autorenew:   r.Autorenew,
 		DomainCount: 0,
 		TLDCount:    len(r.TLDs),
@@ -180,6 +187,8 @@ func NewRegistrar(clID, name, email string, gurid int, postalInfo [2]*RegistrarP
 		Status: RegistrarStatusReadonly,
 		// Create the IANAStatus as Unknown by default
 		IANAStatus: IANARegistrarStatusUnknown,
+		// A new registrar is a sponsor of record until it is onboarded
+		Connection: RegistrarConnectionProvisioned,
 		// By default, autoresenew is true
 		Autorenew: true,
 	}
@@ -225,6 +234,10 @@ func (r *Registrar) Validate() error {
 	// This can be empty, but if it is not empty, it must be valid
 	if r.IANAStatus != "" && !r.IANAStatus.IsValid() {
 		return ErrInvalidRegistrarIANAStatus
+	}
+	// Unset reads as provisioned; anything else must be one of the three
+	if r.Connection != "" && !r.Connection.IsValid() {
+		return ErrInvalidRegistrarConnection
 	}
 	_, err := mail.ParseAddress(r.Email)
 	if err != nil {
@@ -350,6 +363,7 @@ func (r Registrar) DeepCopy() Registrar {
 		GurID:       r.GurID,
 		Status:      r.Status,
 		IANAStatus:  r.IANAStatus,
+		Connection:  r.Connection,
 		Autorenew:   r.Autorenew,
 		Voice:       r.Voice,
 		Fax:         r.Fax,

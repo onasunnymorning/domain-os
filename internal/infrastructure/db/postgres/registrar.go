@@ -8,13 +8,17 @@ import (
 
 // Registrar is the GORM representation of a Registrar
 type Registrar struct {
-	ClID        string `gorm:"primary_key"`
-	Name        string `gorm:"unique;not null"`
-	NickName    string `gorm:"unique;not null"`
-	GurID       int
-	Email       string
-	Status      string `gorm:"not null"`
-	IANAStatus  string
+	ClID       string `gorm:"primary_key"`
+	Name       string `gorm:"unique;not null"`
+	NickName   string `gorm:"unique;not null"`
+	GurID      int
+	Email      string
+	Status     string `gorm:"not null"`
+	IANAStatus string
+	// Connection is the registrar's connection state (ADR 0028). The column
+	// is nullable so that AutoMigrate can add it; migrateRegistrarConnection
+	// fills the rows that predate it, and every write since carries a value.
+	Connection  string
 	Autorenew   bool
 	Street1Int  string
 	Street2Int  string
@@ -74,6 +78,7 @@ func ToDBRegistrar(r *entities.Registrar) *Registrar {
 		Email:       r.Email,
 		Status:      r.Status.String(),
 		IANAStatus:  r.IANAStatus.String(),
+		Connection:  r.Connection.OrProvisioned().String(),
 		Autorenew:   r.Autorenew,
 		Voice:       r.Voice.String(),
 		Fax:         r.Fax.String(),
@@ -127,6 +132,7 @@ func FromDBRegistrar(dbr *Registrar) *entities.Registrar {
 		Status:     entities.RegistrarStatus(dbr.Status),
 		Autorenew:  dbr.Autorenew,
 		IANAStatus: entities.IANARegistrarStatus(dbr.IANAStatus),
+		Connection: entities.RegistrarConnection(dbr.Connection).OrProvisioned(),
 		Voice:      entities.E164Type(dbr.Voice),
 		Fax:        entities.E164Type(dbr.Fax),
 		Email:      dbr.Email,

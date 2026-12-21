@@ -30,6 +30,16 @@ export function statusReasons(
   const reasons: StatusReason[] = [];
   const usable = <T extends { state: string }>(xs: T[]) => xs.filter((x) => x.state !== "retired");
 
+  // Credentials can be prepared before the registrar connects, and none of
+  // them works until it does.
+  if (access.connection && access.connection !== "connected") {
+    reasons.push({
+      key: "not-connected",
+      text: `This registrar is ${access.connection}, not connected: every login is refused until its connection state is set to connected.`,
+      href: "#epp-logins",
+    });
+  }
+
   const enabledLogins = access.logins.filter((l) => l.enabled);
   if (access.logins.length === 0) {
     reasons.push({ key: "no-login", text: "No login yet. Nobody can connect until one is added.", href: "#epp-logins" });
