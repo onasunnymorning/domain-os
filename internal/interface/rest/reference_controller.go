@@ -45,7 +45,7 @@ type referenceStatusResponse struct {
 
 // Status godoc
 // @Summary The freshness of the reference sources
-// @Description Every reference source this version knows (ADR 0027): whether the installation fetches it, when its publisher generated what is stored, when this registry last fetched it, from where, and how many entries it holds. A source never fetched has a null stored status.
+// @Description Every reference source this version knows (ADR 0027: icann-gtlds, iana-tlds, iana-rdap-bootstrap, iana-rdap): whether the installation fetches it, when its publisher generated what is stored, when this registry last fetched it, from where, and how many entries it holds. A source never fetched has a null stored status.
 // @Tags Reference
 // @Produce json
 // @Success 200 {object} referenceStatusResponse
@@ -62,7 +62,7 @@ func (ctrl *ReferenceController) Status(ctx *gin.Context) {
 
 // LookupTLD godoc
 // @Summary What the reference sources say about a TLD
-// @Description Looks a TLD up (A-label or Unicode, with or without a dot) in the stored reference sources. Each fact comes with the freshness of its source. A TLD a source does not list is not an error: that fact is null, and a source never fetched has a null status too. Suggestions only: nothing here changes or restricts what the registry does.
+// @Description Looks a TLD up (A-label or Unicode, with or without a dot) in the stored reference sources: its Registry Agreement from ICANN's gtlds.json (gtldContract) and what IANA publishes about it in the root (rootTld: U-label, RDAP base URL, and IANA's RDAP record with the manager, the administrative and technical contacts, name servers, DS records and the registry's URL). Each fact comes with the freshness of its source, and the RDAP record with its own fetch time. It answers from what is stored and never asks a publisher. A TLD a source does not list is not an error: that fact is null, and a source never fetched has a null status too. suggestedType is generic for a TLD with a Registry Agreement and country-code for a root TLD without one that is two letters or an IDN. The contacts are the TLD's, often its back-end provider's and not its operator's. Suggestions only: nothing here changes or restricts what the registry does.
 // @Tags Reference
 // @Produce json
 // @Param name path string true "TLD name"
@@ -125,7 +125,7 @@ func (ctrl *ReferenceController) SearchOperators(ctx *gin.Context) {
 
 // Refresh godoc
 // @Summary Refresh the reference sources now
-// @Description Fetches every enabled reference source and stores each one its publisher has regenerated, as the refresh-reference-data schedule does. Needs the registry:policy:admin permission. 502 when a source could not be fetched or stored (the result says which); the sources that succeeded in the same run are stored.
+// @Description Fetches every enabled reference source that is published as a file (gtlds.json, IANA's root list, the RDAP bootstrap file) and stores each one its publisher has regenerated, as the refresh-reference-data schedule does. IANA's RDAP records are one request per TLD at one a second, so they are fetched only by the schedule: that source is reported as deferred, with what is stored. Needs the registry:policy:admin permission. 502 when a source could not be fetched or stored (the result says which); the sources that succeeded in the same run are stored.
 // @Tags Reference
 // @Produce json
 // @Success 200 {object} queries.ReferenceRefreshResult

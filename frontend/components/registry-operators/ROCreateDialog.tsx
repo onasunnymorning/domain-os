@@ -9,6 +9,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } f
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription, SheetFooter } from '@/components/ui/sheet';
 import { TLDCreateDialog } from '@/components/tlds/TLDCreateDialog';
 import { ReferenceOperatorSuggestions } from '@/components/reference/ReferenceOperatorSuggestions';
+import { RootContactSuggestions } from '@/components/reference/RootContactSuggestions';
 import type { ReferenceOperator } from '@/lib/api/reference';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -504,6 +505,15 @@ export function ROCreateDialog({ open, onOpenChange }: ROCreateDialogProps) {
                 placeholder="contact@acme-registry.com"
                 type="email"
                 error={inputError}
+              />
+            )}
+
+            {/* The operator was picked from ICANN's list: IANA's contacts for its
+                first gTLD are offered, labelled with the TLD they belong to. */}
+            {state.step === 'email' && referenceOperator && referenceOperator.tlds.length > 0 && (
+              <RootContactSuggestions
+                tld={referenceOperator.tlds[0].name}
+                onPickEmail={(picked) => { setInputValue(picked); setInputError(null); }}
               />
             )}
 

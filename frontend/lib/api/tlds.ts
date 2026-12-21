@@ -17,6 +17,8 @@ export interface TLD {
 export interface CreateTLDRequest {
   Name: string;
   RyID: string;
+  /** Left out, the API guesses the type from the name. */
+  Type?: 'generic' | 'country-code' | 'second-level';
   CreateOperatorRegistrars?: boolean;
   AllowEscrowImport?: boolean;
 }

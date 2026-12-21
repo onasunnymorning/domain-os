@@ -20,6 +20,54 @@ type ReferenceService struct {
 	repo    repositories.ReferenceRepository
 	fetcher interfaces.ReferenceFetcher
 	now     func() time.Time
+	// rdapInterval is how old a TLD's RDAP record may get before the walk
+	// fetches it again; rdapPace is the least time between two requests.
+	rdapInterval time.Duration
+	rdapPace     time.Duration
+	// wait pauses the walk between two requests; it returns early, with the
+	// context's error, when the context ends.
+	wait func(ctx context.Context, d time.Duration) error
+}
+
+const (
+	// DefaultRootRDAPInterval is the walk interval of a service not given
+	// one: a week.
+	DefaultRootRDAPInterval = 7 * 24 * time.Hour
+	// RootRDAPPace is the least time between two requests to IANA's RDAP
+	// service (ADR 0027 decision 7): one request a second at most.
+	RootRDAPPace = time.Second
+	// rootRDAPGiveUpAfter is how many requests in a row may go unanswered
+	// before the walk stops: by then the service is not answering, and
+	// asking for the other 1,400 would only add to whatever is wrong with
+	// it. An answer about one TLD (it has no record, or its record is not
+	// valid) is not counted: the service is answering.
+	rootRDAPGiveUpAfter = 5
+	// rootRDAPPage is how many names the walk reads at a time.
+	rootRDAPPage = 200
+)
+
+// ReferenceOption adjusts a ReferenceService.
+type ReferenceOption func(*ReferenceService)
+
+// WithRootRDAPInterval sets how old a TLD's RDAP record may get before the
+// walk fetches it again; a duration that is not positive is ignored.
+func WithRootRDAPInterval(d time.Duration) ReferenceOption {
+	return func(s *ReferenceService) {
+		if d > 0 {
+			s.rdapInterval = d
+		}
+	}
+}
+
+func waitFor(ctx context.Context, d time.Duration) error {
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-t.C:
+		return nil
+	}
 }
 
 var _ interfaces.ReferenceService = (*ReferenceService)(nil)
@@ -27,8 +75,15 @@ var _ interfaces.ReferenceService = (*ReferenceService)(nil)
 // NewReferenceService builds the service; fetcher may be nil for a process
 // that only reads, in which case every source is reported disabled and a
 // refresh does nothing.
-func NewReferenceService(repo repositories.ReferenceRepository, fetcher interfaces.ReferenceFetcher) *ReferenceService {
-	return &ReferenceService{repo: repo, fetcher: fetcher, now: func() time.Time { return time.Now().UTC() }}
+func NewReferenceService(repo repositories.ReferenceRepository, fetcher interfaces.ReferenceFetcher, opts ...ReferenceOption) *ReferenceService {
+	s := &ReferenceService{
+		repo: repo, fetcher: fetcher, now: func() time.Time { return time.Now().UTC() },
+		rdapInterval: DefaultRootRDAPInterval, rdapPace: RootRDAPPace, wait: waitFor,
+	}
+	for _, opt := range opts {
+		opt(s)
+	}
+	return s
 }
 
 func (s *ReferenceService) enabled(source string) bool {
@@ -53,7 +108,9 @@ func (s *ReferenceService) Status(ctx context.Context) ([]entities.ReferenceSour
 	return out, nil
 }
 
-// Refresh fetches every enabled source. The decision to store is the
+// Refresh fetches every enabled source that is published as a file; a
+// source that is walked (entities.ReferenceSourceWalked) is reported as
+// deferred, with what is stored of it, and left to RefreshRootRDAP. The decision to store is the
 // repository's, under the source's lock (entities.ErrReferenceStale means
 // "nothing newer": the fetch is recorded and the source reported
 // unchanged); the stored status read here only lets the publisher answer
@@ -87,6 +144,10 @@ func (s *ReferenceService) refreshSource(ctx context.Context, source string) (qu
 		r.Outcome = queries.ReferenceDisabled
 		return r, nil
 	}
+	if entities.ReferenceSourceWalked(source) {
+		r.Outcome = queries.ReferenceDeferred
+		return r, nil
+	}
 
 	var fetched entities.ReferenceSetStatus
 	switch source {
@@ -95,6 +156,20 @@ func (s *ReferenceService) refreshSource(ctx context.Context, source string) (qu
 		if ferr == nil {
 			fetched = set.Status()
 			ferr = s.repo.ReplaceGTLDContracts(ctx, set)
+		}
+		err = ferr
+	case entities.ReferenceSourceIANATLDs:
+		list, ferr := s.fetcher.FetchRootTLDList(ctx, stored)
+		if ferr == nil {
+			fetched = list.Status()
+			ferr = s.repo.ReplaceRootTLDList(ctx, list)
+		}
+		err = ferr
+	case entities.ReferenceSourceIANARDAPBootstrap:
+		bootstrap, ferr := s.fetcher.FetchRDAPBootstrap(ctx, stored)
+		if ferr == nil {
+			fetched = bootstrap.Status()
+			ferr = s.repo.ReplaceRDAPBootstrap(ctx, bootstrap)
 		}
 		err = ferr
 	default:
@@ -130,22 +205,138 @@ func (s *ReferenceService) stored(ctx context.Context, source string, fallback *
 	return status
 }
 
-// LookupTLD returns what the sources say about a TLD.
+// RefreshRootRDAP walks IANA's RDAP service for the TLDs whose record is
+// due. Which TLDs are due is read from the table, so a walk that was cut
+// short is picked up by the next one whether or not it is given a cursor.
+func (s *ReferenceService) RefreshRootRDAP(ctx context.Context, after string, progress func(name string)) (*queries.ReferenceSourceRefresh, error) {
+	const source = entities.ReferenceSourceIANARDAP
+	r := &queries.ReferenceSourceRefresh{Source: source}
+	fail := func(err error) (*queries.ReferenceSourceRefresh, error) {
+		r.Outcome, r.Error = queries.ReferenceFailed, err.Error()
+		return r, err
+	}
+	stored, err := s.repo.SourceStatus(ctx, source)
+	if err != nil {
+		return fail(fmt.Errorf("read the stored status: %w", err))
+	}
+	r.Status = stored
+	if !s.enabled(source) {
+		r.Outcome = queries.ReferenceDisabled
+		return r, nil
+	}
+
+	// A walk that stored anything is recorded, however it ends: the
+	// records are in the table, and the status has to say so. A walk that
+	// resumes (after is set) is the end of one that did store something.
+	record := func() error {
+		status, err := s.repo.RecordRootRDAPWalk(ctx, s.fetcher.RootRDAPSource(), s.now(), r.Missed)
+		if err == nil {
+			r.Status = status
+		}
+		return err
+	}
+	stop := fail
+	fail = func(err error) (*queries.ReferenceSourceRefresh, error) {
+		if r.Fetched > 0 || after != "" {
+			// Best effort: the walk has already failed for another reason.
+			_ = record()
+		}
+		return stop(err)
+	}
+
+	due := s.now().Add(-s.rdapInterval)
+	cursor, inARow, asked := after, 0, false
+	for {
+		names, err := s.repo.ListRootTLDsWithoutRecordSince(ctx, due, cursor, rootRDAPPage)
+		if err != nil {
+			return fail(err)
+		}
+		for _, name := range names {
+			if asked {
+				if err := s.wait(ctx, s.rdapPace); err != nil {
+					return fail(err)
+				}
+			}
+			asked = true
+			record, err := s.fetcher.FetchRootTLDRecord(ctx, name)
+			if err == nil {
+				err = s.repo.SaveRootTLDRecord(ctx, record)
+			}
+			switch {
+			case err == nil:
+				r.Fetched++
+				inARow = 0
+			case ctx.Err() != nil:
+				return fail(ctx.Err())
+			case errors.Is(err, entities.ErrReferenceNotFound), errors.Is(err, entities.ErrReferenceEntryInvalid), errors.Is(err, entities.ErrReferenceMalformed):
+				// The service answered, and the answer is no record for this
+				// TLD. It keeps the one it had, and the walk goes on.
+				r.Missed++
+				inARow = 0
+			default:
+				// The TLD keeps the record it had and is asked for again by
+				// the next walk.
+				r.Missed++
+				if inARow++; inARow >= rootRDAPGiveUpAfter {
+					return fail(fmt.Errorf("%w: %d TLDs in a row got no record, the last one %s: %w", entities.ErrReferenceFetch, inARow, name, err))
+				}
+			}
+			cursor = name
+			if progress != nil {
+				progress(name)
+			}
+		}
+		if len(names) < rootRDAPPage {
+			break
+		}
+	}
+	if !asked && after == "" {
+		// Every record is fresh enough.
+		r.Outcome = queries.ReferenceUnchanged
+		return r, nil
+	}
+	if err := record(); err != nil {
+		return stop(err)
+	}
+	r.Outcome = queries.ReferenceRefreshed
+	return r, nil
+}
+
+// LookupTLD returns what the sources say about a TLD, from what is stored:
+// it never asks a publisher.
 func (s *ReferenceService) LookupTLD(ctx context.Context, name string) (*entities.TLDReference, error) {
 	label, err := entities.NormalizeReferenceTLDName(name)
 	if err != nil {
 		return nil, err
 	}
+	stored, err := s.repo.Status(ctx)
+	if err != nil {
+		return nil, err
+	}
 	ref := &entities.TLDReference{Name: label}
-	if ref.ICANNGTLDs, err = s.repo.SourceStatus(ctx, entities.ReferenceSourceICANNGTLDs); err != nil {
-		return nil, err
+	for i := range stored {
+		switch stored[i].Source {
+		case entities.ReferenceSourceICANNGTLDs:
+			ref.ICANNGTLDs = &stored[i]
+		case entities.ReferenceSourceIANATLDs:
+			ref.IANATLDs = &stored[i]
+		case entities.ReferenceSourceIANARDAPBootstrap:
+			ref.IANARDAPBootstrap = &stored[i]
+		case entities.ReferenceSourceIANARDAP:
+			ref.IANARDAP = &stored[i]
+		}
 	}
-	if ref.ICANNGTLDs == nil {
-		return ref, nil
+	if ref.ICANNGTLDs != nil {
+		if ref.GTLDContract, err = s.repo.GetGTLDContract(ctx, label); err != nil {
+			return nil, err
+		}
 	}
-	if ref.GTLDContract, err = s.repo.GetGTLDContract(ctx, label); err != nil {
-		return nil, err
+	if ref.IANATLDs != nil {
+		if ref.RootTLD, err = s.repo.GetRootTLD(ctx, label); err != nil {
+			return nil, err
+		}
 	}
+	ref.SuggestedType = ref.SuggestTLDType()
 	return ref, nil
 }
 

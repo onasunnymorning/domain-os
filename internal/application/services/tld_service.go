@@ -75,6 +75,13 @@ func (svc *TLDService) CreateTLD(ctx context.Context, cmd *commands.CreateTLDCom
 		return nil, errors.Join(entities.ErrInvalidCreateTLDCommand, err)
 	}
 
+	if cmd.Type != "" {
+		// The caller's choice replaces the guess NewTLD made from the name.
+		if err := newTLD.SetType(entities.TLDType(cmd.Type)); err != nil {
+			return nil, errors.Join(entities.ErrInvalidCreateTLDCommand, err)
+		}
+	}
+
 	newTLD.AllowEscrowImport = cmd.AllowEscrowImport
 
 	err = svc.tldRepository.Create(ctx, newTLD)

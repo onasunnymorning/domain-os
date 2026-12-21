@@ -1,6 +1,6 @@
 {
   "schema_version": "4",
-  "generated": "2026-12-20T23:22:21Z",
+  "generated": "2026-12-21T02:20:36Z",
   "services": {
     "admin-api": {
       "image": "gprins/domain-os-api",
@@ -308,6 +308,26 @@
             "name": "ICANN_GTLDS_URL",
             "default": "https://www.icann.org/resources/registries/gtlds/v2/gtlds.json",
             "description": "Where ICANN publishes gtlds.json, the list of contracted gTLDs and their operators (public). Set to off to disable the source: the installation then makes no request to ICANN and offers no suggestions from it"
+          },
+          {
+            "name": "IANA_TLDS_URL",
+            "default": "https://data.iana.org/TLD/tlds-alpha-by-domain.txt",
+            "description": "Where IANA publishes tlds-alpha-by-domain.txt, the list of every TLD delegated in the root zone, ccTLDs included (public). Set to off to disable the source"
+          },
+          {
+            "name": "IANA_RDAP_BOOTSTRAP_URL",
+            "default": "https://data.iana.org/rdap/dns.json",
+            "description": "Where IANA publishes the RDAP bootstrap file for domains, which names each TLD's RDAP service (public). Set to off to disable the source"
+          },
+          {
+            "name": "IANA_RDAP_URL",
+            "default": "https://rdap.iana.org",
+            "description": "IANA's RDAP service for the root zone, without the /domain/\u003ctld\u003e a request adds: each TLD's manager, contacts, name servers and DS records (public). The worker asks it for one TLD at a time, at most one request a second. Set to off to disable the source"
+          },
+          {
+            "name": "IANA_RDAP_INTERVAL",
+            "default": "168h",
+            "description": "How old a TLD's record from IANA's RDAP service may get before refresh-reference-data fetches it again (Go duration, at least 24h). Set to off to disable the source, as IANA_RDAP_URL=off does. The API reads it only to report whether the source is on, so set it the same for both"
           },
           {
             "name": "ESCROW_CUSTODY_BACKEND",
@@ -1210,6 +1230,26 @@
             "name": "ICANN_GTLDS_URL",
             "default": "https://www.icann.org/resources/registries/gtlds/v2/gtlds.json",
             "description": "Where ICANN publishes gtlds.json, the list of contracted gTLDs and their operators (public). Set to off to disable the source: the installation then makes no request to ICANN and offers no suggestions from it"
+          },
+          {
+            "name": "IANA_TLDS_URL",
+            "default": "https://data.iana.org/TLD/tlds-alpha-by-domain.txt",
+            "description": "Where IANA publishes tlds-alpha-by-domain.txt, the list of every TLD delegated in the root zone, ccTLDs included (public). Set to off to disable the source"
+          },
+          {
+            "name": "IANA_RDAP_BOOTSTRAP_URL",
+            "default": "https://data.iana.org/rdap/dns.json",
+            "description": "Where IANA publishes the RDAP bootstrap file for domains, which names each TLD's RDAP service (public). Set to off to disable the source"
+          },
+          {
+            "name": "IANA_RDAP_URL",
+            "default": "https://rdap.iana.org",
+            "description": "IANA's RDAP service for the root zone, without the /domain/\u003ctld\u003e a request adds: each TLD's manager, contacts, name servers and DS records (public). The worker asks it for one TLD at a time, at most one request a second. Set to off to disable the source"
+          },
+          {
+            "name": "IANA_RDAP_INTERVAL",
+            "default": "168h",
+            "description": "How old a TLD's record from IANA's RDAP service may get before refresh-reference-data fetches it again (Go duration, at least 24h). Set to off to disable the source, as IANA_RDAP_URL=off does. The API reads it only to report whether the source is on, so set it the same for both"
           },
           {
             "name": "REFERENCE_REFRESH_INTERVAL",

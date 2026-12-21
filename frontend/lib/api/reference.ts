@@ -43,15 +43,61 @@ export interface GTLDContract {
   thirdOrLowerLevelRegistration?: boolean;
 }
 
+/** A contact of a TLD as IANA publishes it. Any part may be missing. */
+export interface RootTLDContact {
+  name?: string;
+  organisation?: string;
+  email?: string;
+  phone?: string;
+}
+
+export interface RootDSRecord {
+  keyTag: number;
+  algorithm: number;
+  digestType: number;
+  digest: string;
+}
+
+/** IANA's own record of a TLD, read from its RDAP service one TLD at a time. */
+export interface RootTLDRecord {
+  name: string;
+  manager?: string;
+  administrative?: RootTLDContact;
+  technical?: RootTLDContact;
+  nameservers: string[] | null;
+  dsRecords: RootDSRecord[] | null;
+  registeredOn?: string;
+  registryUrl?: string;
+  /** When this one record was read; each TLD's record has its own age. */
+  fetchedAt: string;
+}
+
+/** A TLD in the root zone. `record` is null until IANA's record of it was read. */
+export interface RootTLD {
+  name: string;
+  uLabel?: string;
+  /** Where the TLD's own RDAP service answers, from the bootstrap file. */
+  rdapBaseUrl?: string;
+  record: RootTLDRecord | null;
+}
+
+export type ReferenceTLDType = 'generic' | 'country-code' | 'second-level';
+
 /**
- * What the sources say about one TLD. `icannGtlds` is null when the list was
- * never fetched, which is how "not a contracted gTLD" differs from "not known
- * yet".
+ * What the sources say about one TLD. A source's status is null when it was
+ * never fetched, which is how "not listed" differs from "not known yet". The
+ * IANA fields are absent from an API older than this page.
  */
 export interface TLDReference {
   name: string;
   gtldContract: GTLDContract | null;
   icannGtlds: ReferenceSetStatus | null;
+  rootTld?: RootTLD | null;
+  ianaTlds?: ReferenceSetStatus | null;
+  ianaRdapBootstrap?: ReferenceSetStatus | null;
+  ianaRdap?: ReferenceSetStatus | null;
+  /** The type the sources point to, when they are enough to say. A suggestion. */
+  suggestedType?: ReferenceTLDType;
 }
 
 /** An operator as ICANN names it, with its gTLDs under an agreement in force. */
@@ -60,7 +106,8 @@ export interface ReferenceOperator {
   tlds: GTLDContract[];
 }
 
-export type ReferenceRefreshOutcome = 'refreshed' | 'unchanged' | 'disabled' | 'failed';
+/** `deferred`: fetched one entry at a time by the schedule only, never on request. */
+export type ReferenceRefreshOutcome = 'refreshed' | 'unchanged' | 'disabled' | 'failed' | 'deferred';
 
 export interface ReferenceSourceRefresh {
   source: string;

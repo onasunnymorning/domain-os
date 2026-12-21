@@ -188,7 +188,7 @@ func GetWorkflowRegistry() []WorkflowMeta {
 		{
 			Key:          "refresh-reference-data",
 			Name:         "Refresh Reference Data",
-			Description:  "Fetches what ICANN and IANA publish about TLDs and operators (gtlds.json) and stores each newer generation; used only for suggestions (ADR 0027)",
+			Description:  "Fetches what ICANN and IANA publish about TLDs and operators (gtlds.json, the root list, the RDAP bootstrap file, IANA's RDAP record of each TLD) and stores each newer generation; used only for suggestions (ADR 0027)",
 			Queue:        temporal.QueueScheduled,
 			Category:     "data",
 			Tags:         []string{"data", "reference", "icann", "iana"},
@@ -197,6 +197,7 @@ func GetWorkflowRegistry() []WorkflowMeta {
 			ScheduleID:   "refresh-reference-data",
 			Steps: []WorkflowStep{
 				{Key: "refresh-reference-data", Label: "Refresh reference data (conditional fetch → replace newer sources)", ActivityName: "RefreshReferenceData"},
+				{Key: "refresh-root-rdap", Label: "Walk IANA's RDAP service (records older than IANA_RDAP_INTERVAL, one request a second)", ActivityName: "RefreshRootRDAP"},
 			},
 			docFile: "refreshReferenceData.doc.md",
 		},

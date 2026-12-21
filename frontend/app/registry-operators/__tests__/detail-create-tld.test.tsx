@@ -72,6 +72,6 @@ describe('RegistryOperatorDetailPage', () => {
     expect(await screen.findByRole('link', { name: /\.acme/, hidden: true })).toBeInTheDocument();
     // … and the wizard is still there with its last step.
     expect(screen.getByRole('button', { name: 'Create another TLD' })).toBeInTheDocument();
-    expect(createTLD).toHaveBeenCalledWith({ Name: 'acme', RyID: 'ACME', CreateOperatorRegistrars: true, AllowEscrowImport: true });
+    expect(createTLD).toHaveBeenCalledWith({ Name: 'acme', RyID: 'ACME', Type: 'generic', CreateOperatorRegistrars: true, AllowEscrowImport: true });
   });
 });

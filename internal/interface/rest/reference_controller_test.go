@@ -43,6 +43,10 @@ func (f *fakeReference) Refresh(context.Context) (*queries.ReferenceRefreshResul
 	return f.refresh, f.refreshErr
 }
 
+func (f *fakeReference) RefreshRootRDAP(context.Context, string, func(string)) (*queries.ReferenceSourceRefresh, error) {
+	panic("the API never walks IANA's RDAP service")
+}
+
 func (f *fakeReference) LookupTLD(_ context.Context, name string) (*entities.TLDReference, error) {
 	if f.lookupErr != nil {
 		return nil, f.lookupErr
@@ -200,4 +204,90 @@ func TestReferenceController_Refresh(t *testing.T) {
 	w = referenceDo(referenceRouter(svc, ScopeRegistryPolicyAdmin), http.MethodPost, "/reference/refresh")
 	assert.Equal(t, http.StatusBadGateway, w.Code)
 	assert.Contains(t, w.Body.String(), `"result"`)
+}
+
+func TestReferenceController_Status_IANASources(t *testing.T) {
+	gen := time.Date(2026, 12, 20, 7, 7, 2, 0, time.UTC)
+	svc := &fakeReference{status: []entities.ReferenceSourceStatus{
+		{Source: entities.ReferenceSourceICANNGTLDs, Enabled: true},
+		{Source: entities.ReferenceSourceIANATLDs, Enabled: true, Stored: &entities.ReferenceSetStatus{Source: entities.ReferenceSourceIANATLDs, GeneratedAt: gen, FetchedAt: gen.Add(time.Hour), Entries: 1435}},
+		{Source: entities.ReferenceSourceIANARDAPBootstrap, Enabled: true, Stored: &entities.ReferenceSetStatus{Source: entities.ReferenceSourceIANARDAPBootstrap, GeneratedAt: gen, FetchedAt: gen, Entries: 1205}},
+		{Source: entities.ReferenceSourceIANARDAP, Enabled: false},
+	}}
+	w := referenceDo(referenceRouter(svc), http.MethodGet, "/reference")
+	require.Equal(t, http.StatusOK, w.Code)
+	var body referenceStatusResponse
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &body))
+	require.Len(t, body.Sources, 4)
+	assert.Equal(t, entities.ReferenceSourceIANATLDs, body.Sources[1].Source)
+	assert.Equal(t, 1435, body.Sources[1].Stored.Entries)
+	assert.Equal(t, gen.Add(time.Hour), body.Sources[1].Stored.FetchedAt, "the age is the fetch time")
+	assert.False(t, body.Sources[3].Enabled)
+	assert.Nil(t, body.Sources[3].Stored, "a source never fetched has no stored status")
+}
+
+func TestReferenceController_LookupTLD_Root(t *testing.T) {
+	fetched := time.Date(2026, 12, 18, 3, 0, 0, 0, time.UTC)
+	gtlds := &entities.ReferenceSetStatus{Source: entities.ReferenceSourceICANNGTLDs, Entries: 1276}
+	root := &entities.ReferenceSetStatus{Source: entities.ReferenceSourceIANATLDs, Entries: 1435}
+	bootstrap := &entities.ReferenceSetStatus{Source: entities.ReferenceSourceIANARDAPBootstrap, Entries: 1205}
+	walk := &entities.ReferenceSetStatus{Source: entities.ReferenceSourceIANARDAP, Entries: 1435, FetchedAt: fetched}
+	svc := &fakeReference{lookup: map[string]*entities.TLDReference{
+		"amsterdam": {
+			Name: "amsterdam", GTLDContract: &entities.GTLDContract{Name: "amsterdam", RegistryOperator: "Gemeente Amsterdam"}, ICANNGTLDs: gtlds,
+			RootTLD: &entities.RootTLD{Name: "amsterdam", RDAPBaseURL: "https://rdap.nic.amsterdam/", Record: &entities.RootTLDRecord{
+				Name: "amsterdam", Manager: "Gemeente Amsterdam",
+				Administrative: &entities.RootTLDContact{Name: "Managing Director", Organisation: "SIDN (Stichting Internet Domeinregistratie Nederland)", Email: "admin@sidn.nl", Phone: "+31 26 3525500"},
+				Nameservers:    []string{"ns1.dns.amsterdam"},
+				DSRecords:      []entities.RootDSRecord{{KeyTag: 29930, Algorithm: 13, DigestType: 2, Digest: "66E7"}},
+				RegistryURL:    "http://www.nic.amsterdam", FetchedAt: fetched,
+			}},
+			IANATLDs: root, IANARDAPBootstrap: bootstrap, IANARDAP: walk, SuggestedType: entities.TLDTypeGTLD,
+		},
+		"xn--p1ai": {
+			Name: "xn--p1ai", ICANNGTLDs: gtlds, RootTLD: &entities.RootTLD{Name: "xn--p1ai", ULabel: "рф"},
+			IANATLDs: root, IANARDAPBootstrap: bootstrap, IANARDAP: walk, SuggestedType: entities.TLDTypeCCTLD,
+		},
+	}}
+	r := referenceRouter(svc)
+
+	w := referenceDo(r, http.MethodGet, "/reference/tlds/amsterdam")
+	require.Equal(t, http.StatusOK, w.Code)
+	var ref map[string]any
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &ref))
+	assert.Equal(t, "generic", ref["suggestedType"])
+	for _, source := range []string{"icannGtlds", "ianaTlds", "ianaRdapBootstrap", "ianaRdap"} {
+		assert.NotNil(t, ref[source], "each fact beside its own source's status: %s", source)
+	}
+	rootTLD := ref["rootTld"].(map[string]any)
+	assert.Equal(t, "https://rdap.nic.amsterdam/", rootTLD["rdapBaseUrl"])
+	record := rootTLD["record"].(map[string]any)
+	assert.Equal(t, "Gemeente Amsterdam", record["manager"])
+	assert.Equal(t, "2026-12-18T03:00:00Z", record["fetchedAt"], "the record carries its own age")
+	assert.Equal(t, "http://www.nic.amsterdam", record["registryUrl"])
+	admin := record["administrative"].(map[string]any)
+	assert.Equal(t, "SIDN (Stichting Internet Domeinregistratie Nederland)", admin["organisation"], "a contact goes out with its organisation, which is not the manager")
+	assert.Equal(t, "admin@sidn.nl", admin["email"])
+	assert.Len(t, record["nameservers"], 1)
+	assert.Len(t, record["dsRecords"], 1)
+
+	w = referenceDo(r, http.MethodGet, "/reference/tlds/"+url.PathEscape("рф"))
+	require.Equal(t, http.StatusOK, w.Code)
+	assert.Contains(t, w.Body.String(), `"suggestedType":"country-code"`, "an IDN ccTLD is not suggested as generic")
+	assert.Contains(t, w.Body.String(), `"record":null`, "no record yet is said, not hidden")
+
+	w = referenceDo(r, http.MethodGet, "/reference/tlds/example")
+	require.Equal(t, http.StatusOK, w.Code)
+	assert.Contains(t, w.Body.String(), `"rootTld":null`)
+	assert.NotContains(t, w.Body.String(), "suggestedType", "no suggestion is no field")
+}
+
+func TestReferenceController_Refresh_ReportsTheWalkAsDeferred(t *testing.T) {
+	svc := &fakeReference{refresh: &queries.ReferenceRefreshResult{Sources: []queries.ReferenceSourceRefresh{
+		{Source: entities.ReferenceSourceIANATLDs, Outcome: queries.ReferenceRefreshed},
+		{Source: entities.ReferenceSourceIANARDAP, Outcome: queries.ReferenceDeferred, Status: &entities.ReferenceSetStatus{Source: entities.ReferenceSourceIANARDAP, Entries: 1435}},
+	}}}
+	w := referenceDo(referenceRouter(svc, ScopeRegistryPolicyAdmin), http.MethodPost, "/reference/refresh")
+	require.Equal(t, http.StatusOK, w.Code)
+	assert.Contains(t, w.Body.String(), `"source":"iana-rdap","outcome":"deferred"`)
 }

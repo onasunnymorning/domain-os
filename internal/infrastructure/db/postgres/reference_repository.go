@@ -52,6 +52,39 @@ type ReferenceGTLDContractRecord struct {
 
 func (ReferenceGTLDContractRecord) TableName() string { return "reference_gtld_contracts" }
 
+// ReferenceRootTLDRecord is what IANA publishes about one TLD:
+// reference_root_tlds. Three sources write it, each its own columns: the
+// root list decides Delegated, the RDAP bootstrap file the base URL, and
+// the walk of IANA's RDAP service everything from Manager on. A row exists
+// for a name either file lists; only a delegated one is a root TLD.
+type ReferenceRootTLDRecord struct {
+	Name      string `gorm:"primaryKey;size:63"`
+	ULabel    string `gorm:"size:255;column:u_label"`
+	Delegated bool   `gorm:"not null;default:false;index"`
+	// Not null, so "no URL" is one value, the empty string: both sources
+	// that create a row write the column.
+	RDAPBaseURL string `gorm:"size:255;column:rdap_base_url;not null"`
+
+	Manager           string                  `gorm:"size:255"`
+	AdminName         string                  `gorm:"size:255"`
+	AdminOrganisation string                  `gorm:"size:255"`
+	AdminEmail        string                  `gorm:"size:255"`
+	AdminPhone        string                  `gorm:"size:255"`
+	TechName          string                  `gorm:"size:255"`
+	TechOrganisation  string                  `gorm:"size:255"`
+	TechEmail         string                  `gorm:"size:255"`
+	TechPhone         string                  `gorm:"size:255"`
+	Nameservers       []string                `gorm:"serializer:json;type:text"`
+	DSRecords         []entities.RootDSRecord `gorm:"serializer:json;type:text;column:ds_records"`
+	RegisteredOn      *time.Time
+	RegistryURL       string `gorm:"size:255;column:registry_url"`
+	// RDAPFetchedAt is when the walk last stored this TLD's record; nil
+	// until it has.
+	RDAPFetchedAt *time.Time `gorm:"column:rdap_fetched_at;index"`
+}
+
+func (ReferenceRootTLDRecord) TableName() string { return "reference_root_tlds" }
+
 // referenceBatch is how many entries one INSERT carries.
 const referenceBatch = 500
 
@@ -252,4 +285,192 @@ func (r *ReferenceRepository) Status(ctx context.Context) ([]entities.ReferenceS
 		statuses = append(statuses, *rec.toStatus())
 	}
 	return statuses, nil
+}
+
+// rootTable takes the lock every writer of reference_root_tlds as a whole
+// holds, after its own source's: the root list and the bootstrap file each
+// touch every row, and would otherwise wait on each other's rows in no
+// fixed order.
+func rootTable(tx *gorm.DB) error {
+	if tx.Dialector.Name() != "postgres" {
+		return nil
+	}
+	if err := tx.Exec("SELECT pg_advisory_xact_lock(hashtext(?))", "reference:root-tlds").Error; err != nil {
+		return fmt.Errorf("lock reference root tlds: %w", err)
+	}
+	return nil
+}
+
+// dropUnlistedRootTLDs removes the rows neither file lists any more.
+func dropUnlistedRootTLDs(tx *gorm.DB) error {
+	return tx.Where("delegated = ? AND rdap_base_url = ''", false).Delete(&ReferenceRootTLDRecord{}).Error
+}
+
+// ReplaceRootTLDList stores the root list: every listed name is delegated,
+// every other is not. The columns of the other two sources are left as
+// they are, so a TLD still listed keeps its RDAP base URL and its record.
+func (r *ReferenceRepository) ReplaceRootTLDList(ctx context.Context, list *entities.RootTLDList) error {
+	records := make([]ReferenceRootTLDRecord, 0, len(list.TLDs))
+	for _, t := range list.TLDs {
+		records = append(records, ReferenceRootTLDRecord{Name: t.Name, ULabel: t.ULabel, Delegated: true})
+	}
+	return r.replace(ctx, referenceSetRecord(list.Status()), func(tx *gorm.DB) error {
+		if err := rootTable(tx); err != nil {
+			return err
+		}
+		if err := tx.Model(&ReferenceRootTLDRecord{}).Where("delegated = ?", true).Update("delegated", false).Error; err != nil {
+			return fmt.Errorf("clear reference root tlds: %w", err)
+		}
+		listed := clause.OnConflict{Columns: []clause.Column{{Name: "name"}}, DoUpdates: clause.AssignmentColumns([]string{"u_label", "delegated"})}
+		if err := tx.Clauses(listed).Select("Name", "ULabel", "Delegated", "RDAPBaseURL").CreateInBatches(&records, referenceBatch).Error; err != nil {
+			return fmt.Errorf("write reference root tlds: %w", err)
+		}
+		if err := dropUnlistedRootTLDs(tx); err != nil {
+			return fmt.Errorf("drop reference root tlds no longer listed: %w", err)
+		}
+		// A row the bootstrap file keeps alive is no longer a root TLD: what
+		// the walk stored of it goes, so a TLD delegated again later starts
+		// with no record instead of its previous manager's.
+		if err := tx.Model(&ReferenceRootTLDRecord{}).Where("delegated = ? AND rdap_fetched_at IS NOT NULL", false).Updates(rootRecordCleared).Error; err != nil {
+			return fmt.Errorf("clear reference root tld records no longer delegated: %w", err)
+		}
+		return nil
+	})
+}
+
+// rootRecordCleared sets every column the walk writes back to nothing.
+var rootRecordCleared = map[string]interface{}{
+	"manager": nil, "admin_name": nil, "admin_organisation": nil, "admin_email": nil, "admin_phone": nil,
+	"tech_name": nil, "tech_organisation": nil, "tech_email": nil, "tech_phone": nil,
+	"nameservers": nil, "ds_records": nil, "registered_on": nil, "registry_url": nil, "rdap_fetched_at": nil,
+}
+
+// ReplaceRDAPBootstrap stores the bootstrap file: every listed TLD gets its
+// base URL, every other loses the one it had. A TLD the file lists before
+// the root list does gets a row that is not delegated, so the URL is there
+// when the root list catches up.
+func (r *ReferenceRepository) ReplaceRDAPBootstrap(ctx context.Context, bootstrap *entities.RDAPBootstrap) error {
+	records := make([]ReferenceRootTLDRecord, 0, len(bootstrap.Services))
+	for _, svc := range bootstrap.Services {
+		records = append(records, ReferenceRootTLDRecord{Name: svc.Name, RDAPBaseURL: svc.BaseURL})
+	}
+	return r.replace(ctx, referenceSetRecord(bootstrap.Status()), func(tx *gorm.DB) error {
+		if err := rootTable(tx); err != nil {
+			return err
+		}
+		if err := tx.Model(&ReferenceRootTLDRecord{}).Where("rdap_base_url <> ''").Update("rdap_base_url", "").Error; err != nil {
+			return fmt.Errorf("clear reference rdap base urls: %w", err)
+		}
+		listed := clause.OnConflict{Columns: []clause.Column{{Name: "name"}}, DoUpdates: clause.AssignmentColumns([]string{"rdap_base_url"})}
+		if err := tx.Clauses(listed).Select("Name", "Delegated", "RDAPBaseURL").CreateInBatches(&records, referenceBatch).Error; err != nil {
+			return fmt.Errorf("write reference rdap base urls: %w", err)
+		}
+		if err := dropUnlistedRootTLDs(tx); err != nil {
+			return fmt.Errorf("drop reference root tlds no longer listed: %w", err)
+		}
+		return nil
+	})
+}
+
+func (r ReferenceRootTLDRecord) toEntity() *entities.RootTLD {
+	t := &entities.RootTLD{Name: r.Name, ULabel: r.ULabel, RDAPBaseURL: r.RDAPBaseURL}
+	if r.RDAPFetchedAt == nil {
+		return t
+	}
+	contact := func(name, organisation, email, phone string) *entities.RootTLDContact {
+		c := entities.RootTLDContact{Name: name, Organisation: organisation, Email: email, Phone: phone}
+		if c == (entities.RootTLDContact{}) {
+			return nil
+		}
+		return &c
+	}
+	t.Record = &entities.RootTLDRecord{
+		Name: r.Name, Manager: r.Manager,
+		Administrative: contact(r.AdminName, r.AdminOrganisation, r.AdminEmail, r.AdminPhone),
+		Technical:      contact(r.TechName, r.TechOrganisation, r.TechEmail, r.TechPhone),
+		Nameservers:    r.Nameservers, DSRecords: r.DSRecords,
+		RegisteredOn: utcPtr(r.RegisteredOn), RegistryURL: r.RegistryURL, FetchedAt: r.RDAPFetchedAt.UTC(),
+	}
+	if t.Record.Nameservers == nil {
+		t.Record.Nameservers = []string{}
+	}
+	if t.Record.DSRecords == nil {
+		t.Record.DSRecords = []entities.RootDSRecord{}
+	}
+	return t
+}
+
+// GetRootTLD returns a delegated TLD, nil when it is not in the root list.
+func (r *ReferenceRepository) GetRootTLD(ctx context.Context, name string) (*entities.RootTLD, error) {
+	var rec ReferenceRootTLDRecord
+	err := dbFrom(ctx, r.db).Where("name = ? AND delegated = ?", strings.ToLower(strings.TrimSpace(name)), true).First(&rec).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("read reference root tld %s: %w", name, err)
+	}
+	return rec.toEntity(), nil
+}
+
+// ListRootTLDsWithoutRecordSince returns one page of the delegated TLDs
+// whose RDAP record is missing or older than before, by name.
+func (r *ReferenceRepository) ListRootTLDsWithoutRecordSince(ctx context.Context, before time.Time, after string, limit int) ([]string, error) {
+	q := dbFrom(ctx, r.db).Model(&ReferenceRootTLDRecord{}).
+		Where("delegated = ? AND (rdap_fetched_at IS NULL OR rdap_fetched_at < ?)", true, before.UTC()).
+		Order("name")
+	if after != "" {
+		q = q.Where("name > ?", after)
+	}
+	if limit > 0 {
+		q = q.Limit(limit)
+	}
+	names := []string{}
+	if err := q.Pluck("name", &names).Error; err != nil {
+		return nil, fmt.Errorf("list reference root tlds to fetch: %w", err)
+	}
+	return names, nil
+}
+
+// SaveRootTLDRecord stores one TLD's RDAP record. Only the walk's columns
+// are written, and only on a delegated TLD's row.
+func (r *ReferenceRepository) SaveRootTLDRecord(ctx context.Context, record *entities.RootTLDRecord) error {
+	admin, tech := entities.RootTLDContact{}, entities.RootTLDContact{}
+	if record.Administrative != nil {
+		admin = *record.Administrative
+	}
+	if record.Technical != nil {
+		tech = *record.Technical
+	}
+	fetchedAt := record.FetchedAt.UTC()
+	rec := ReferenceRootTLDRecord{
+		Manager:   record.Manager,
+		AdminName: admin.Name, AdminOrganisation: admin.Organisation, AdminEmail: admin.Email, AdminPhone: admin.Phone,
+		TechName: tech.Name, TechOrganisation: tech.Organisation, TechEmail: tech.Email, TechPhone: tech.Phone,
+		Nameservers: record.Nameservers, DSRecords: record.DSRecords,
+		RegisteredOn: utcPtr(record.RegisteredOn), RegistryURL: record.RegistryURL, RDAPFetchedAt: &fetchedAt,
+	}
+	err := dbFrom(ctx, r.db).Model(&ReferenceRootTLDRecord{}).Where("name = ? AND delegated = ?", record.Name, true).
+		Select("Manager", "AdminName", "AdminOrganisation", "AdminEmail", "AdminPhone", "TechName", "TechOrganisation", "TechEmail", "TechPhone",
+			"Nameservers", "DSRecords", "RegisteredOn", "RegistryURL", "RDAPFetchedAt").
+		Updates(&rec).Error
+	if err != nil {
+		return fmt.Errorf("write reference root tld record %s: %w", record.Name, err)
+	}
+	return nil
+}
+
+// RecordRootRDAPWalk writes the walk's header. A walk has no generation of
+// its own: the time it ended stands for both times.
+func (r *ReferenceRepository) RecordRootRDAPWalk(ctx context.Context, url string, endedAt time.Time, rejected int) (*entities.ReferenceSetStatus, error) {
+	db := dbFrom(ctx, r.db)
+	var entries int
+	if err := db.Model(&ReferenceRootTLDRecord{}).Where("delegated = ? AND rdap_fetched_at IS NOT NULL", true).Select("COUNT(*)").Scan(&entries).Error; err != nil {
+		return nil, fmt.Errorf("count reference root tld records: %w", err)
+	}
+	set := ReferenceSetRecord{Source: entities.ReferenceSourceIANARDAP, GeneratedAt: endedAt.UTC(), FetchedAt: endedAt.UTC(), URL: url, Entries: entries, Rejected: rejected}
+	if err := db.Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "source"}}, UpdateAll: true}).Create(&set).Error; err != nil {
+		return nil, fmt.Errorf("write reference source %s: %w", set.Source, err)
+	}
+	return set.toStatus(), nil
 }

@@ -22,6 +22,7 @@ type fakeReferenceRepo struct {
 	failStore error
 	failRead  error
 	marked    []time.Time
+	fakeRootStore
 }
 
 func (r *fakeReferenceRepo) ReplaceGTLDContracts(_ context.Context, set *entities.GTLDContractSet) error {
@@ -67,7 +68,10 @@ func (r *fakeReferenceRepo) SourceStatus(_ context.Context, source string) (*ent
 	if r.failRead != nil {
 		return nil, r.failRead
 	}
-	if source != entities.ReferenceSourceICANNGTLDs || r.gtlds == nil {
+	if source != entities.ReferenceSourceICANNGTLDs {
+		return r.rootStatus(source), nil
+	}
+	if r.gtlds == nil {
 		return nil, nil
 	}
 	st := r.gtlds.Status()
@@ -75,11 +79,17 @@ func (r *fakeReferenceRepo) SourceStatus(_ context.Context, source string) (*ent
 }
 
 func (r *fakeReferenceRepo) Status(ctx context.Context) ([]entities.ReferenceSetStatus, error) {
-	st, err := r.SourceStatus(ctx, entities.ReferenceSourceICANNGTLDs)
-	if err != nil || st == nil {
-		return nil, err
+	out := []entities.ReferenceSetStatus{}
+	for _, source := range entities.ReferenceSources() {
+		st, err := r.SourceStatus(ctx, source)
+		if err != nil {
+			return nil, err
+		}
+		if st != nil {
+			out = append(out, *st)
+		}
 	}
-	return []entities.ReferenceSetStatus{*st}, nil
+	return out, nil
 }
 
 // fakeReferenceFetcher answers with a set generated at generatedAt, or "not
@@ -91,10 +101,14 @@ type fakeReferenceFetcher struct {
 	err         error
 	calls       int
 	sawStored   *entities.ReferenceSetStatus
+	fakeRootFetcher
 }
 
 func (f *fakeReferenceFetcher) Enabled(source string) bool {
-	return !f.off && source == entities.ReferenceSourceICANNGTLDs
+	if source != entities.ReferenceSourceICANNGTLDs {
+		return f.iana
+	}
+	return !f.off
 }
 
 func (f *fakeReferenceFetcher) FetchGTLDContracts(_ context.Context, stored *entities.ReferenceSetStatus) (*entities.GTLDContractSet, error) {
@@ -131,7 +145,7 @@ func TestReferenceService_Refresh(t *testing.T) {
 		repo, fetcher := &fakeReferenceRepo{}, &fakeReferenceFetcher{generatedAt: gen, contracts: referenceContracts()}
 		result, err := newReferenceService(repo, fetcher).Refresh(ctx)
 		require.NoError(t, err)
-		require.Len(t, result.Sources, 1)
+		require.Len(t, result.Sources, len(entities.ReferenceSources()), "every known source is reported")
 		assert.Equal(t, queries.ReferenceRefreshed, result.Sources[0].Outcome)
 		assert.Equal(t, 2, result.Sources[0].Status.Entries)
 		assert.Equal(t, 1, result.Refreshed())
@@ -222,9 +236,14 @@ func TestReferenceService_Refresh(t *testing.T) {
 }
 
 // staleFetcher serves a generation whatever the caller holds.
-type staleFetcher struct{ generatedAt time.Time }
+type staleFetcher struct {
+	generatedAt time.Time
+	fakeRootFetcher
+}
 
-func (f *staleFetcher) Enabled(string) bool { return true }
+func (f *staleFetcher) Enabled(source string) bool {
+	return source == entities.ReferenceSourceICANNGTLDs
+}
 func (f *staleFetcher) FetchGTLDContracts(context.Context, *entities.ReferenceSetStatus) (*entities.GTLDContractSet, error) {
 	return entities.NewGTLDContractSet(referenceContracts()[:1], 0, f.generatedAt, "https://mirror.example/gtlds.json", referenceNow)
 }

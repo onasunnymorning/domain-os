@@ -7,6 +7,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { useTLDReference } from '@/lib/hooks/useReference';
 import { ianaRootUrl, icannAgreementUrl, isReferenceLookupName, sameOperatorName } from '@/lib/utils/reference';
 import { GTLDContractFacts, GTLDContractStateBadge, ReferenceSourceLine } from './GTLDContractFacts';
+import { RootTLDFacts } from './RootTLDFacts';
 
 interface TLDEcosystemCardProps {
   /** The TLD's name as the registry stores it. */
@@ -50,14 +51,14 @@ export function TLDEcosystemCard({ tld, operatorName }: TLDEcosystemCardProps) {
           {contract && <GTLDContractStateBadge contract={contract} />}
         </CardTitle>
         <CardDescription className="max-w-prose">
-          What ICANN publishes about .{tld}, as this registry last fetched it. For reference only: the registry&apos;s own
+          What ICANN and IANA publish about .{tld}, as this registry last fetched it. For reference only: the registry&apos;s own
           record above is what it acts on.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
         {!lookable ? (
           <p className="text-sm text-muted-foreground">
-            .{tld} is a zone below a top-level domain. ICANN&apos;s list covers top-level domains only.
+            .{tld} is a zone below a top-level domain. ICANN&apos;s and IANA&apos;s lists cover top-level domains only.
           </p>
         ) : isLoading ? (
           <div className="space-y-2">
@@ -66,17 +67,17 @@ export function TLDEcosystemCard({ tld, operatorName }: TLDEcosystemCardProps) {
           </div>
         ) : error || !data ? (
           <p className="text-sm text-muted-foreground">The reference data could not be read.</p>
-        ) : !data.icannGtlds ? (
-          <p className="text-sm text-muted-foreground">
-            ICANN&apos;s list of contracted gTLDs has not been fetched yet. See{' '}
-            <Link href="/reference" className="text-primary hover:underline">
-              Reference Data
-            </Link>
-            .
-          </p>
         ) : (
           <>
-            {contract ? (
+            {!data.icannGtlds ? (
+              <p className="text-sm text-muted-foreground">
+                ICANN&apos;s list of contracted gTLDs has not been fetched yet. See{' '}
+                <Link href="/reference" className="text-primary hover:underline">
+                  Reference Data
+                </Link>
+                .
+              </p>
+            ) : contract ? (
               <>
                 <GTLDContractFacts contract={contract} />
                 {differs && (
@@ -91,7 +92,13 @@ export function TLDEcosystemCard({ tld, operatorName }: TLDEcosystemCardProps) {
                 listed.
               </p>
             )}
-            <ReferenceSourceLine status={data.icannGtlds} className="text-xs text-muted-foreground" />
+            {data.icannGtlds && <ReferenceSourceLine status={data.icannGtlds} className="text-xs text-muted-foreground" />}
+            {data.ianaTlds !== undefined && (
+              <div className="space-y-2.5 border-t pt-4">
+                <h3 className="text-xs font-medium text-foreground">At IANA</h3>
+                <RootTLDFacts reference={data} />
+              </div>
+            )}
           </>
         )}
         {lookable && (

@@ -30,6 +30,10 @@ const (
 	ReferenceUnchanged = "unchanged" // the publisher still has the stored generation
 	ReferenceDisabled  = "disabled"  // the installation turned the source off
 	ReferenceFailed    = "failed"    // the fetch or the store failed; what was stored stands
+	// ReferenceDeferred is a source fetched one entry at a time by the
+	// worker's walk (entities.ReferenceSourceWalked): a refresh on request
+	// leaves it to the worker, and reports what is stored.
+	ReferenceDeferred = "deferred"
 )
 
 // ReferenceSourceRefresh is one source's outcome in a refresh run.
@@ -38,6 +42,10 @@ type ReferenceSourceRefresh struct {
 	Outcome string                       `json:"outcome"`
 	Error   string                       `json:"error,omitempty"`
 	Status  *entities.ReferenceSetStatus `json:"status,omitempty"`
+	// Fetched and Missed count the entries of a walked source this run
+	// stored and could not get; an entry missed keeps what was stored of it.
+	Fetched int `json:"fetched,omitempty"`
+	Missed  int `json:"missed,omitempty"`
 }
 
 // ReferenceRefreshResult is a refresh run over every source: what each one

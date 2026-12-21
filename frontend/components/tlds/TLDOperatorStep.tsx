@@ -12,6 +12,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { RootContactSuggestions } from '@/components/reference/RootContactSuggestions';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 
 interface TLDOperatorStepProps {
@@ -267,6 +268,11 @@ export function TLDOperatorStep({
                   className="h-8 text-xs"
                 />
                 {emailError && <p className="text-xs text-destructive">{emailError}</p>}
+                <RootContactSuggestions
+                  tld={tldName}
+                  disabled={isCreating}
+                  onPickEmail={(picked) => { setEmail(picked); setEmailError(null); }}
+                />
               </div>
               {createError && (
                 <div className="rounded-md border border-destructive/30 bg-destructive/5 px-2.5 py-1.5 text-xs text-destructive">

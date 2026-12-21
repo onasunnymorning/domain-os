@@ -28,6 +28,30 @@ type ReferenceRepository interface {
 	// cursor is the last name of the page before.
 	ListGTLDOperators(ctx context.Context, query queries.ListReferenceOperatorsQuery) ([]entities.ReferenceOperator, error)
 
+	// ReplaceRootTLDList stores IANA's list of delegated TLDs in place of
+	// the one stored. A TLD still listed keeps its RDAP base URL and its
+	// record; one no longer listed stops being a root TLD.
+	ReplaceRootTLDList(ctx context.Context, list *entities.RootTLDList) error
+	// ReplaceRDAPBootstrap stores the RDAP base URL of every TLD the
+	// bootstrap file lists, and clears it for every other.
+	ReplaceRDAPBootstrap(ctx context.Context, bootstrap *entities.RDAPBootstrap) error
+	// GetRootTLD returns what IANA publishes about a delegated TLD by its
+	// A-label, nil when the TLD is not in the root list.
+	GetRootTLD(ctx context.Context, name string) (*entities.RootTLD, error)
+	// ListRootTLDsWithoutRecordSince returns the delegated TLDs whose RDAP
+	// record was never fetched or was fetched before the given time, by
+	// name. It pages by cursor (INV-11): after is the last name of the page
+	// before, and limit bounds the page.
+	ListRootTLDsWithoutRecordSince(ctx context.Context, before time.Time, after string, limit int) ([]string, error)
+	// SaveRootTLDRecord stores one TLD's RDAP record in place of the one
+	// stored. A TLD that is not in the root list is left alone.
+	SaveRootTLDRecord(ctx context.Context, record *entities.RootTLDRecord) error
+	// RecordRootRDAPWalk records a walk of IANA's RDAP service: when it
+	// ended and from where. The entries it stores are counted here: the
+	// delegated TLDs that have a record. rejected is how many TLDs the walk
+	// asked for and got no usable record of.
+	RecordRootRDAPWalk(ctx context.Context, url string, endedAt time.Time, rejected int) (*entities.ReferenceSetStatus, error)
+
 	// MarkFetched records that a source was fetched at fetchedAt and found
 	// unchanged; nothing else changes. A source never stored is left alone.
 	MarkFetched(ctx context.Context, source string, fetchedAt time.Time) error

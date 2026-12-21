@@ -5,6 +5,9 @@ import { useRouter } from 'next/navigation';
 import { useCreateTLD } from '@/lib/hooks/useTLDs';
 import { useAllRegistryOperators, useRegistryOperator } from '@/lib/hooks/useRegistryOperators';
 import { useDebounce } from '@/lib/hooks/useDebounce';
+import { useTLDReference } from '@/lib/hooks/useReference';
+import type { ReferenceTLDType } from '@/lib/api/reference';
+import { guessTLDType, isReferenceLookupName, tldTypeLabel } from '@/lib/utils/reference';
 import { TLDReferenceHint } from '@/components/reference/TLDReferenceHint';
 import { TLDOperatorStep } from './TLDOperatorStep';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
@@ -42,7 +45,6 @@ interface WizardState {
   ryidLabel: string; // "ACME - Acme Registry Inc." for display
   operatorName: string; // compared with the operator ICANN names
   name: string;
-  tldType: string | null;
   createOperatorRegistrars: boolean;
   allowEscrowImport: boolean;
   error: string | null;
@@ -50,7 +52,7 @@ interface WizardState {
 }
 
 type WizardAction =
-  | { type: 'SET_NAME'; name: string; tldType: string | null }
+  | { type: 'SET_NAME'; name: string }
   | { type: 'SET_OPERATOR'; ryid: string; label: string; operatorName: string }
   | { type: 'SET_DEFAULTS'; createOperatorRegistrars: boolean; allowEscrowImport: boolean }
   | { type: 'SUBMIT' }
@@ -64,7 +66,6 @@ const initialState: WizardState = {
   ryidLabel: '',
   operatorName: '',
   name: '',
-  tldType: null,
   createOperatorRegistrars: true,
   allowEscrowImport: true,
   error: null,
@@ -74,7 +75,7 @@ const initialState: WizardState = {
 function reducer(state: WizardState, action: WizardAction): WizardState {
   switch (action.type) {
     case 'SET_NAME':
-      return { ...state, step: 'operator', name: action.name, tldType: action.tldType, error: null };
+      return { ...state, step: 'operator', name: action.name, error: null };
     case 'SET_OPERATOR':
       return {
         ...state,
@@ -106,24 +107,11 @@ function reducer(state: WizardState, action: WizardAction): WizardState {
 }
 
 // ---------------------------------------------------------------------------
-// TLD type detection
+// TLD type
 // ---------------------------------------------------------------------------
 
-function detectTLDType(name: string): string | null {
-  if (!name) return null;
-  if (name.length === 2) return 'country-code';
-  if (name.includes('.')) return 'second-level';
-  return 'generic';
-}
-
-function tldTypeLabel(type: string | null): string {
-  switch (type) {
-    case 'generic': return 'gTLD';
-    case 'country-code': return 'ccTLD';
-    case 'second-level': return 'SLD';
-    default: return '';
-  }
-}
+/** The types a name of one label can have; a name with a dot is a second-level zone and nothing else. */
+const TOP_LEVEL_TYPES: ReferenceTLDType[] = ['generic', 'country-code'];
 
 // ---------------------------------------------------------------------------
 // Validation
@@ -236,6 +224,48 @@ export function TLDCreateDialog({ open, onOpenChange, defaultRyId, defaultName }
   const referenceName = state.step === 'name' ? typedName : state.name;
   const chosenOperatorName = state.operatorName || presetName || undefined;
 
+  // The type: what the administrator picked, else what the sources point to
+  // (an IDN ccTLD is not two letters long), else what the name alone says.
+  // It is worked out again at every step, so a name entered before the
+  // lookup answered still gets the suggested type. The choice is shown with
+  // the name and again beside the button that creates the TLD: a suggestion
+  // that arrives late is seen, and can be overruled, before it is used.
+  const [typeChoice, setTypeChoice] = useState<ReferenceTLDType | null>(null);
+  const currentName = state.step === 'name' ? nameInput.trim().toLowerCase() : state.name;
+  const { data: reference } = useTLDReference(referenceName, isReferenceLookupName(referenceName));
+  const suggestedType =
+    reference && reference.name === currentName && !currentName.includes('.') ? reference.suggestedType ?? null : null;
+  const effectiveType: ReferenceTLDType | null = currentName.includes('.')
+    ? 'second-level'
+    : typeChoice ?? suggestedType ?? guessTLDType(currentName);
+  const typeChooser = effectiveType && effectiveType !== 'second-level' && (
+    <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                  <span id="tld-type-label">Type</span>
+                  <div role="group" aria-labelledby="tld-type-label" className="flex gap-1">
+                    {TOP_LEVEL_TYPES.map((t) => (
+                      <Button
+                        key={t}
+                        type="button"
+                        size="sm"
+                        variant={effectiveType === t ? 'secondary' : 'ghost'}
+                        aria-pressed={effectiveType === t}
+                        onClick={() => setTypeChoice(t)}
+                        className="h-6 px-2 text-[11px]"
+                      >
+                        {tldTypeLabel(t)}
+                      </Button>
+                    ))}
+                  </div>
+                  <span className="text-[11px]">
+                    {typeChoice
+                      ? 'Your choice.'
+                      : suggestedType
+                        ? 'Suggested from what ICANN and IANA publish. Change it if it is wrong.'
+                        : 'Guessed from the name. Change it if it is wrong.'}
+                  </span>
+                </div>
+  );
+
   // Scroll container ref
   const scrollRef = useRef<HTMLDivElement>(null);
 
@@ -256,6 +286,7 @@ export function TLDCreateDialog({ open, onOpenChange, defaultRyId, defaultName }
       dispatch({ type: 'RESET' });
       setNameInput(defaultName ?? '');
       setNameError(null);
+      setTypeChoice(null);
       setCreateRegistrars(true);
       setAllowEscrow(true);
     }
@@ -265,7 +296,7 @@ export function TLDCreateDialog({ open, onOpenChange, defaultRyId, defaultName }
     const name = nameInput.trim().toLowerCase();
     const err = validateName(name);
     if (err) { setNameError(err); return; }
-    dispatch({ type: 'SET_NAME', name, tldType: detectTLDType(name) });
+    dispatch({ type: 'SET_NAME', name });
     if (presetRyId) {
       dispatch({ type: 'SET_OPERATOR', ryid: presetRyId, label: presetLabel, operatorName: presetName });
     }
@@ -286,6 +317,7 @@ export function TLDCreateDialog({ open, onOpenChange, defaultRyId, defaultName }
       {
         Name: state.name,
         RyID: state.ryid,
+        ...(effectiveType && { Type: effectiveType }),
         CreateOperatorRegistrars: state.createOperatorRegistrars,
         AllowEscrowImport: state.allowEscrowImport,
       },
@@ -299,7 +331,7 @@ export function TLDCreateDialog({ open, onOpenChange, defaultRyId, defaultName }
         },
       },
     );
-  }, [state, mutate]);
+  }, [state, effectiveType, mutate]);
 
   // Immediately submit after defaults are confirmed
   useEffect(() => {
@@ -369,9 +401,9 @@ export function TLDCreateDialog({ open, onOpenChange, defaultRyId, defaultName }
           {pastStep('name') && (
             <UserBubble>
               <span className="font-mono">.{state.name}</span>
-              {state.tldType && (
+              {effectiveType && (
                 <Badge variant="outline" className="ml-2 text-[10px]">
-                  {tldTypeLabel(state.tldType)}
+                  {tldTypeLabel(effectiveType)}
                 </Badge>
               )}
             </UserBubble>
@@ -383,7 +415,7 @@ export function TLDCreateDialog({ open, onOpenChange, defaultRyId, defaultName }
                 <Input
                   ref={nameRef}
                   value={nameInput}
-                  onChange={(e) => { setNameInput(e.target.value); setNameError(null); }}
+                  onChange={(e) => { setNameInput(e.target.value); setNameError(null); setTypeChoice(null); }}
                   onKeyDown={(e) => {
                     if (e.key === 'Enter') { e.preventDefault(); handleNameSubmit(); }
                   }}
@@ -401,11 +433,12 @@ export function TLDCreateDialog({ open, onOpenChange, defaultRyId, defaultName }
               {nameError && (
                 <p className="text-xs text-destructive animate-in fade-in duration-200">{nameError}</p>
               )}
-              {nameInput && detectTLDType(nameInput.trim().toLowerCase()) && (
+              {effectiveType === 'second-level' && (
                 <p className="text-xs text-muted-foreground">
-                  Detected: <Badge variant="outline" className="text-[10px] ml-1">{tldTypeLabel(detectTLDType(nameInput.trim().toLowerCase()))}</Badge>
+                  Detected: <Badge variant="outline" className="text-[10px] ml-1">{tldTypeLabel(effectiveType)}</Badge>
                 </p>
               )}
+              {typeChooser}
             </div>
           )}
 
@@ -488,6 +521,8 @@ export function TLDCreateDialog({ open, onOpenChange, defaultRyId, defaultName }
           {state.step === 'defaults' && referenceName && (
             <TLDReferenceHint name={referenceName} operatorName={chosenOperatorName} onWarning={scrollToBottom} />
           )}
+
+          {state.step === 'defaults' && typeChooser}
 
           {state.step === 'defaults' && (
             <div className="flex gap-2 animate-in fade-in slide-in-from-bottom-2 duration-300">
@@ -573,6 +608,7 @@ export function TLDCreateDialog({ open, onOpenChange, defaultRyId, defaultName }
                       dispatch({ type: 'RESET' });
                       setNameInput('');
                       setNameError(null);
+                      setTypeChoice(null);
                       setCreateRegistrars(true);
                       setAllowEscrow(true);
                     }}

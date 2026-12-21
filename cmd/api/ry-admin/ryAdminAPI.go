@@ -312,7 +312,9 @@ func main() {
 	if err != nil {
 		logger.Warn("Reference data configuration", zap.Error(err))
 	}
-	referenceService := appservices.NewReferenceService(postgres.NewReferenceRepository(gormDB), reference.NewSources(reference.Config{GTLDsURL: referenceCfg.GTLDsURL}, nil))
+	referenceService := appservices.NewReferenceService(postgres.NewReferenceRepository(gormDB), reference.NewSources(reference.Config{
+		GTLDsURL: referenceCfg.GTLDsURL, RootTLDsURL: referenceCfg.RootTLDsURL, RDAPBootstrapURL: referenceCfg.RDAPBootstrapURL, RootRDAPURL: referenceCfg.RootRDAPURL,
+	}, nil))
 	// Sync
 	ianaRepo := ianaregistrars.NewIANARRepository()
 	icannRepo := icannspec5.NewICANNRepo()

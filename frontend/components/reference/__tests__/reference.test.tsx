@@ -2,8 +2,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { referenceApi, type GTLDContract, type ReferenceSetStatus, type TLDReference } from '@/lib/api/reference';
+import { referenceApi, type GTLDContract, type ReferenceSetStatus, type RootTLD, type TLDReference } from '@/lib/api/reference';
 import { ReferenceOperatorSuggestions } from '../ReferenceOperatorSuggestions';
+import { RootContactSuggestions } from '../RootContactSuggestions';
 import { TLDEcosystemCard } from '../TLDEcosystemCard';
 import { TLDReferenceHint } from '../TLDReferenceHint';
 
@@ -38,6 +39,29 @@ const amsterdam: GTLDContract = {
 };
 
 const reference = (over: Partial<TLDReference>): TLDReference => ({ name: 'amsterdam', gtldContract: amsterdam, icannGtlds: fetched, ...over });
+
+const rootList: ReferenceSetStatus = {
+  ...fetched,
+  source: 'iana-tlds',
+  url: 'https://data.iana.org/TLD/tlds-alpha-by-domain.txt',
+  entries: 1435,
+};
+
+const be: RootTLD = {
+  name: 'be',
+  rdapBaseUrl: 'https://rdap.nic.be/',
+  record: {
+    name: 'be',
+    manager: 'DNS Belgium vzw/asbl',
+    administrative: { name: 'CEO', organisation: 'DNS Belgium vzw/asbl', email: 'admin@dnsbelgium.example' },
+    technical: { name: 'Technical Manager', organisation: 'DNS Belgium vzw/asbl', email: 'tech@dnsbelgium.example' },
+    nameservers: ['a.nsset.be', 'b.nsset.be'],
+    dsRecords: [{ keyTag: 52756, algorithm: 8, digestType: 2, digest: 'AB' }],
+    registeredOn: '1988-08-05T00:00:00Z',
+    registryUrl: 'https://www.dnsbelgium.be',
+    fetchedAt: new Date(Date.now() - 2 * 86400_000).toISOString(),
+  },
+};
 
 const show = (ui: React.ReactElement) =>
   render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>{ui}</QueryClientProvider>);
@@ -230,5 +254,84 @@ describe('TLDEcosystemCard', () => {
     show(<TLDEcosystemCard tld="co.uk" />);
     expect(lookupTLD).not.toHaveBeenCalled();
     expect(screen.getByText(/zone below a top-level domain/)).toBeInTheDocument();
+  });
+
+  it('shows IANA\'s record of a TLD ICANN does not list, with each source and its age', async () => {
+    lookupTLD.mockResolvedValue(reference({ name: 'be', gtldContract: null, rootTld: be, ianaTlds: rootList }));
+    show(<TLDEcosystemCard tld="be" />);
+
+    expect(await screen.findByText('At IANA')).toBeInTheDocument();
+    // The manager and both contacts, each shown by its organisation.
+    expect(screen.getAllByText('DNS Belgium vzw/asbl')).toHaveLength(3);
+    expect(screen.getByText('a.nsset.be, b.nsset.be')).toBeInTheDocument();
+    expect(screen.getByText('Signed: 1 DS record (key 52756)')).toBeInTheDocument();
+    expect(screen.getByText('1988-08-05')).toBeInTheDocument();
+    expect(screen.getByText('https://rdap.nic.be/')).toBeInTheDocument();
+    expect(screen.getByText(/Source: IANA tlds-alpha-by-domain\.txt, published .* ago, checked .* ago/)).toBeInTheDocument();
+    expect(screen.getByText(/Source: IANA RDAP record of \.be, read 2 days ago/)).toBeInTheDocument();
+    // A contact is shown by its organisation; its email is offered only where an email is asked for.
+    expect(screen.queryByText(/admin@dnsbelgium\.example/)).not.toBeInTheDocument();
+  });
+
+  it('says so when IANA\'s record of a root TLD has not been read yet', async () => {
+    lookupTLD.mockResolvedValue(reference({ rootTld: { name: 'amsterdam', record: null }, ianaTlds: rootList }));
+    show(<TLDEcosystemCard tld="amsterdam" />);
+    expect(await screen.findByText(/has not been read yet/)).toBeInTheDocument();
+    expect(screen.getByText('In IANA\'s root zone')).toBeInTheDocument();
+    expect(screen.queryByText('DNSSEC')).not.toBeInTheDocument();
+  });
+
+  it('tells a TLD that is not in the root from a root list that was never fetched', async () => {
+    lookupTLD.mockResolvedValue(reference({ rootTld: null, ianaTlds: rootList }));
+    const first = show(<TLDEcosystemCard tld="amsterdam" />);
+    expect(await screen.findByText(/Not in IANA's root zone/)).toBeInTheDocument();
+    first.unmount();
+
+    lookupTLD.mockResolvedValue(reference({ name: 'be', gtldContract: null, rootTld: null, ianaTlds: null }));
+    show(<TLDEcosystemCard tld="be" />);
+    expect(await screen.findByText(/IANA's root zone list has not been fetched yet/)).toBeInTheDocument();
+  });
+
+  it('has no IANA part when the API answers without one', async () => {
+    lookupTLD.mockResolvedValue(reference({}));
+    show(<TLDEcosystemCard tld="amsterdam" />);
+    expect(await screen.findByText('Gemeente Amsterdam')).toBeInTheDocument();
+    expect(screen.queryByText('At IANA')).not.toBeInTheDocument();
+  });
+});
+
+describe('RootContactSuggestions', () => {
+  it('offers each contact as a labelled suggestion with its organisation, and fills in nothing unasked', async () => {
+    lookupTLD.mockResolvedValue(reference({ name: 'be', gtldContract: null, rootTld: be, ianaTlds: rootList }));
+    const onPickEmail = vi.fn();
+    show(<RootContactSuggestions tld="be" onPickEmail={onPickEmail} />);
+
+    expect(await screen.findByText(/Suggestions from IANA's record of/)).toBeInTheDocument();
+    expect(screen.getByText('Administrative contact: DNS Belgium vzw/asbl')).toBeInTheDocument();
+    expect(screen.getByText('Technical contact: DNS Belgium vzw/asbl')).toBeInTheDocument();
+    expect(screen.getByText(/Source: IANA RDAP record, read 2 days ago/)).toBeInTheDocument();
+    expect(onPickEmail).not.toHaveBeenCalled();
+
+    await userEvent.click(screen.getByRole('button', { name: /tech@dnsbelgium\.example/ }));
+    expect(onPickEmail).toHaveBeenCalledWith('tech@dnsbelgium.example');
+  });
+
+  it('offers one email once, and says when a contact names no organisation', async () => {
+    const record = { ...be.record!, administrative: { email: 'Hostmaster@dnsbelgium.example' }, technical: { organisation: 'DNS Belgium', email: 'hostmaster@dnsbelgium.example' } };
+    lookupTLD.mockResolvedValue(reference({ name: 'be', gtldContract: null, rootTld: { ...be, record }, ianaTlds: rootList }));
+    show(<RootContactSuggestions tld="be" onPickEmail={vi.fn()} />);
+    expect(await screen.findByText('Administrative contact: no organisation given')).toBeInTheDocument();
+    expect(screen.getAllByRole('button')).toHaveLength(1);
+  });
+
+  it.each([
+    ['the record was never read', { ...be, record: null }],
+    ['the record names no email', { ...be, record: { ...be.record!, administrative: { organisation: 'DNS Belgium' }, technical: undefined } }],
+    ['the TLD is not in the root', null],
+  ])('renders nothing when %s', async (_, rootTld) => {
+    lookupTLD.mockResolvedValue(reference({ name: 'be', gtldContract: null, rootTld, ianaTlds: rootList }));
+    const { container } = show(<RootContactSuggestions tld="be" onPickEmail={vi.fn()} />);
+    await waitFor(() => expect(lookupTLD).toHaveBeenCalled());
+    expect(container).toBeEmptyDOMElement();
   });
 });

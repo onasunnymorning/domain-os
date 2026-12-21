@@ -16,6 +16,17 @@ type ReferenceFetcher interface {
 	// installation holds of it, nil when nothing; a publisher with nothing
 	// newer answers entities.ErrReferenceNotModified.
 	FetchGTLDContracts(ctx context.Context, stored *entities.ReferenceSetStatus) (*entities.GTLDContractSet, error)
+	// FetchRootTLDList downloads IANA's list of delegated TLDs, as
+	// conditionally as FetchGTLDContracts.
+	FetchRootTLDList(ctx context.Context, stored *entities.ReferenceSetStatus) (*entities.RootTLDList, error)
+	// FetchRDAPBootstrap downloads IANA's RDAP bootstrap file for domains,
+	// as conditionally as FetchGTLDContracts.
+	FetchRDAPBootstrap(ctx context.Context, stored *entities.ReferenceSetStatus) (*entities.RDAPBootstrap, error)
+	// FetchRootTLDRecord asks IANA's RDAP service for one TLD's record: one
+	// request, which the caller paces.
+	FetchRootTLDRecord(ctx context.Context, name string) (*entities.RootTLDRecord, error)
+	// RootRDAPSource is where FetchRootTLDRecord asks, as a status shows it.
+	RootRDAPSource() string
 }
 
 // ReferenceService keeps the reference data fresh and answers from it. The
@@ -30,6 +41,15 @@ type ReferenceService interface {
 	// failing does not stop the others; the result says what each did, and
 	// the error joins the failures.
 	Refresh(ctx context.Context) (*queries.ReferenceRefreshResult, error)
+	// RefreshRootRDAP walks IANA's RDAP service: it fetches the record of
+	// every delegated TLD whose stored record is missing or older than the
+	// walk interval, one request at a time and no more than one a second,
+	// and never on a request path. after resumes a walk that was
+	// interrupted: the TLDs up to and including it are skipped. progress,
+	// when not nil, is called with each TLD's name once it has been dealt
+	// with. A TLD whose request fails keeps its stored record and does not
+	// fail the walk; the walk fails only when the service stops answering.
+	RefreshRootRDAP(ctx context.Context, after string, progress func(name string)) (*queries.ReferenceSourceRefresh, error)
 	// LookupTLD returns what the sources say about a TLD, given as an
 	// A-label or in Unicode. A TLD no source lists is not an error: its
 	// facts are nil. entities.ErrReferenceEntryInvalid when name is not a
