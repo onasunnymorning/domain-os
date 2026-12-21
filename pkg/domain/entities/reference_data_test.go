@@ -83,3 +83,35 @@ func TestReferenceSetStatus_Supersedes(t *testing.T) {
 	assert.False(t, ReferenceSetStatus{GeneratedAt: gen}.Supersedes(stored), "the same generation")
 	assert.False(t, ReferenceSetStatus{GeneratedAt: gen.Add(-time.Hour)}.Supersedes(stored), "never backwards")
 }
+
+func TestCheckReferenceReplacement(t *testing.T) {
+	for _, tc := range []struct {
+		name            string
+		stored, fetched int
+		allowShrink     bool
+		refused         bool
+	}{
+		{"a first load", 0, 4500, false, false},
+		{"a first load of one entry", 0, 1, false, false},
+		{"the same size", 4500, 4500, false, false},
+		{"a longer list", 4500, 4600, false, false},
+		{"a few entries shorter", 4500, 4490, false, false},
+		{"exactly a tenth shorter", 4500, 4050, false, false},
+		{"more than a tenth shorter", 4500, 4049, false, true},
+		{"half the list", 4500, 2250, false, true},
+		{"half the list, forced", 4500, 2250, true, false},
+		{"an empty list", 4500, 0, false, true},
+		{"an empty list, forced", 4500, 0, true, true},
+		{"an empty first load", 0, 0, false, true},
+		{"a short list replacing a short list", 3, 2, false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := CheckReferenceReplacement(tc.stored, tc.fetched, tc.allowShrink)
+			if tc.refused {
+				assert.ErrorIs(t, err, ErrReferenceShrunk)
+			} else {
+				assert.NoError(t, err)
+			}
+		})
+	}
+}

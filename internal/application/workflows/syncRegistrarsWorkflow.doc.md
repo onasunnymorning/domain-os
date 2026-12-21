@@ -121,7 +121,7 @@ The workflow exposes a `progress` query handler that returns the current `SyncRe
 
 ### 1. Sync IANA Registrars
 - **Activity**: `activities.SyncIanaRegistrars`
-- **Description**: Downloads the IANA XML registry and refreshes the local `iana_registrars` table (full replace).
+- **Description**: Downloads the IANA XML registry and replaces the local `iana_registrars` table in one transaction. A fetched list that is empty or more than a tenth shorter than the stored one is refused (409): the activity fails after its retries, the workflow stops before any registrar is created or updated, and the stored list stays. If the shorter list is right, `PUT /sync/iana-registrars?force=true` (needs `registry:policy:admin`) and run the workflow again.
 - **Timeout**: 1 minute | **Retries**: 3
 
 ### 2. Count Existing Registrars
