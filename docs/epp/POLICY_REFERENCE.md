@@ -421,6 +421,7 @@ A registrar's EPP logins, passwords, certificate pins and allowed networks are m
 | Action | Request |
 |---|---|
 | Show everything, with each credential's state now (never a password hash) | `GET /registrars/{clid}/epp` |
+| Let the registrar log in at all, once its onboarding is complete; `provisioned` or `onboarding` refuses every login again | `PUT /registrars/{clid}/connection/connected` |
 | Add a login. `role` is `transform` (default) or `readonly` | `POST /registrars/{clid}/epp/logins` `{"login_id": "...", "role": "..."}` |
 | Change a login's `role`, `enabled` or `session_cap` | `PATCH /registrars/{clid}/epp/logins/{login}` |
 | Add a password. With no body the server generates a 16-character password and returns it **once**; it cannot be retrieved again | `POST /registrars/{clid}/epp/logins/{login}/passwords` `{"password": "..."}` |
@@ -530,7 +531,7 @@ Ending a session first records an `epp.session.kill_requested` outbox event per 
 
 In place. A `<login>` is checked in this order, against the database, so an admin API change applies to the next login on every node:
 
-1. The login exists and is enabled.
+1. The login exists and is enabled, and its registrar is **connected** ([ADR 0028](../adr/0028-registrar-directory-and-connection.md)). A registrar is created `provisioned`; its logins, networks and certificates can be set up while it is `provisioned` or `onboarding`, and none of them works until `PUT /registrars/{clid}/connection/connected`.
 2. The source address is in one of **its registrar's** usable allowed networks (unless `EPP_REQUIRE_ALLOWLIST=false`).
 3. The client certificate's key is pinned by the registrar, for this login, and the certificate is within its validity period.
 4. The (login, source address) pair is not locked out.

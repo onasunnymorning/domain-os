@@ -83,10 +83,13 @@ type eppNetworkView struct {
 }
 
 type eppAccessView struct {
-	ClID            entities.ClIDType `json:"clid"`
-	Logins          []eppLoginView    `json:"logins"`
-	CertificatePins []eppPinView      `json:"certificate_pins"`
-	AllowedNetworks []eppNetworkView  `json:"allowed_networks"`
+	ClID entities.ClIDType `json:"clid"`
+	// Connection is the registrar's connection state (ADR 0028): no login
+	// is admitted unless it is "connected".
+	Connection      entities.RegistrarConnection `json:"connection"`
+	Logins          []eppLoginView               `json:"logins"`
+	CertificatePins []eppPinView                 `json:"certificate_pins"`
+	AllowedNetworks []eppNetworkView             `json:"allowed_networks"`
 }
 
 func (ctrl *EPPCredentialsController) loginView(l *entities.EPPLogin, now time.Time) eppLoginView {
@@ -99,7 +102,7 @@ func (ctrl *EPPCredentialsController) loginView(l *entities.EPPLogin, now time.T
 
 func (ctrl *EPPCredentialsController) accessView(a *entities.EPPRegistrarAccess) eppAccessView {
 	now := ctrl.now()
-	v := eppAccessView{ClID: a.ClID, Logins: []eppLoginView{}, CertificatePins: []eppPinView{}, AllowedNetworks: []eppNetworkView{}}
+	v := eppAccessView{ClID: a.ClID, Connection: a.Connection.OrProvisioned(), Logins: []eppLoginView{}, CertificatePins: []eppPinView{}, AllowedNetworks: []eppNetworkView{}}
 	for _, l := range a.Logins {
 		v.Logins = append(v.Logins, ctrl.loginView(l, now))
 	}

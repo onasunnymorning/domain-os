@@ -19,6 +19,7 @@ func getValidRegistrar() *entities.Registrar {
 		Status:      entities.RegistrarStatus(entities.RegistrarStatusOK),
 		Autorenew:   true,
 		IANAStatus:  entities.IANARegistrarStatusAccredited,
+		Connection:  entities.RegistrarConnectionConnected,
 		Voice:       entities.E164Type("+1.12345678"),
 		Fax:         entities.E164Type("+1.987654321"),
 		URL:         entities.URL("http://myregistrar.com"),

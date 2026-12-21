@@ -29,4 +29,9 @@ type RegistrarService interface {
 	// registrar as stored. A date still to come is
 	// entities.ErrInvalidTMCHTestedAt.
 	SetTMCHTested(ctx context.Context, clid string, testedAt *time.Time) (*entities.Registrar, error)
+	// SetConnection moves the registrar to another connection state (ADR
+	// 0028) and returns it as stored. An unknown registrar is
+	// entities.ErrRegistrarNotFound; a state that is not one of the three
+	// is entities.ErrInvalidRegistrarConnection.
+	SetConnection(ctx context.Context, clid string, connection entities.RegistrarConnection) (*entities.Registrar, error)
 }

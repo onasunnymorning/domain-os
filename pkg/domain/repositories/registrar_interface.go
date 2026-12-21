@@ -19,15 +19,21 @@ type RegistrarRepository interface {
 	// taken) are skipped without error, so the result can be shorter than the input.
 	BulkCreate(ctx context.Context, cmds []*entities.Registrar) ([]string, error)
 	// Update writes the registrar's profile and status. It never writes
-	// TMCHTestedAt, whatever rar carries: that date has one writer,
-	// SetTMCHTestedAt, so a profile save that read the registrar before
-	// the date changed cannot put the old one back.
+	// TMCHTestedAt or Connection, whatever rar carries: each has one
+	// writer (SetTMCHTestedAt, SetConnection), so a profile save that read
+	// the registrar before one of them changed cannot put the old value
+	// back.
 	Update(ctx context.Context, rar *entities.Registrar) (*entities.Registrar, error)
 	// SetTMCHTestedAt writes when the registrar completed TMCH integration
 	// testing (nil: it has not) and nothing else of the registrar, and
 	// returns the registrar as stored. An unknown registrar is
 	// entities.ErrRegistrarNotFound.
 	SetTMCHTestedAt(ctx context.Context, clid string, testedAt *time.Time) (*entities.Registrar, error)
+	// SetConnection writes the registrar's connection state (ADR 0028) and
+	// nothing else of the registrar, and returns the registrar as stored.
+	// An unknown registrar is entities.ErrRegistrarNotFound; a state that
+	// is not one of the three is entities.ErrInvalidRegistrarConnection.
+	SetConnection(ctx context.Context, clid string, connection entities.RegistrarConnection) (*entities.Registrar, error)
 	Delete(ctx context.Context, clid string) error
 	List(ctx context.Context, params queries.ListItemsQuery) ([]*entities.RegistrarListItem, string, error)
 	Count(ctx context.Context) (int64, error)
@@ -73,6 +79,13 @@ func (m *MockRegistrarRepository) Update(ctx context.Context, rar *entities.Regi
 // SetTMCHTestedAt sets or clears a registrar's TMCH test date
 func (m *MockRegistrarRepository) SetTMCHTestedAt(ctx context.Context, clid string, testedAt *time.Time) (*entities.Registrar, error) {
 	args := m.Called(ctx, clid, testedAt)
+	rar, _ := args.Get(0).(*entities.Registrar)
+	return rar, args.Error(1)
+}
+
+// SetConnection sets a registrar's connection state
+func (m *MockRegistrarRepository) SetConnection(ctx context.Context, clid string, connection entities.RegistrarConnection) (*entities.Registrar, error) {
+	args := m.Called(ctx, clid, connection)
 	rar, _ := args.Get(0).(*entities.Registrar)
 	return rar, args.Error(1)
 }

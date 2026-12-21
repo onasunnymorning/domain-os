@@ -31,6 +31,7 @@ func newAccess(t *testing.T) *EPPRegistrarAccess {
 	t.Helper()
 	a, err := NewEPPRegistrarAccess("rar-001")
 	require.NoError(t, err)
+	a.Connection = RegistrarConnectionConnected
 	_, err = a.AddLogin("rar-001", EPPLoginRoleTransform, "tester", eppNow)
 	require.NoError(t, err)
 	return a
