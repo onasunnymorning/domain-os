@@ -61,4 +61,8 @@ type RegistrarReconcileResult struct {
 	Terminations   []RegistrarTermination      `json:"terminations"`
 	NotInDirectory []string                    `json:"notInDirectory"`
 	Failures       []RegistrarReconcileFailure `json:"failures"`
+	// PollQueueWarnings are the registrars that are not connected and
+	// whose poll queue has reached the warning threshold (ADR 0028,
+	// decision 5); an event was raised for each.
+	PollQueueWarnings []RegistrarPollQueueDepth `json:"pollQueueWarnings"`
 }

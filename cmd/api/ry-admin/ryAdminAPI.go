@@ -337,7 +337,11 @@ func main() {
 	ianaRegistrarService := appservices.NewIANARegistrarService(iregistrarRepo)
 	// Registrars
 	registrarRepo := postgres.NewGormRegistrarRepository(gormDB)
-	registrarService := appservices.NewRegistrarService(registrarRepo, eventPublisher, appservices.WithRegistrarDirectory(iregistrarRepo))
+	// Registrars that are not connected (ADR 0028, decision 5): the rules
+	// that bound their auto-renewal, and where they stand as metrics.
+	unconnectedRepo := postgres.NewUnconnectedRegistrarRepository(gormDB)
+	registrarService := appservices.NewRegistrarService(registrarRepo, eventPublisher,
+		appservices.WithRegistrarDirectory(iregistrarRepo), appservices.WithAutoRenewHolds(unconnectedRepo))
 	// Accreditations
 	accreditationRepo := postgres.NewAccreditationRepository(gormDB)
 	accreditationService := appservices.NewAccreditationService(accreditationRepo, registrarRepo, tldRepo, eventPublisher)
@@ -363,6 +367,9 @@ func main() {
 	tombstoneRepo := postgres.NewGormTombstoneRepository(gormDB)
 	tombstoneService := appservices.NewTombstoneService(tombstoneRepo)
 	domainService.SetTombstoneRepo(tombstoneRepo)
+	domainService.SetUnconnectedRegistrarRepo(unconnectedRepo)
+	unconnectedService := appservices.NewUnconnectedRegistrarService(unconnectedRepo, postgres.NewTransactor(gormDB), eventPublisher, "domain-os/api")
+	prometheus.MustRegister(rest.NewUnconnectedRegistrarCollector(unconnectedService))
 
 	// Portfolio analytics: read-only counts over domains and tombstones
 	portfolioAnalyticsService := appservices.NewPortfolioAnalyticsService(postgres.NewPortfolioAnalyticsRepository(gormDB))
@@ -449,6 +456,7 @@ func main() {
 	rest.NewRegistrarTerminationController(r, appservices.NewRegistrarReconcileService(
 		referenceSources, iregistrarRepo, postgres.NewRegistrarReconcileRepository(gormDB), postgres.NewTransactor(gormDB), eventPublisher, "domain-os/api"), authMiddleware)
 	rest.NewRegistrarController(r, registrarService, ianaRegistrarService, authMiddleware)
+	rest.NewUnconnectedRegistrarController(r, unconnectedService, authMiddleware)
 	// EPP credentials (ADR 0014): the EPP server reads what this writes.
 	eppCredentialService := appservices.NewEPPCredentialService(
 		postgres.NewEPPCredentialRepository(gormDB), registrarRepo, passwordhash.New(passwordhash.DefaultParams))

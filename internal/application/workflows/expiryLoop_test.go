@@ -8,6 +8,8 @@ import (
 	"github.com/onasunnymorning/domain-os/internal/application/activities"
 	"github.com/onasunnymorning/domain-os/internal/application/services"
 	"github.com/onasunnymorning/domain-os/internal/interface/rest/response"
+	"github.com/onasunnymorning/domain-os/pkg/domain/entities"
+	"github.com/onasunnymorning/domain-os/pkg/domain/queries"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/suite"
 	"go.temporal.io/sdk/activity"
@@ -158,6 +160,55 @@ func (s *ExpiryLoopWorkflowTestSuite) Test_ExpiryLoop_SkippedAreCounted() {
 	s.Equal(2, result.Skipped) // 1 from partition + 1 from batch expire
 	s.Equal(0, result.Failed)
 	s.Equal(3, result.TotalProcessed)
+}
+
+// Domains of a registrar that is not connected and past a bound (ADR 0028)
+// go to the auto-renew batch with the eligible ones: it records the hold,
+// which the partition does not, and reports them back as Held.
+func (s *ExpiryLoopWorkflowTestSuite) Test_ExpiryLoop_HeldAreHandedToTheAutoRenewBatch() {
+	// The loop asks for held registrars' domains to be left out of both
+	// the count and the listing; the listing's default includes them.
+	excludesHeld := mock.MatchedBy(func(q queries.ExpiringDomainsQuery) bool { return q.Held == entities.HeldExclude })
+	s.env.OnActivity(activities.GetExpiredDomainCount, mock.Anything, mock.Anything, excludesHeld).Return(&response.CountResult{Count: 3}, nil)
+	s.env.OnActivity(activities.ListExpiringDomains, mock.Anything, mock.Anything, excludesHeld).Return(
+		[]response.DomainExpiryItem{{Name: "renew1.com"}, {Name: "held1.com"}, {Name: "held2.com"}}, nil)
+	s.env.OnActivity("BatchCheckAutoRenewEligibility", mock.Anything, mock.Anything, mock.Anything).Return(services.EligibilityPartition{
+		EligibleForAutoRenew: []string{"renew1.com"},
+		Held:                 []string{"held1.com", "held2.com"},
+	}, nil)
+	s.env.OnActivity("BatchAutoRenewDomains", mock.Anything, mock.Anything, []string{"renew1.com", "held1.com", "held2.com"}, mock.Anything).Return(services.BatchResult{
+		Succeeded: []string{"renew1.com"},
+		Held:      []string{"held1.com", "held2.com"},
+	}, nil)
+
+	s.env.ExecuteWorkflow(ExpiryLoop, ExpiryLoopParams{})
+	s.Require().True(s.env.IsWorkflowCompleted())
+	s.Require().NoError(s.env.GetWorkflowError())
+
+	var result ExpiryLoopResult
+	s.Require().NoError(s.env.GetWorkflowResult(&result))
+	s.Equal(1, result.AutoRenewed)
+	s.Equal(2, result.Held)
+	s.Equal(0, result.Expired)
+	s.Equal(0, result.Failed)
+	s.Equal(3, result.TotalProcessed)
+	s.Contains(strings.Join(result.Notes, "\n"), "registrar.auto_renew_held")
+}
+
+// A dry run reports what would be held and writes nothing.
+func (s *ExpiryLoopWorkflowTestSuite) Test_ExpiryLoop_DryRunReportsHeld() {
+	s.env.OnActivity(activities.GetExpiredDomainCount, mock.Anything, mock.Anything, mock.Anything).Return(&response.CountResult{Count: 1}, nil)
+	s.env.OnActivity(activities.ListExpiringDomains, mock.Anything, mock.Anything, mock.Anything).Return([]response.DomainExpiryItem{{Name: "held1.com"}}, nil)
+	s.env.OnActivity("BatchCheckAutoRenewEligibility", mock.Anything, mock.Anything, mock.Anything).Return(services.EligibilityPartition{Held: []string{"held1.com"}}, nil)
+
+	s.env.ExecuteWorkflow(ExpiryLoop, ExpiryLoopParams{DryRun: true})
+	s.Require().True(s.env.IsWorkflowCompleted())
+	s.Require().NoError(s.env.GetWorkflowError())
+
+	var result ExpiryLoopResult
+	s.Require().NoError(s.env.GetWorkflowResult(&result))
+	s.Equal(1, result.Held)
+	s.env.AssertNotCalled(s.T(), "BatchAutoRenewDomains", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
 }
 
 func (s *ExpiryLoopWorkflowTestSuite) Test_ExpiryLoop_DryRun() {

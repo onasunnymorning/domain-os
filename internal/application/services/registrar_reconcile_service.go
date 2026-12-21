@@ -28,6 +28,20 @@ type RegistrarReconcileService struct {
 	// eventSource names the process in the events it raises.
 	eventSource string
 	now         func() time.Time
+	// pollQueues is optional (SetPollQueueWarner): the daily check of the
+	// poll queues of registrars that are not connected.
+	pollQueues PollQueueWarner
+}
+
+// PollQueueWarner reports the registrars that are not connected and whose
+// poll queue has reached the warning threshold, raising an event for each.
+type PollQueueWarner interface {
+	WarnPollQueues(ctx context.Context) ([]queries.RegistrarPollQueueDepth, error)
+}
+
+// SetPollQueueWarner makes the job check those poll queues on every run.
+func (s *RegistrarReconcileService) SetPollQueueWarner(w PollQueueWarner) {
+	s.pollQueues = w
 }
 
 // NewRegistrarReconcileService wires the service. source fetches IANA's
@@ -57,6 +71,7 @@ func (s *RegistrarReconcileService) Reconcile(ctx context.Context) (*queries.Reg
 		StartedAt:     s.now().UTC(),
 		StatusChanges: []queries.RegistrarIANAStatusChange{}, NameProposals: []queries.RegistrarNameProposal{},
 		Terminations: []queries.RegistrarTermination{}, NotInDirectory: []string{}, Failures: []queries.RegistrarReconcileFailure{},
+		PollQueueWarnings: []queries.RegistrarPollQueueDepth{},
 	}
 	refreshErr := s.refreshDirectory(ctx, result)
 
@@ -78,10 +93,24 @@ func (s *RegistrarReconcileService) Reconcile(ctx context.Context) (*queries.Reg
 			result.Failures = append(result.Failures, queries.RegistrarReconcileFailure{ClID: rar.ClID.String(), Error: err.Error()})
 		}
 	}
+	// The poll queues of registrars that are not connected are checked on
+	// the same daily run (ADR 0028, decision 5). A failure here fails the
+	// run after everything else has been reported.
+	var pollErr error
+	if s.pollQueues != nil {
+		var deep []queries.RegistrarPollQueueDepth
+		deep, pollErr = s.pollQueues.WarnPollQueues(ctx)
+		if deep != nil {
+			result.PollQueueWarnings = deep
+		}
+	}
 	result.CompletedAt = s.now().UTC()
 
 	if refreshErr != nil {
 		return result, refreshErr
+	}
+	if pollErr != nil {
+		return result, fmt.Errorf("check the poll queues of registrars that are not connected: %w", pollErr)
 	}
 	if n := len(result.Failures); n > 0 {
 		return result, fmt.Errorf("%d of %d registrars could not be reconciled, the first: %s: %s",

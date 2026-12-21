@@ -26,6 +26,8 @@ It **creates no registrar** and **never changes a registrar's `Status`**: a wron
 
 The status, the case and their events are written in one transaction per registrar.
 
+3. It checks the **poll queues of registrars that are not connected** (ADR 0028, decision 5): each one with at least `pollQueueWarning` messages waiting (`GET /unconnected-registrar-rules`, default 1000) gets a `registrar.poll_queue_warning` event and is listed in the result, on every daily run while that holds. This has nothing to do with the directory; it rides on this job because it is the daily one about registrars. If the check fails, the run fails after the comparison has been reported.
+
 ## Flow Diagram
 
 ```mermaid
@@ -66,7 +68,7 @@ type ReconcileRegistrarsResult struct {
 }
 ```
 
-`Reconcile` carries whether the directory was refreshed (and why not), how many registrars were compared, and five lists: `statusChanges`, `nameProposals`, `terminations`, `notInDirectory` and `failures`.
+`Reconcile` carries whether the directory was refreshed (and why not), how many registrars were compared, and six lists: `statusChanges`, `nameProposals`, `terminations`, `notInDirectory`, `failures` and `pollQueueWarnings`.
 
 ## Steps
 

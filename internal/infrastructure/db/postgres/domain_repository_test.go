@@ -780,53 +780,86 @@ func (s *DomainSuite) TestDomainRepository_ListExpiringDomains() {
 	}
 
 	// List domains that are expiring in 2 days
-	domains, err := repo.ListExpiringDomains(context.Background(), time.Now().AddDate(0, 0, 2), 25, "domaintestRar", "", "")
+	domains, err := repo.ListExpiringDomains(context.Background(), time.Now().AddDate(0, 0, 2), 25, "domaintestRar", "", "", entities.HeldExclude)
 	s.Require().NoError(err)
 	s.Require().Equal(2, len(domains))
 
 	// List domains that are expiring in 3 days
-	domains, err = repo.ListExpiringDomains(context.Background(), time.Now().AddDate(0, 0, 3), 25, "domaintestRar", "", "")
+	domains, err = repo.ListExpiringDomains(context.Background(), time.Now().AddDate(0, 0, 3), 25, "domaintestRar", "", "", entities.HeldExclude)
 	s.Require().NoError(err)
 	s.Require().Equal(3, len(domains))
 
 	// List the domains for a specific registrar
-	domains, err = repo.ListExpiringDomains(context.Background(), time.Now().AddDate(0, 0, 3), 25, "domaintestRar", "", "")
+	domains, err = repo.ListExpiringDomains(context.Background(), time.Now().AddDate(0, 0, 3), 25, "domaintestRar", "", "", entities.HeldExclude)
 	s.Require().NoError(err)
 	s.Require().Equal(3, len(domains))
 
 	// List the domains for a specific registrar and tld
-	domains, err = repo.ListExpiringDomains(context.Background(), time.Now().AddDate(0, 0, 3), 25, "domaintestRar", "domaintesttld1", "")
+	domains, err = repo.ListExpiringDomains(context.Background(), time.Now().AddDate(0, 0, 3), 25, "domaintestRar", "domaintesttld1", "", entities.HeldExclude)
 	s.Require().NoError(err)
 	s.Require().Equal(1, len(domains))
 
 	// Test the count endpoint while we are here
-	count, err := repo.CountExpiringDomains(context.Background(), time.Now().AddDate(0, 0, 3), "domaintestRar", "")
+	count, err := repo.CountExpiringDomains(context.Background(), time.Now().AddDate(0, 0, 3), "domaintestRar", "", entities.HeldExclude)
 	s.Require().NoError(err)
 	s.Require().Equal(int64(3), count)
 
-	count, err = repo.CountExpiringDomains(context.Background(), time.Now().AddDate(0, 0, 3), "domaintestRar", "idontexist")
+	count, err = repo.CountExpiringDomains(context.Background(), time.Now().AddDate(0, 0, 3), "domaintestRar", "idontexist", entities.HeldExclude)
 	s.Require().NoError(err)
 	s.Require().Equal(int64(0), count)
 
-	count, err = repo.CountExpiringDomains(context.Background(), time.Now().AddDate(0, 0, 3), "domaintestRar", "")
+	// A registrar that is not connected and whose expiry processing is
+	// held (ADR 0028) is left out of the listing and the count; once it is
+	// connected the hold no longer counts.
+	unconnected := NewUnconnectedRegistrarRepository(tx)
+	s.Require().NoError(tx.Exec("UPDATE registrars SET connection = 'provisioned' WHERE cl_id = 'domaintestRar'").Error)
+	domains, err = repo.ListExpiringDomains(context.Background(), time.Now().AddDate(0, 0, 3), 25, "domaintestRar", "", "", entities.HeldExclude)
+	s.Require().NoError(err)
+	s.Require().Equal(3, len(domains), "not connected but not held: still listed")
+	_, err = unconnected.Hold(context.Background(), "domaintestRar", "past a bound", time.Now().UTC())
+	s.Require().NoError(err)
+	domains, err = repo.ListExpiringDomains(context.Background(), time.Now().AddDate(0, 0, 3), 25, "domaintestRar", "", "", entities.HeldExclude)
+	s.Require().NoError(err)
+	s.Require().Empty(domains)
+	count, err = repo.CountExpiringDomains(context.Background(), time.Now().AddDate(0, 0, 3), "domaintestRar", "", entities.HeldExclude)
+	s.Require().NoError(err)
+	s.Require().Equal(int64(0), count)
+	// Asked for everything, or for the held ones alone, they are listed.
+	for _, held := range []entities.HeldFilter{entities.HeldInclude, entities.HeldOnly} {
+		domains, err = repo.ListExpiringDomains(context.Background(), time.Now().AddDate(0, 0, 3), 25, "domaintestRar", "", "", held)
+		s.Require().NoError(err)
+		s.Require().Equal(3, len(domains), "held filter %q", held)
+		count, err = repo.CountExpiringDomains(context.Background(), time.Now().AddDate(0, 0, 3), "domaintestRar", "", held)
+		s.Require().NoError(err)
+		s.Require().Equal(int64(3), count, "held filter %q", held)
+	}
+	s.Require().NoError(tx.Exec("UPDATE registrars SET connection = 'connected' WHERE cl_id = 'domaintestRar'").Error)
+	count, err = repo.CountExpiringDomains(context.Background(), time.Now().AddDate(0, 0, 3), "domaintestRar", "", entities.HeldOnly)
+	s.Require().NoError(err)
+	s.Require().Equal(int64(0), count, "connected: no longer held")
+	count, err = repo.CountExpiringDomains(context.Background(), time.Now().AddDate(0, 0, 3), "domaintestRar", "", entities.HeldExclude)
 	s.Require().NoError(err)
 	s.Require().Equal(int64(3), count)
 
-	count, err = repo.CountExpiringDomains(context.Background(), time.Now().AddDate(0, 0, 3), "idontexist", "")
+	count, err = repo.CountExpiringDomains(context.Background(), time.Now().AddDate(0, 0, 3), "domaintestRar", "", entities.HeldExclude)
+	s.Require().NoError(err)
+	s.Require().Equal(int64(3), count)
+
+	count, err = repo.CountExpiringDomains(context.Background(), time.Now().AddDate(0, 0, 3), "idontexist", "", entities.HeldExclude)
 	s.Require().NoError(err)
 	s.Require().Equal(int64(0), count)
 
 	// Now add a cursor and list the last domain
-	domains, err = repo.ListExpiringDomains(context.Background(), time.Now().AddDate(0, 0, 3), 25, "domaintestRar", "", expecteddomains[1].RoID.String())
+	domains, err = repo.ListExpiringDomains(context.Background(), time.Now().AddDate(0, 0, 3), 25, "domaintestRar", "", expecteddomains[1].RoID.String(), entities.HeldExclude)
 	s.Require().NoError(err)
 	s.Require().Equal(1, len(domains))
 
 	// Cause an error due to invalid roid
-	_, err = repo.ListExpiringDomains(context.Background(), time.Now().AddDate(0, 0, 3), 25, "domaintestRar", "", "1234_CONT-APEX")
+	_, err = repo.ListExpiringDomains(context.Background(), time.Now().AddDate(0, 0, 3), 25, "domaintestRar", "", "1234_CONT-APEX", entities.HeldExclude)
 	s.Require().ErrorIs(err, entities.ErrInvalidRoid)
 
 	// Cause an error due to invalid roid int64
-	_, err = repo.ListExpiringDomains(context.Background(), time.Now().AddDate(0, 0, 3), 25, "domaintestRar", "", "ABCD_DOM-APEX")
+	_, err = repo.ListExpiringDomains(context.Background(), time.Now().AddDate(0, 0, 3), 25, "domaintestRar", "", "ABCD_DOM-APEX", entities.HeldExclude)
 	s.Require().Error(err)
 
 }
@@ -863,11 +896,11 @@ func (s *DomainSuite) TestDomainRepository_NullBooleanHandling() {
 
 	// --- Baseline: with explicit false, queries work fine ---
 	before := time.Now().AddDate(0, 0, 1).UTC()
-	count, err := repo.CountExpiringDomains(context.Background(), before, "domaintestRar", "domaintesttld")
+	count, err := repo.CountExpiringDomains(context.Background(), before, "domaintestRar", "domaintesttld", entities.HeldExclude)
 	s.Require().NoError(err)
 	s.Require().Equal(int64(3), count, "baseline: should find 3 domains with explicit false pending flags")
 
-	domains, err := repo.ListExpiringDomains(context.Background(), before, 25, "domaintestRar", "domaintesttld", "")
+	domains, err := repo.ListExpiringDomains(context.Background(), before, 25, "domaintestRar", "domaintesttld", "", entities.HeldExclude)
 	s.Require().NoError(err)
 	s.Require().Equal(3, len(domains), "baseline: should list 3 domains with explicit false pending flags")
 
@@ -891,11 +924,11 @@ func (s *DomainSuite) TestDomainRepository_NullBooleanHandling() {
 	s.Require().Equal(int64(3), nullCount, "sanity check: all 3 domains should have NULL pending flags")
 
 	// --- Core assertion: queries must still find domains with NULL pending flags ---
-	count, err = repo.CountExpiringDomains(context.Background(), before, "domaintestRar", "domaintesttld")
+	count, err = repo.CountExpiringDomains(context.Background(), before, "domaintestRar", "domaintesttld", entities.HeldExclude)
 	s.Require().NoError(err)
 	s.Require().Equal(int64(3), count, "COALESCE: CountExpiringDomains must find domains with NULL pending flags")
 
-	domains, err = repo.ListExpiringDomains(context.Background(), before, 25, "domaintestRar", "domaintesttld", "")
+	domains, err = repo.ListExpiringDomains(context.Background(), before, 25, "domaintestRar", "domaintesttld", "", entities.HeldExclude)
 	s.Require().NoError(err)
 	s.Require().Equal(3, len(domains), "COALESCE: ListExpiringDomains must find domains with NULL pending flags")
 

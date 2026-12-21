@@ -7,6 +7,7 @@ import (
 	"github.com/onasunnymorning/domain-os/internal/application/activities"
 	"github.com/onasunnymorning/domain-os/internal/application/services"
 	"github.com/onasunnymorning/domain-os/internal/interface/rest/response"
+	"github.com/onasunnymorning/domain-os/pkg/domain/entities"
 	"github.com/onasunnymorning/domain-os/pkg/domain/queries"
 	"go.temporal.io/sdk/temporal"
 	"go.temporal.io/sdk/workflow"
@@ -43,17 +44,21 @@ type ExpiryLoopParams struct {
 // It reports what happened during the run so operators can observe outcomes
 // without digging through logs.
 type ExpiryLoopResult struct {
-	StartedAt      time.Time           `json:"startedAt"`
-	CompletedAt    time.Time           `json:"completedAt"`
-	ReferenceTime  time.Time           `json:"referenceTime"`
-	TotalFound     int64               `json:"totalFound"`
-	TotalProcessed int                 `json:"totalProcessed"`
-	AutoRenewed    int                 `json:"autoRenewed"`
-	Expired        int                 `json:"expired"`
-	Failed         int                 `json:"failed"`
-	Skipped        int                 `json:"skipped"`
-	Notes          []string            `json:"notes"`
-	Failures       []ExpiryLoopFailure `json:"failures,omitempty"`
+	StartedAt      time.Time `json:"startedAt"`
+	CompletedAt    time.Time `json:"completedAt"`
+	ReferenceTime  time.Time `json:"referenceTime"`
+	TotalFound     int64     `json:"totalFound"`
+	TotalProcessed int       `json:"totalProcessed"`
+	AutoRenewed    int       `json:"autoRenewed"`
+	Expired        int       `json:"expired"`
+	Failed         int       `json:"failed"`
+	Skipped        int       `json:"skipped"`
+	// Held counts the domains neither renewed nor expired because their
+	// registrar is not connected and has passed a bound (ADR 0028). The
+	// hold takes them out of the listing, so later runs do not count them.
+	Held     int                 `json:"held,omitempty"`
+	Notes    []string            `json:"notes"`
+	Failures []ExpiryLoopFailure `json:"failures,omitempty"`
 }
 
 // ExpiryLoopFailure records a single domain processing failure.
@@ -120,9 +125,13 @@ func ExpiryLoop(ctx workflow.Context, params ExpiryLoopParams) (ExpiryLoopResult
 	result.ReferenceTime = referenceTime
 
 	// Build the query with a locked reference time — both count and list will use the same cutoff.
+	// Domains of a registrar whose expiry processing is held are left out
+	// (ADR 0028): the loop neither renews nor expires them, and listed
+	// they would fill every batch.
 	query := queries.ExpiringDomainsQuery{
 		Before:   referenceTime,
 		PageSize: params.BatchSize,
+		Held:     entities.HeldExclude,
 	}
 
 	// RetryPolicy specifies how to automatically handle retries if an Activity fails.
@@ -207,23 +216,30 @@ func ExpiryLoop(ctx workflow.Context, params ExpiryLoopParams) (ExpiryLoopResult
 	// Dry run short circuit
 	if params.DryRun {
 		result.TotalProcessed += len(partition.EligibleForAutoRenew) + len(partition.EligibleForExpiry)
+		result.TotalProcessed += len(partition.Held)
 		result.AutoRenewed = len(partition.EligibleForAutoRenew)
 		result.Expired = len(partition.EligibleForExpiry)
+		result.Held = len(partition.Held)
 		result.CompletedAt = workflow.Now(ctx)
 		result.Notes = append(result.Notes, "Dry run completed: no state changes made")
 		return result, nil
 	}
 
 	// Step 4a: Batch auto-renew
-	if len(partition.EligibleForAutoRenew) > 0 {
+	// The domains the partition found held go through the same batch: it
+	// renews none of them, records the hold on their registrar and raises
+	// the event (ADR 0028). The partition itself writes nothing.
+	toAutoRenew := append(append([]string{}, partition.EligibleForAutoRenew...), partition.Held...)
+	if len(toAutoRenew) > 0 {
 		var autoRenewBatch services.BatchResult
-		autoRenewErr := workflow.ExecuteActivity(batchCtx, "BatchAutoRenewDomains", workflowID, partition.EligibleForAutoRenew, autoRenewYears).Get(ctx, &autoRenewBatch)
+		autoRenewErr := workflow.ExecuteActivity(batchCtx, "BatchAutoRenewDomains", workflowID, toAutoRenew, autoRenewYears).Get(ctx, &autoRenewBatch)
 		if autoRenewErr != nil {
 			result.addFailure("batch-auto-renew", "auto-renew", autoRenewErr.Error())
 		} else {
 			result.AutoRenewed = len(autoRenewBatch.Succeeded)
 			result.Skipped += len(autoRenewBatch.Skipped)
-			result.TotalProcessed += len(autoRenewBatch.Succeeded) + len(autoRenewBatch.Skipped) + len(autoRenewBatch.Failed)
+			result.Held += len(autoRenewBatch.Held)
+			result.TotalProcessed += len(autoRenewBatch.Succeeded) + len(autoRenewBatch.Skipped) + len(autoRenewBatch.Failed) + len(autoRenewBatch.Held)
 			for _, f := range autoRenewBatch.Failed {
 				result.addFailure(f.DomainName, "auto-renew", f.Error)
 			}
@@ -249,6 +265,10 @@ func ExpiryLoop(ctx workflow.Context, params ExpiryLoopParams) (ExpiryLoopResult
 	result.CompletedAt = workflow.Now(ctx)
 
 	// Add summary note
+	if result.Held > 0 {
+		result.Notes = append(result.Notes, itoa(result.Held)+" domain(s) were neither renewed nor expired: their registrar is not connected "+
+			"and has passed an auto-renew bound (registrar.auto_renew_held). See docs/epp/RUNBOOK.md, \"Auto-renew is held for a registrar\".")
+	}
 	if result.Failed > 0 {
 		result.Notes = append(result.Notes, "Completed with failures — review the failures list for details")
 		if result.Failed > maxFailureSamples {
@@ -262,7 +282,7 @@ func ExpiryLoop(ctx workflow.Context, params ExpiryLoopParams) (ExpiryLoopResult
 		// Only continue when this run actually made progress. Failed domains
 		// stay in the query result set, so continuing without progress would
 		// spin the workflow in a hot loop over the same poison batch.
-		progressed := result.AutoRenewed+result.Expired+result.Skipped > 0
+		progressed := result.AutoRenewed+result.Expired+result.Skipped+result.Held > 0
 		if !progressed {
 			result.Notes = append(result.Notes, "Batch cap reached but no progress was made this run — "+
 				"not continuing to avoid a hot loop. Remaining domains will be retried on the next scheduled run.")

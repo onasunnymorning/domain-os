@@ -57,6 +57,8 @@ func NewLifecycleActivities(gormDB *gorm.DB, repositoryID entities.RepositoryID)
 	// The transfer auto-approval loop writes through the transfer repository,
 	// which queues the poll messages in the same transaction.
 	domainService.SetTransferRepo(postgres.NewDomainTransferRepository(gormDB, repositoryID))
+	// Auto-renewal for registrars that are not connected is bounded (ADR 0028).
+	domainService.SetUnconnectedRegistrarRepo(postgres.NewUnconnectedRegistrarRepository(gormDB))
 
 	log.Printf("[lifecycle-activities] Initialized with direct service access (snowflake node: %d)", roidService.ListNode())
 

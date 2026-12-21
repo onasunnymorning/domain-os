@@ -22,6 +22,8 @@ Every hour, the loop lists the pending transfers whose `acDate` (the end of the 
 - the gaining registrar is charged, recorded on a `domain.transferred` event carrying the workflow ID as correlation ID and the run ID as trace ID;
 - **both** registrars get a poll message, *Transfer approved by the registry*; the gaining registrar's says to replace the contacts.
 
+**A losing registrar that is not connected** (`provisioned` or `onboarding`, ADR 0028) cannot answer a request at all, so every transfer away from it is approved here when its pending period ends. That is intended: a registrant is not kept waiting on a registrar's onboarding. The losing registrar's poll message waits in its queue until it connects; the daily `reconcile-registrars` run warns when such a queue gets deep.
+
 The full process is documented in `pkg/domain/entities/transfer.go` and on the admin UI's *Domain Transfers* page.
 
 **Idempotency.** The batch reads and checks every domain again before approving it. A transfer answered by a registrar meanwhile, approved by an earlier attempt of this activity, or not yet due is reported as `Skipped`, so a retry never approves a transfer twice. A domain changed while it is being approved is read and checked again, up to three times.
