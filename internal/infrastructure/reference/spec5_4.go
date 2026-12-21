@@ -1,4 +1,4 @@
-package icannspec5
+package reference
 
 var (
 	SPEC5_4 = []string{

@@ -19,12 +19,12 @@ import (
 	"github.com/google/uuid"
 	"github.com/onasunnymorning/domain-os/internal/appcontext"
 	"github.com/onasunnymorning/domain-os/internal/application/services"
+	sharedconfig "github.com/onasunnymorning/domain-os/internal/config"
 	"github.com/onasunnymorning/domain-os/internal/infrastructure/db/postgres"
+	"github.com/onasunnymorning/domain-os/internal/infrastructure/reference"
 	"github.com/onasunnymorning/domain-os/internal/infrastructure/secrets"
 	"github.com/onasunnymorning/domain-os/internal/infrastructure/snowflakeidgenerator"
 	"github.com/onasunnymorning/domain-os/internal/infrastructure/tmch"
-	"github.com/onasunnymorning/domain-os/internal/infrastructure/web/ianaregistrars"
-	"github.com/onasunnymorning/domain-os/internal/infrastructure/web/icannspec5"
 	"github.com/onasunnymorning/domain-os/internal/interface/rest"
 	"github.com/onasunnymorning/domain-os/pkg/domain/entities"
 )
@@ -130,8 +130,9 @@ func NewTestAPI() (*TestAPI, error) {
 	premiumListRepo := postgres.NewGORMPremiumListRepository(db)
 	premiumLabelRepo := postgres.NewGORMPremiumLabelRepository(db)
 	spec5Repo := postgres.NewSpec5Repository(db)
-	icannRepo := icannspec5.NewICANNRepo()
-	ianaRepo := ianaregistrars.NewIANARRepository()
+	syncSources := reference.NewSources(reference.Config{
+		RegistrarsURL: sharedconfig.DefaultIANARegistrarsURL, Spec5URL: sharedconfig.DefaultICANNSpec5URL,
+	}, nil)
 
 	// --- Services ---
 	registryOperatorService := services.NewRegistryOperatorService(registryOperatorRepo)
@@ -155,7 +156,7 @@ func NewTestAPI() (*TestAPI, error) {
 	premiumLabelService := services.NewPremiumLabelService(premiumLabelRepo)
 	whoisService := services.NewWhoisService(domainRepo, registrarRepo)
 	spec5Service := services.NewSpec5Service(spec5Repo)
-	syncService := services.NewSyncService(ianaRegistrarRepo, spec5Repo, icannRepo, ianaRepo, fxRepo)
+	syncService := services.NewSyncService(ianaRegistrarRepo, spec5Repo, syncSources, syncSources, fxRepo)
 
 	// --- Router + Controllers ---
 	router := gin.New()

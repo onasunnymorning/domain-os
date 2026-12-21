@@ -108,7 +108,7 @@ Run again with **no database at all**, to isolate what needs live services:
 | `internal/interface/rest/tests` | FAIL |
 | *everything else (27 packages)* | passes offline |
 
-Only two packages need a live service, and it is only Postgres — no test needs Redis, Temporal, MinIO, or any network endpoint. The `ianaregistrars` and `icannspec5` tests are pure unit tests despite their names; they never call out.
+Only two packages need a live service, and it is only Postgres — no test needs Redis, Temporal, MinIO, or any network endpoint. The tests of the IANA registrar and Spec 5 fetchers (now in `internal/infrastructure/reference`) are pure unit tests; they never call out.
 
 The failure mode is poor: a raw GORM `connection refused` against database `dos_unittests` with no skip and no actionable message. That is exactly the wall a new collaborator hits.
 

@@ -204,9 +204,9 @@ Nondeterminism is correctly concentrated in `internal/application/activities/` (
 | 5 | [`internal/application/services/dnssec_service.go`](../internal/application/services/dnssec_service.go) |
 | 4 | [`internal/infrastructure/web/icannregistrars/getCreateCommands.go`](../internal/infrastructure/web/icannregistrars/getCreateCommands.go) |
 | 4 | [`internal/application/commands/registrar_commands.go`](../internal/application/commands/registrar_commands.go) |
-| 3 | [`internal/infrastructure/web/ianaregistrars/iana_repository.go`](../internal/infrastructure/web/ianaregistrars/iana_repository.go) |
+| ~~3~~ | ~~`internal/infrastructure/web/ianaregistrars/iana_repository.go`~~ — removed 2026-12-21; the fetch is `reference.Sources.ListRegistrars` and wraps with `%w` |
 | 2 | [`pkg/domain/entities/domain.go:499`](../pkg/domain/entities/domain.go#L499), [`:505`](../pkg/domain/entities/domain.go#L505) |
-| 2 | [`internal/infrastructure/web/icannspec5/icann_repository.go`](../internal/infrastructure/web/icannspec5/icann_repository.go) |
+| ~~2~~ | ~~`internal/infrastructure/web/icannspec5/icann_repository.go`~~ — removed 2026-12-21; the fetch is `reference.Sources.ListSpec5Labels` and wraps with `%w` |
 | 2 | [`internal/infrastructure/web/icannregistrars/readFile.go`](../internal/infrastructure/web/icannregistrars/readFile.go) |
 | 2 | [`cmd/cli/registrars/dbimporter/importRegistrarsDB.go`](../cmd/cli/registrars/dbimporter/importRegistrarsDB.go) |
 
@@ -252,11 +252,9 @@ Tracked for cleanup and enforcement in [#404](https://github.com/onasunnymorning
 
 **Why.** A repository call is the point where work leaves the process — for the database or the network. Without a context the caller cannot cancel it, time it out, or carry a deadline into it, so one slow dependency becomes an unbounded wait with nothing able to interrupt it.
 
-**Class: B** — 121 of 124 methods hold; one genuine violation, two legitimate exceptions.
+**Class: B** — every method holds but two legitimate exceptions (as of 2026-12-21). It stays Class B until an architecture test checks it.
 
-**Violation, cited individually:**
-
-- [`pkg/domain/repositories/iana_interface.go:8`](../pkg/domain/repositories/iana_interface.go#L8) — `ListRegistrars() ([]*entities.IANARegistrar, error)`. The implementation performs an HTTP fetch of the IANA XML registry: [`internal/infrastructure/web/ianaregistrars/iana_repository.go:33`](../internal/infrastructure/web/ianaregistrars/iana_repository.go#L33) calls `client.Get(repo.XMLRegistrarURL)`. With no context on the signature, no caller can cancel or bound it. This is exactly the case the rule exists for.
+**Violations fixed 2026-12-21.** `IANARepository.ListRegistrars` ([`iana_interface.go`](../pkg/domain/repositories/iana_interface.go)) and `ICANNRepository.ListSpec5Labels` ([`icann_interface.go`](../pkg/domain/repositories/icann_interface.go)) took no context, and each implementation made an HTTP fetch that no caller could cancel or bound: exactly the case the rule exists for. Both now take `ctx` first and are implemented by `reference.Sources` ([`iana_registrars.go`](../internal/infrastructure/reference/iana_registrars.go), [`icann_spec5.go`](../internal/infrastructure/reference/icann_spec5.go)), which bounds the request in time and size as it does for every reference source.
 
 **Explicit exceptions — not violations.** [`idGenerator_interface.go:5`](../pkg/domain/repositories/idGenerator_interface.go#L5) and [`:6`](../pkg/domain/repositories/idGenerator_interface.go#L6) — `GenerateID()` and `ListNode()` are pure in-memory snowflake operations ([`internal/infrastructure/snowflakeidgenerator/snowflake_idgenerator.go:20`](../internal/infrastructure/snowflakeidgenerator/snowflake_idgenerator.go#L20)). They perform no IO, cannot block, and threading a context through them would be churn with no benefit. They are allowlisted deliberately.
 
@@ -464,7 +462,7 @@ Whether each item could migrate from prose to a CI gate. **Assessment only — n
 | INV-07 | **ENFORCED (with 8 exceptions)** | `errorlint` (`.golangci.arch.yml`) | — | Live in the `arch-lint` job. The 8 files still holding the 47-site backlog are allowlisted by path with per-file counts, so the backlog cannot grow anywhere else; delete each line as its file is cleared ([#404](https://github.com/onasunnymorning/domain-os/issues/404)). **`pkg/domain/entities/domain.go` was fixed rather than excluded** — an unwrapped error in the domain layer defeats `errors.Is` for every caller above it, so the domain layer is fully gated. Only the `errorf` check is on; `asserts` and `comparison` add ~38 more and are a separate decision, since `==` → `errors.Is` can change behaviour where a sentinel is compared by identity. |
 | INV-08 | partial | architecture test | M | Can assert every entity type has a `New…` constructor returning `error`; cannot assert the validation inside it is meaningful, nor distinguish a business rule from a presence check at the edge. |
 | INV-09 | **ENFORCED (ratchet, 21 exceptions)** | architecture test | — | [`internal/arch/sentinels_test.go`](../internal/arch/sentinels_test.go), run by `make ci-arch` and the `arch-lint` job: every package-level `Err… = errors.New`/`fmt.Errorf` outside `pkg/domain/entities` must be in its allowlist, by file and count; a new or extra one fails, and so does a stale line. The 15 service sentinels the adapters matched were moved rather than listed. Cannot assert an outer-layer error *should* have been a domain sentinel — that stays review. |
-| INV-10 | **yes** | architecture test | **S** | Parse `pkg/domain/repositories/`, assert param 0 is `context.Context`. Allowlist the 2 `idGenerator` methods; the `iana_interface.go:8` violation should be fixed rather than allowlisted, since it is a live uncancellable HTTP call. |
+| INV-10 | **yes** | architecture test | **S** | Parse `pkg/domain/repositories/`, assert param 0 is `context.Context`. Allowlist the 2 `idGenerator` methods; the `iana_interface.go` violation was fixed on 2026-12-21, so nothing else needs a line. |
 | INV-11 | partial | grep-level CI check | S | Cheapest reliable form is a grep asserting no `Offset(`/`OFFSET` appears in `internal/infrastructure/db/postgres/` — currently zero, so it lands green. Asserting the positive (every list method takes a cursor) is signature-shape matching and brittle. |
 | INV-12 | **ENFORCED (workflows)** | `depguard` (`.golangci.arch.yml`) | — | `log` and `log/slog` denied from `internal/application/workflows/**`, which is clean. **Activities deliberately excluded**: some accept a `*log.Logger` as an injected dependency and some log at construction time where no activity context exists, so a blanket ban there would be wrong. Extending it needs those cases triaged first. |
 | INV-13 | partial | architecture test | S | Can assert `commands/` and `queries/` contain no cross-imports and that no type is declared in both. Cannot assert a given type was filed in the right one. |
