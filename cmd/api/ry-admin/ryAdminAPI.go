@@ -152,9 +152,17 @@ func main() {
 	logger.Info("Starting Admin API with following config", zap.Any("config", cfg))
 	logger.Info("Build info", zap.String("version", buildinfo.Version), zap.String("git_sha", buildinfo.GitSHA))
 
-	// Check for init-registrars command
+	// init-registrars makes the reserved registrars exist; it starts no
+	// workflow and reaches no network (ADR 0028).
 	if len(os.Args) > 1 && os.Args[1] == "init-registrars" {
 		runInitRegistrars(cfg, logger)
+		return
+	}
+
+	// prune-registrars is the one-off clean-up of a database the old first
+	// sync filled: a dry run unless --apply is given.
+	if len(os.Args) > 1 && os.Args[1] == "prune-registrars" {
+		runPruneRegistrars(logger, os.Args[2:])
 		return
 	}
 
@@ -170,7 +178,7 @@ func main() {
 	}
 
 	// Both the API and the seed mint and show ROIDs, so neither starts
-	// without the registry's repository ID (ADR 0017). init-registrars and
+	// without the registry's repository ID (ADR 0017). init-registrars, prune-registrars and
 	// migrate do neither and do not need it.
 	repositoryID, err := sharedconfig.LoadRepositoryID()
 	if err != nil {
@@ -436,6 +444,10 @@ func main() {
 	rest.NewSyncController(r, syncService, authMiddleware)
 	rest.NewSpec5Controller(r, spec5Service, authMiddleware)
 	rest.NewIANARegistrarController(r, ianaRegistrarService, authMiddleware)
+	// The termination cases the reconcile job opens (ADR 0028). The API
+	// only reads them; the job runs on the worker.
+	rest.NewRegistrarTerminationController(r, appservices.NewRegistrarReconcileService(
+		referenceSources, iregistrarRepo, postgres.NewRegistrarReconcileRepository(gormDB), postgres.NewTransactor(gormDB), eventPublisher, "domain-os/api"), authMiddleware)
 	rest.NewRegistrarController(r, registrarService, ianaRegistrarService, authMiddleware)
 	// EPP credentials (ADR 0014): the EPP server reads what this writes.
 	eppCredentialService := appservices.NewEPPCredentialService(

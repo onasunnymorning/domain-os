@@ -50,7 +50,7 @@ function RegistrarsPageInner() {
               <UserCheck className="h-8 w-8" />
               Registrars
             </h1>
-            <WorkflowShortcuts workflowKeys={['sync-registrars']} />
+            <WorkflowShortcuts workflowKeys={['reconcile-registrars']} />
           </div>
           <div>
             <Button asChild>

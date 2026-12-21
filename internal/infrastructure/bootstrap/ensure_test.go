@@ -101,17 +101,18 @@ func Test_desiredSchedules_AllDefined(t *testing.T) {
 		assert.NotEmpty(t, s.Note)
 	})
 
-	t.Run("sync-registrars", func(t *testing.T) {
-		s, ok := byID["sync-registrars"]
-		require.True(t, ok, "missing schedule sync-registrars")
-		assert.Equal(t, workflows.SyncRegistrarsTypeName, s.Workflow)
+	t.Run("reconcile-registrars", func(t *testing.T) {
+		s, ok := byID["reconcile-registrars"]
+		require.True(t, ok, "missing schedule reconcile-registrars")
+		_, old := byID["sync-registrars"]
+		assert.False(t, old, "sync-registrars was replaced by reconcile-registrars (ADR 0028)")
 		assert.Equal(t, temporal.QueueScheduled, s.Queue)
 		assert.Equal(t, 24*time.Hour, s.Interval)
 		assert.Equal(t, 2*time.Hour, s.Offset)
 		assert.Equal(t, 24*time.Hour, s.CatchupWindow)
 		require.Len(t, s.Args, 1)
-		_, ok = s.Args[0].(workflows.SyncRegistrarsParams)
-		require.True(t, ok, "SyncRegistrars args should be SyncRegistrarsParams, got %T", s.Args[0])
+		_, ok = s.Args[0].(workflows.ReconcileRegistrarsParams)
+		require.True(t, ok, "ReconcileRegistrars args should be ReconcileRegistrarsParams, got %T", s.Args[0])
 		assert.NotEmpty(t, s.Note)
 	})
 
@@ -320,7 +321,6 @@ func Test_desiredSchedules_RenamedWorkflowsUseTypeNames(t *testing.T) {
 	// alias does not exist in the process that creates the schedule.
 	want := map[string]string{
 		"restore-loop":        workflows.RestoreTypeName,
-		"sync-registrars":     workflows.SyncRegistrarsTypeName,
 		"sync-spec5":          workflows.SyncSpec5TypeName,
 		"escrow-intake-sweep": workflows.EscrowIntakeSweepTypeName,
 	}

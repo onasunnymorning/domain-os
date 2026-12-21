@@ -3,12 +3,14 @@ package workflows
 import (
 	"time"
 
-	"github.com/onasunnymorning/domain-os/internal/application/activities"
 	"go.temporal.io/sdk/temporal"
 	"go.temporal.io/sdk/workflow"
 )
 
-// SyncSpec5Workflow orchestrates the synchronization of Spec5 labels.
+// SyncSpec5Workflow replaces the stored Specification 5 labels with the
+// list ICANN publishes, through one activity on the worker's database. A
+// file that is empty or much shorter than what is stored is refused and
+// what was stored stands, so a bad fetch cannot leave nothing reserved.
 func SyncSpec5Workflow(ctx workflow.Context) error {
 	// Get the workflow ID
 	workflowID := getWorkflowID(ctx)
@@ -25,6 +27,7 @@ func SyncSpec5Workflow(ctx workflow.Context) error {
 	options := workflow.ActivityOptions{
 		// Timeout options specify when to automatically timeout Activity functions.
 		StartToCloseTimeout: 10 * time.Minute,
+		HeartbeatTimeout:    5 * time.Minute,
 		RetryPolicy:         retrypolicy,
 	}
 
@@ -32,7 +35,7 @@ func SyncSpec5Workflow(ctx workflow.Context) error {
 	ctx = workflow.WithActivityOptions(ctx, options)
 
 	// Execute activity to sync Spec5 labels
-	err := workflow.ExecuteActivity(ctx, activities.SyncSpec5, workflowID).Get(ctx, nil)
+	err := workflow.ExecuteActivity(ctx, "RefreshSpec5Labels", workflowID).Get(ctx, nil)
 	if err != nil {
 		workflow.GetLogger(ctx).Error("Failed to sync Spec5 labels", "error", err)
 		return err

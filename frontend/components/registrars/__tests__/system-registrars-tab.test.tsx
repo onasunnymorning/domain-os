@@ -46,11 +46,6 @@ describe('SystemRegistrarsTab', () => {
     } as any);
 
     // Provide a safe default for start workflow mutation used by the component
-    vi.mocked(registrarHooks.useStartRegistrarSyncWorkflow).mockReturnValue({
-      mutateAsync: vi.fn(),
-      isPending: false,
-      isError: false,
-    } as any);
   });
 
   describe('Loading State', () => {

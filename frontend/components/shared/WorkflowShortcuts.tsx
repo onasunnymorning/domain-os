@@ -27,7 +27,7 @@ import {
 const WORKFLOW_ICONS: Record<string, LucideIcon> = {
   'escrow-import': Import,
   'tld-cleanup': Trash2,
-  'sync-registrars': Users,
+  'reconcile-registrars': Users,
   'update-fx': RefreshCw,
   'sync-spec5': ArrowUpFromLine,
   'expiry-loop': TrendingDown,

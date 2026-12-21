@@ -8,7 +8,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { useRegistrars, useRegistrarCount, useStartRegistrarSyncWorkflow } from "@/lib/hooks/useRegistrars";
+import { useRegistrars, useRegistrarCount } from "@/lib/hooks/useRegistrars";
 import { useTLDs } from "@/lib/hooks/useTLDs";
 import { RegistrarListParams, RegistrarConnection } from "@/lib/types/registrar";
 import { RegistrarConnectionBadge } from "./RegistrarConnectionBadge";
@@ -31,14 +31,6 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Loader2, ChevronLeft, ChevronRight, Download } from "lucide-react";
 import { getRegistrars } from "@/lib/api/registrars";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import type { WorkflowStartResponse } from "@/lib/api/workflows";
 import { useDebounce } from "@/lib/hooks/useDebounce";
 import { useRouter } from "next/navigation";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -189,9 +181,6 @@ export function SystemRegistrarsTab() {
   // Fetch data
   const { data, isLoading, error } = useRegistrars(queryParams);
   const { data: countData } = useRegistrarCount();
-  const startWorkflow = useStartRegistrarSyncWorkflow();
-  const [dialogOpen, setDialogOpen] = useState(false);
-  const [workflowInfo, setWorkflowInfo] = useState<WorkflowStartResponse | null>(null);
 
   // Reset pagination when search or filters change
   useEffect(() => {
@@ -271,32 +260,6 @@ export function SystemRegistrarsTab() {
                 sortBy={sortBy}
                 setSortBy={setSortBy}
               />
-            </div>
-            <div className="flex items-center gap-3">
-              {countData?.Count === 0 && (
-                <Button
-                  variant="default"
-                  size="sm"
-                  onClick={() => {
-                    startWorkflow.mutate(undefined, {
-                      onSuccess: (data) => {
-                        setWorkflowInfo(data);
-                        setDialogOpen(true);
-                      },
-                    });
-                  }}
-                  disabled={startWorkflow.isPending}
-                  className="h-9 shrink-0"
-                >
-                  {startWorkflow.isPending ? (
-                    <span className="inline-flex items-center gap-2">
-                      <Loader2 className="h-4 w-4 animate-spin" />
-                    </span>
-                  ) : (
-                    "Pre-populate registrars"
-                  )}
-                </Button>
-              )}
             </div>
           </div>
         </CardContent>
@@ -476,22 +439,6 @@ export function SystemRegistrarsTab() {
         </CardContent>
       </Card>
 
-      {/* Success Dialog */}
-      <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Workflow started</DialogTitle>
-            <DialogDescription>
-              Registrar population has been triggered and may take a few seconds to complete.
-            </DialogDescription>
-            {workflowInfo?.workflowId && (
-              <div className="mt-3 text-xs text-muted-foreground">
-                Workflow ID: <span className="font-mono">{workflowInfo.workflowId}</span>
-              </div>
-            )}
-          </DialogHeader>
-        </DialogContent>
-      </Dialog>
     </div>
   );
 }

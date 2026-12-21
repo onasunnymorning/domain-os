@@ -21,10 +21,6 @@ import (
 
 type WorkflowController struct{}
 
-type startRegistrarSyncRequest struct {
-	Mode string `json:"mode"` // reserved for future use ("init"|"sync")
-}
-
 type startWorkflowResponse struct {
 	WorkflowID string `json:"workflowId"`
 	RunID      string `json:"runId"`
@@ -106,7 +102,7 @@ func NewWorkflowController(e *gin.Engine, handler gin.HandlerFunc) *WorkflowCont
 	controller := &WorkflowController{}
 	grp := e.Group("/workflows", handler)
 	{
-		grp.POST("/registrars/sync", controller.StartRegistrarSync)
+		grp.POST("/registrars/reconcile", controller.StartRegistrarReconcile)
 		grp.POST("/tlds/:tldName/cleanup", controller.StartTLDCleanup)
 		grp.POST("/tlds/:tldName/cleanup/confirm", controller.ConfirmTLDCleanup)
 		grp.GET("/registry", controller.GetRegistry)
@@ -121,20 +117,15 @@ func NewWorkflowController(e *gin.Engine, handler gin.HandlerFunc) *WorkflowCont
 	return controller
 }
 
-// StartRegistrarSync starts the SyncRegistrarsWorkflow in Temporal
-// @Summary Start registrar sync workflow
-// @Description Starts the Temporal workflow that bootstraps or syncs registrars depending on system state
+// StartRegistrarReconcile starts the ReconcileRegistrars workflow in Temporal
+// @Summary Start the registrar reconcile workflow
+// @Description Starts the workflow that refreshes the directory of IANA registrars and reconciles the registrars that have an IANA ID against it (ADR 0028). It records IANA's status, reports changed names as proposals and opens a termination case for a new termination. It creates no registrar and changes no registrar's status.
 // @Tags Workflows
-// @Accept json
 // @Produce json
-// @Param request body startRegistrarSyncRequest false "Workflow options"
 // @Success 202 {object} startWorkflowResponse
 // @Failure 500 {object} map[string]string
-// @Router /workflows/registrars/sync [post]
-func (c *WorkflowController) StartRegistrarSync(ctx *gin.Context) {
-	var req startRegistrarSyncRequest
-	_ = ctx.ShouldBindJSON(&req) // optional body
-
+// @Router /workflows/registrars/reconcile [post]
+func (c *WorkflowController) StartRegistrarReconcile(ctx *gin.Context) {
 	cfg := temporal.NewClientConfigFromEnv(temporal.QueueScheduled)
 
 	cli, err := temporal.GetTemporalClient(cfg)
@@ -145,9 +136,9 @@ func (c *WorkflowController) StartRegistrarSync(ctx *gin.Context) {
 	defer cli.Close()
 
 	we, err := cli.ExecuteWorkflow(ctx.Request.Context(), client.StartWorkflowOptions{
-		ID:        "sync-registrars-" + time.Now().Format("20060102-150405"),
+		ID:        "reconcile-registrars-" + time.Now().Format("20060102-150405"),
 		TaskQueue: cfg.WorkerQueue,
-	}, workflows.SyncRegistrarsTypeName, workflows.SyncRegistrarsParams{})
+	}, workflows.ReconcileRegistrars, workflows.ReconcileRegistrarsParams{})
 	if err != nil {
 		ctx.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
@@ -349,19 +340,10 @@ func (c *WorkflowController) LaunchWorkflow(ctx *gin.Context) {
 		workflow = workflows.TLDCleanupTypeName
 		args = []interface{}{workflows.TLDCleanupParams{TLD: tld, KeepTLDAndPhases: keepTLDAndPhases}}
 
-	case "sync-registrars":
-		var loopParams workflows.SyncRegistrarsParams
-		if req.Params != nil {
-			if cl, ok := req.Params["concurrencyLimit"].(float64); ok && cl > 0 {
-				loopParams.ConcurrencyLimit = int(cl)
-			}
-			if dr, ok := req.Params["dryRun"].(bool); ok {
-				loopParams.DryRun = dr
-			}
-		}
-		wfID = fmt.Sprintf("sync-registrars-%s", ts)
-		workflow = workflows.SyncRegistrarsTypeName
-		args = []interface{}{loopParams}
+	case "reconcile-registrars":
+		wfID = fmt.Sprintf("reconcile-registrars-%s", ts)
+		workflow = "ReconcileRegistrars"
+		args = []interface{}{workflows.ReconcileRegistrarsParams{}}
 
 	case "update-fx":
 		var fxParams workflows.UpdateFXParams

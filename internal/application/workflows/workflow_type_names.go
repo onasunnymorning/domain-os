@@ -32,7 +32,6 @@ const (
 	EscrowValidationTypeName  = "EscrowValidation"           // EscrowValidationWorkflow
 	RestoreTypeName           = "Restore"                    // RestoreWorkflow
 	Spec5SweepTypeName        = "Spec5Sweep"                 // Spec5SweepWorkflow
-	SyncRegistrarsTypeName    = "SyncRegistrars"             // SyncRegistrarsWorkflow
 	SyncSpec5TypeName         = "SyncSpec5"                  // SyncSpec5Workflow
 	TLDCleanupTypeName        = "TLDCleanup"                 // TLDCleanupWorkflow
 )

@@ -33,8 +33,6 @@ RUN apk upgrade --no-cache
 # it again.
 RUN apk add --no-cache libxml2-utils 'libxml2>=2.13.9-r2' \
     && xmllint --version
-# Copy seed data (used by lifecycle worker for registrar sync)
-COPY ./initdata /app/initdata
 # Create a non-root user and group
 RUN addgroup -S appgroup && adduser -S appuser -G appgroup
 WORKDIR /app

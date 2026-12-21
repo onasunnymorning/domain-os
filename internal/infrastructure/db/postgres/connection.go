@@ -71,6 +71,7 @@ func AutoMigrate(db *gorm.DB) error {
 		&EPPPolicyRecord{},
 		&EPPPolicyAssignmentRecord{},
 		&RegistrarFamilyRecord{},
+		&RegistrarTerminationCaseRecord{},
 		&RegistrarFamilyMemberRecord{},
 		&RegistrarFamilySuggestionDismissalRecord{},
 		&EPPCreateOutcomeRecord{},
@@ -147,6 +148,9 @@ func AutoMigrate(db *gorm.DB) error {
 		"CREATE INDEX IF NOT EXISTS idx_phases_tld_type_starts ON phases (tld_name, type, starts)",
 		// accreditations: tld_name is second in composite PK, can't be used for tld_name-only GROUP BY
 		"CREATE INDEX IF NOT EXISTS idx_accreditations_tld_name ON accreditations (tld_name)",
+		// registrar_termination_cases: a registrar has one open case (ADR
+		// 0028); closed ones do not count, so the index is partial.
+		"CREATE UNIQUE INDEX IF NOT EXISTS idx_registrar_open_termination_case ON registrar_termination_cases (cl_id) WHERE closed_at IS NULL",
 		// domain_events: global index to support global list of recent events ordered by occurred_at DESC
 		"CREATE INDEX IF NOT EXISTS idx_domain_events_occurred_at ON domain_events (occurred_at DESC)",
 		// domain_events: type index for type-filtered event search queries

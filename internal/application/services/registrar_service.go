@@ -86,7 +86,7 @@ func (s *RegistrarService) ProvisionFromDirectory(ctx context.Context, cmd *comm
 		return nil, false, err
 	}
 	if taken {
-		name = fmt.Sprintf("%s (IANA %d)", entry.Name, entry.GurID)
+		name = entities.DirectoryNameWithID(entry.Name, entry.GurID)
 	}
 	create := &commands.CreateRegistrarCommand{
 		ClID: provision.ClID.String(), Name: name, GurID: entry.GurID,

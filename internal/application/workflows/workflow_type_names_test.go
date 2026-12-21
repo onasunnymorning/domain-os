@@ -25,7 +25,6 @@ func TestWorkflowTypeNames(t *testing.T) {
 		{EscrowValidationWorkflow, EscrowValidationTypeName},
 		{RestoreWorkflow, RestoreTypeName},
 		{Spec5SweepWorkflow, Spec5SweepTypeName},
-		{SyncRegistrarsWorkflow, SyncRegistrarsTypeName},
 		{SyncSpec5Workflow, SyncSpec5TypeName},
 		{TLDCleanupWorkflow, TLDCleanupTypeName},
 	}
