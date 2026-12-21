@@ -420,7 +420,7 @@ export function TLDCreateDialog({ open, onOpenChange, defaultRyId, defaultName }
             </div>
           )}
 
-          {(state.step === 'name' || state.step === 'defaults') && referenceName && (
+          {state.step === 'name' && referenceName && (
             <TLDReferenceHint name={referenceName} operatorName={chosenOperatorName} />
           )}
 
@@ -465,6 +465,12 @@ export function TLDCreateDialog({ open, onOpenChange, defaultRyId, defaultName }
                 </div>
               </div>
             </SystemBubble>
+          )}
+
+          {/* Directly above the button that creates the TLD, so a warning from
+              ICANN's data is in view when the wizard scrolls to the bottom. */}
+          {state.step === 'defaults' && referenceName && (
+            <TLDReferenceHint name={referenceName} operatorName={chosenOperatorName} />
           )}
 
           {state.step === 'defaults' && (

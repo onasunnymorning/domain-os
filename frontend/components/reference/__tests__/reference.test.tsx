@@ -65,6 +65,25 @@ describe('TLDReferenceHint', () => {
     expect(await screen.findByText(/Check the operator before you continue/)).toBeInTheDocument();
   });
 
+  it('brings itself into view when it has a warning, and only then', async () => {
+    const scrollIntoView = vi.fn();
+    const original = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = scrollIntoView;
+    try {
+      lookupTLD.mockResolvedValue(reference({}));
+      const first = show(<TLDReferenceHint name="amsterdam" operatorName="Gemeente Amsterdam" />);
+      await screen.findByText('Known to ICANN');
+      expect(scrollIntoView).not.toHaveBeenCalled();
+      first.unmount();
+
+      show(<TLDReferenceHint name="amsterdam" operatorName="Acme Registry Inc." />);
+      await screen.findByText(/Check the operator before you continue/);
+      await waitFor(() => expect(scrollIntoView).toHaveBeenCalledWith({ block: 'nearest' }));
+    } finally {
+      Element.prototype.scrollIntoView = original;
+    }
+  });
+
   it('does not warn for the same operator written differently', async () => {
     lookupTLD.mockResolvedValue(reference({}));
     show(<TLDReferenceHint name="amsterdam" operatorName="GEMEENTE AMSTERDAM." />);

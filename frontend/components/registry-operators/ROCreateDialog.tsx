@@ -2,6 +2,7 @@
 
 import { useReducer, useRef, useEffect, useState, useCallback } from 'react';
 import { useCreateRegistryOperator } from '@/lib/hooks/useRegistryOperators';
+import { useAllTLDNames } from '@/lib/hooks/useTLDs';
 import { generateRyId } from '@/lib/utils/generateRyId';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription, SheetFooter } from '@/components/ui/sheet';
@@ -239,6 +240,44 @@ function StepInput({
 interface ROCreateDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+}
+
+/**
+ * The gTLDs ICANN lists for the operator, one button each. A TLD the registry
+ * already has, including one just created from here, is shown as done instead
+ * of offered again: creating it twice only ends in the API's refusal.
+ */
+function SuggestedTLDButtons({
+  tlds,
+  onPick,
+}: {
+  tlds: ReferenceOperator['tlds'];
+  onPick: (name: string) => void;
+}) {
+  const { data: existing } = useAllTLDNames();
+  const have = new Set((existing ?? []).map((n) => n.toLowerCase()));
+
+  return (
+    <div className="flex flex-wrap gap-1.5">
+      {tlds.map((tld) => {
+        const exists = have.has(tld.name.toLowerCase());
+        return (
+          <Button
+            key={tld.name}
+            size="sm"
+            variant="outline"
+            className="h-7 px-2 gap-1 font-mono text-xs"
+            disabled={exists}
+            title={exists ? 'Already in this registry' : tld.uLabel ? `.${tld.uLabel}` : undefined}
+            onClick={() => onPick(tld.name)}
+          >
+            {exists && <CheckCircle2 className="h-3 w-3 text-success" />}
+            .{tld.name}
+          </Button>
+        );
+      })}
+    </div>
+  );
 }
 
 export function ROCreateDialog({ open, onOpenChange }: ROCreateDialogProps) {
@@ -583,24 +622,14 @@ export function ROCreateDialog({ open, onOpenChange }: ROCreateDialogProps) {
                       ICANN lists {referenceOperator.tlds.length}{' '}
                       {referenceOperator.tlds.length === 1 ? 'gTLD' : 'gTLDs'} for this operator. Pick one to set it up:
                     </p>
-                    <div className="flex flex-wrap gap-1.5">
-                      {referenceOperator.tlds.slice(0, MAX_SUGGESTED_TLDS).map((tld) => (
-                        <Button
-                          key={tld.name}
-                          size="sm"
-                          variant="outline"
-                          className="h-7 px-2 font-mono text-xs"
-                          title={tld.uLabel ? `.${tld.uLabel}` : undefined}
-                          onClick={() => {
-                            setTldDefaultRyId(state.createdRyId!);
-                            setTldDefaultName(tld.name);
-                            setTldCreateOpen(true);
-                          }}
-                        >
-                          .{tld.name}
-                        </Button>
-                      ))}
-                    </div>
+                    <SuggestedTLDButtons
+                      tlds={referenceOperator.tlds.slice(0, MAX_SUGGESTED_TLDS)}
+                      onPick={(name) => {
+                        setTldDefaultRyId(state.createdRyId!);
+                        setTldDefaultName(name);
+                        setTldCreateOpen(true);
+                      }}
+                    />
                     {referenceOperator.tlds.length > MAX_SUGGESTED_TLDS && (
                       <p className="text-[11px] text-muted-foreground">
                         And {referenceOperator.tlds.length - MAX_SUGGESTED_TLDS} more. Add those by name.

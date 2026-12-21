@@ -1,5 +1,6 @@
 'use client';
 
+import { useEffect, useRef } from 'react';
 import { AlertTriangle, BookOpen } from 'lucide-react';
 import { useTLDReference } from '@/lib/hooks/useReference';
 import { isReferenceLookupName, gtldContractState, sameOperatorName } from '@/lib/utils/reference';
@@ -20,14 +21,31 @@ interface TLDReferenceHintProps {
  * Renders nothing while loading, when the lookup fails, and when the list was
  * never fetched: a missing suggestion is not an error the administrator has to
  * read.
+ *
+ * A warning is only worth having if it is seen, and the wizards show this in a
+ * short scrolling area, so the card brings itself into view whenever it has
+ * one to give.
  */
 export function TLDReferenceHint({ name, operatorName }: TLDReferenceHintProps) {
   const lookup = name.trim().toLowerCase();
   const { data } = useTLDReference(lookup, isReferenceLookupName(lookup));
 
-  if (!data || !data.icannGtlds || data.name !== lookup) return null;
+  const source = data && data.name === lookup ? data.icannGtlds : null;
+  const contract = source ? data?.gtldContract ?? null : null;
+  const state = contract ? gtldContractState(contract) : null;
+  const ended = state === 'terminated' || state === 'removed';
+  const mismatch =
+    !!contract && !!operatorName && !!contract.registryOperator &&
+    !sameOperatorName(operatorName, contract.registryOperator);
 
-  const contract = data.gtldContract;
+  const cardRef = useRef<HTMLDivElement>(null);
+  const warning = ended || mismatch ? `${lookup}:${state}:${mismatch ? operatorName : ''}` : '';
+  useEffect(() => {
+    if (warning) cardRef.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [warning]);
+
+  if (!source) return null;
+
   if (!contract) {
     return (
       <p className="text-[11px] text-muted-foreground animate-in fade-in duration-200">
@@ -36,19 +54,18 @@ export function TLDReferenceHint({ name, operatorName }: TLDReferenceHintProps) 
     );
   }
 
-  const state = gtldContractState(contract);
-  const mismatch =
-    !!operatorName && !!contract.registryOperator && !sameOperatorName(operatorName, contract.registryOperator);
-
   return (
-    <div className="rounded-lg border border-border/60 bg-muted/30 p-3 space-y-2.5 animate-in fade-in duration-200">
+    <div
+      ref={cardRef}
+      className="rounded-lg border border-border/60 bg-muted/30 p-3 space-y-2.5 animate-in fade-in duration-200"
+    >
       <div className="flex flex-wrap items-center gap-2">
         <BookOpen className="h-3.5 w-3.5 text-primary" />
         <span className="text-xs font-medium text-foreground">Known to ICANN</span>
         <GTLDContractStateBadge contract={contract} />
       </div>
       <GTLDContractFacts contract={contract} />
-      {(state === 'terminated' || state === 'removed') && (
+      {ended && (
         <Warning>
           ICANN lists .{contract.name} as {state === 'terminated' ? 'having no agreement in force' : 'removed from the root'}.
           You can still create it here.
@@ -60,7 +77,7 @@ export function TLDReferenceHint({ name, operatorName }: TLDReferenceHintProps) 
           <span className="font-medium">{operatorName}</span>. Check the operator before you continue.
         </Warning>
       )}
-      <ReferenceSourceLine status={data.icannGtlds} />
+      <ReferenceSourceLine status={source} />
     </div>
   );
 }
