@@ -47,8 +47,9 @@ var registryTransactionsHeader = []string{
 // RegistryTransactionsParserVersion names this parser in every file version
 // it reads (ADR 0029 decision 4). It changes when the same bytes would be
 // read differently: another column kept, another rule for what is refused
-// or quarantined. A version stored under an older one can then be found
-// and read again from its original.
+// or quarantined. A version stored under an older one can then be found;
+// reading it again from its original is a step of its own, which storing
+// the same bytes a second time is not.
 const RegistryTransactionsParserVersion = "1"
 
 // Where the columns that are read sit in registryTransactionsHeader. Every

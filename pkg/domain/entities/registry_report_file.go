@@ -194,6 +194,64 @@ func NewReceivedRegistryReport(report *RegistryTransactionsReport, body []byte, 
 	return &ReceivedRegistryReport{File: file, Report: report, Body: body}, nil
 }
 
+// Validate reports whether the three parts still belong together, as
+// NewReceivedRegistryReport made them: a version that is not stored yet,
+// published or quarantined as its report asks, with the digest and size of
+// these bytes and the TLD and month of this report. The repository asks
+// before it writes, so that a value put together or changed by hand cannot
+// store a version in a state it never was in, or under another file's
+// digest. It returns ErrRegistryReportFileInvalid.
+func (r *ReceivedRegistryReport) Validate() error {
+	if r == nil || r.Report == nil {
+		return fmt.Errorf("%w: nothing received", ErrRegistryReportFileInvalid)
+	}
+	f := r.File
+	if f.ID != 0 || f.Version != 0 {
+		return fmt.Errorf("%w: file %d, version %d, is stored already", ErrRegistryReportFileInvalid, f.ID, f.Version)
+	}
+	if f.Kind != RegistryReportKindTransactions {
+		return fmt.Errorf("%w: kind %q", ErrRegistryReportFileInvalid, f.Kind)
+	}
+	if f.TLD == "" || f.TLD != r.Report.TLD || !f.Month.Valid() || f.Month != r.Report.Month {
+		return fmt.Errorf("%w: the file is of %q %s, its report of %q %s", ErrRegistryReportFileInvalid, f.TLD, f.Month, r.Report.TLD, r.Report.Month)
+	}
+	sum := sha256.Sum256(r.Body)
+	if len(r.Body) == 0 || f.ByteSize != int64(len(r.Body)) || f.SHA256 != hex.EncodeToString(sum[:]) {
+		return fmt.Errorf("%w: the digest or size of %s %s is not that of its bytes", ErrRegistryReportFileInvalid, f.TLD, f.Month)
+	}
+	want := RegistryReportFilePublished
+	if r.Report.Quarantine() || !r.Report.Reconciles() {
+		want = RegistryReportFileQuarantined
+	}
+	if f.State != want {
+		return fmt.Errorf("%w: %s %s is received as %q, its report makes it %s", ErrRegistryReportFileInvalid, f.TLD, f.Month, f.State, want)
+	}
+	if f.ReportedTotal != r.Report.ReportedTotal || f.RowTotal != r.Report.RowTotal {
+		return fmt.Errorf("%w: the totals of %s %s are not its report's", ErrRegistryReportFileInvalid, f.TLD, f.Month)
+	}
+	if f.PublishedAt != nil || f.SupersededBy != nil || f.WithdrawnAt != nil {
+		return fmt.Errorf("%w: %s %s has a history before it is stored", ErrRegistryReportFileInvalid, f.TLD, f.Month)
+	}
+	return nil
+}
+
+// PublishedRegistryReport is a published report with the version it was
+// read from, so that every number can name its file (ADR 0029 decision 9).
+type PublishedRegistryReport struct {
+	File   RegistryReportFile          `json:"file"`
+	Report *RegistryTransactionsReport `json:"report"`
+}
+
+// RegistryReportsOf returns the reports alone, as NewExploreComparison
+// takes them.
+func RegistryReportsOf(published []PublishedRegistryReport) []*RegistryTransactionsReport {
+	reports := make([]*RegistryTransactionsReport, 0, len(published))
+	for _, p := range published {
+		reports = append(reports, p.Report)
+	}
+	return reports
+}
+
 // Supersede moves a published version to superseded, its place taken by
 // the version with ID by. Any other state returns
 // ErrRegistryReportFileTransition.

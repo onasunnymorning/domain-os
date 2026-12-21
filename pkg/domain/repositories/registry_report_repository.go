@@ -23,6 +23,12 @@ type RegistryReportRepository interface {
 	// the published version as it is; published when it has none, with the
 	// version published until then superseded. at is when it is stored,
 	// and becomes the publication time of a version that is published.
+	//
+	// Bytes are read once: storing them again with a newer parser version
+	// is the same no-op, and leaves the rows and the parser version of the
+	// first reading. Reading a stored version again from its original is
+	// not something this port does yet. A received report that fails its
+	// own Validate is refused with entities.ErrRegistryReportFileInvalid.
 	Store(ctx context.Context, received *entities.ReceivedRegistryReport, at time.Time) (*entities.RegistryReportStored, error)
 	// Withdraw takes back the published version with this ID and publishes
 	// its predecessor again, the version it superseded; with none, the
@@ -33,10 +39,11 @@ type RegistryReportRepository interface {
 	Withdraw(ctx context.Context, fileID int64, at time.Time) (*entities.RegistryReportWithdrawn, error)
 	// PublishedTransactionsReports returns the published transactions
 	// report of each of the TLDs that has one for the month, by TLD, with
-	// every row in the class it was stored with. A TLD with no published
-	// version is left out; entities.NewExploreComparison reports it as
-	// missing.
-	PublishedTransactionsReports(ctx context.Context, tlds []string, month entities.ReportMonth) ([]*entities.RegistryTransactionsReport, error)
+	// every row in the class it was stored with and the version the rows
+	// are of, read together. A TLD with no published version is left out;
+	// entities.NewExploreComparison, which takes
+	// entities.RegistryReportsOf the result, reports it as missing.
+	PublishedTransactionsReports(ctx context.Context, tlds []string, month entities.ReportMonth) ([]entities.PublishedRegistryReport, error)
 	// Coverage lists what is stored for the TLDs, per TLD, month and kind:
 	// every version and its state. With no TLDs it lists every TLD.
 	Coverage(ctx context.Context, tlds []string) ([]entities.RegistryReportCoverage, error)

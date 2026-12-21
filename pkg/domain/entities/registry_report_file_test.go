@@ -221,3 +221,60 @@ func TestNewRegistryReportCoverage(t *testing.T) {
 		assert.ErrorIs(t, err, ErrRegistryReportFileState)
 	})
 }
+
+func TestReceivedRegistryReport_Validate(t *testing.T) {
+	const source = "https://www.icann.org/sites/default/files/mrr/peertwo/peertwo-transactions-202606-en.csv"
+	at := time.Date(2026, 12, 21, 10, 0, 0, 0, time.UTC)
+	receive := func(report *RegistryTransactionsReport) *ReceivedRegistryReport {
+		received, err := NewReceivedRegistryReport(report, []byte("the file as received"), source, at, "1")
+		require.NoError(t, err)
+		return received
+	}
+	bad, err := NewRegistryTransactionsReport(explorePeerTwo, exploreJune, 41, []RegistryReportRow{exploreSponsor(exploreRegistrarB, 35)}, exploreKnown)
+	require.NoError(t, err)
+
+	require.NoError(t, receive(explorePeerTwoJune(t, 35)).Validate(), "as the constructor made it")
+	require.NoError(t, receive(bad).Validate(), "a quarantined one too")
+	assert.ErrorIs(t, (*ReceivedRegistryReport)(nil).Validate(), ErrRegistryReportFileInvalid)
+
+	one := int64(1)
+	changed := map[string]func(r *ReceivedRegistryReport){
+		"no report":                    func(r *ReceivedRegistryReport) { r.Report = nil },
+		"an ID":                        func(r *ReceivedRegistryReport) { r.File.ID = 4 },
+		"a version":                    func(r *ReceivedRegistryReport) { r.File.Version = 2 },
+		"another kind":                 func(r *ReceivedRegistryReport) { r.File.Kind = "activity" },
+		"another TLD":                  func(r *ReceivedRegistryReport) { r.File.TLD = explorePeerOne },
+		"another month":                func(r *ReceivedRegistryReport) { r.File.Month = exploreMay },
+		"no bytes":                     func(r *ReceivedRegistryReport) { r.Body = nil },
+		"other bytes of the same size": func(r *ReceivedRegistryReport) { r.Body = []byte("the file as RECEIVED") },
+		"another size":                 func(r *ReceivedRegistryReport) { r.File.ByteSize++ },
+		"no state":                     func(r *ReceivedRegistryReport) { r.File.State = "" },
+		"superseded":                   func(r *ReceivedRegistryReport) { r.File.State = RegistryReportFileSuperseded },
+		"withdrawn":                    func(r *ReceivedRegistryReport) { r.File.State = RegistryReportFileWithdrawn },
+		"quarantined without cause":    func(r *ReceivedRegistryReport) { r.File.State = RegistryReportFileQuarantined },
+		"another reported total":       func(r *ReceivedRegistryReport) { r.File.ReportedTotal++ },
+		"another row total":            func(r *ReceivedRegistryReport) { r.File.RowTotal++ },
+		"a publication time":           func(r *ReceivedRegistryReport) { r.File.PublishedAt = &at },
+		"a successor":                  func(r *ReceivedRegistryReport) { r.File.SupersededBy = &one },
+		"a withdrawal time":            func(r *ReceivedRegistryReport) { r.File.WithdrawnAt = &at },
+	}
+	for name, change := range changed {
+		t.Run("refused: "+name, func(t *testing.T) {
+			received := receive(explorePeerTwoJune(t, 35))
+			change(received)
+			assert.ErrorIs(t, received.Validate(), ErrRegistryReportFileInvalid)
+		})
+	}
+	t.Run("refused: published though its report has problems", func(t *testing.T) {
+		received := receive(bad)
+		received.File.State = RegistryReportFilePublished
+		assert.ErrorIs(t, received.Validate(), ErrRegistryReportFileInvalid)
+	})
+}
+
+func TestRegistryReportsOf(t *testing.T) {
+	one, two := explorePeerOneJune(t), explorePeerTwoJune(t, 35)
+	assert.Equal(t, []*RegistryTransactionsReport{one, two}, RegistryReportsOf([]PublishedRegistryReport{{Report: one}, {Report: two}}))
+	assert.Empty(t, RegistryReportsOf(nil))
+	assert.NotNil(t, RegistryReportsOf(nil))
+}

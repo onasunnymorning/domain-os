@@ -28,7 +28,7 @@ type RegistryReportFileRecord struct {
 	ID int64 `gorm:"primaryKey;autoIncrement"`
 	// TLD is the A-label. ReportMonth is "2026-08", which sorts as text.
 	TLD           string `gorm:"column:tld;size:63;not null;uniqueIndex:uq_reference_registry_report_sha256,priority:1;uniqueIndex:uq_reference_registry_report_version,priority:1"`
-	ReportMonth   string `gorm:"size:7;not null;uniqueIndex:uq_reference_registry_report_sha256,priority:2;uniqueIndex:uq_reference_registry_report_version,priority:2"`
+	ReportMonth   string `gorm:"size:7;not null;check:report_month ~ '^[0-9]{4}-(0[1-9]|1[0-2])$';uniqueIndex:uq_reference_registry_report_sha256,priority:2;uniqueIndex:uq_reference_registry_report_version,priority:2"`
 	Kind          string `gorm:"size:32;not null;uniqueIndex:uq_reference_registry_report_sha256,priority:3;uniqueIndex:uq_reference_registry_report_version,priority:3"`
 	Version       int    `gorm:"not null;uniqueIndex:uq_reference_registry_report_version,priority:4"`
 	SHA256        string `gorm:"column:sha256;size:64;not null;uniqueIndex:uq_reference_registry_report_sha256,priority:4"`
@@ -36,7 +36,9 @@ type RegistryReportFileRecord struct {
 	SourceURL     string `gorm:"column:source_url;size:512;not null"`
 	RetrievedAt   time.Time
 	ParserVersion string `gorm:"size:32;not null"`
-	State         string `gorm:"size:16;not null"`
+	// State and ReportMonth are checked by the database as well: a row
+	// that cannot be read back would fail every listing it is part of.
+	State         string `gorm:"size:16;not null;check:state IN ('published','quarantined','superseded','withdrawn')"`
 	ReportedTotal int64  `gorm:"not null"`
 	RowTotal      int64  `gorm:"not null"`
 	// Problems are why a version is quarantined, as a JSON list.
@@ -151,8 +153,8 @@ func ofRegistryReport(tx *gorm.DB, tld string, month entities.ReportMonth, kind 
 // Store keeps a received report: nothing when its bytes are stored already,
 // the next version otherwise.
 func (r *RegistryReportRepository) Store(ctx context.Context, received *entities.ReceivedRegistryReport, at time.Time) (*entities.RegistryReportStored, error) {
-	if received == nil || received.Report == nil {
-		return nil, fmt.Errorf("%w: nothing received", entities.ErrRegistryReportFileInvalid)
+	if err := received.Validate(); err != nil {
+		return nil, err
 	}
 	var stored *entities.RegistryReportStored
 	err := dbFrom(ctx, r.db).Transaction(func(tx *gorm.DB) error {
@@ -342,7 +344,7 @@ func registryReportTLDs(tlds []string) ([]string, error) {
 
 // PublishedTransactionsReports returns the published transactions report
 // of each TLD that has one for the month, with its rows as stored.
-func (r *RegistryReportRepository) PublishedTransactionsReports(ctx context.Context, tlds []string, month entities.ReportMonth) ([]*entities.RegistryTransactionsReport, error) {
+func (r *RegistryReportRepository) PublishedTransactionsReports(ctx context.Context, tlds []string, month entities.ReportMonth) ([]entities.PublishedRegistryReport, error) {
 	if !month.Valid() {
 		return nil, fmt.Errorf("%w: %s", entities.ErrReportMonthInvalid, month)
 	}
@@ -350,7 +352,7 @@ func (r *RegistryReportRepository) PublishedTransactionsReports(ctx context.Cont
 	if err != nil {
 		return nil, err
 	}
-	reports := []*entities.RegistryTransactionsReport{}
+	reports := []entities.PublishedRegistryReport{}
 	if len(names) == 0 {
 		return reports, nil
 	}
@@ -370,10 +372,14 @@ func (r *RegistryReportRepository) PublishedTransactionsReports(ctx context.Cont
 		ids := make([]int64, 0, len(files))
 		index := make(map[int64]*entities.RegistryTransactionsReport, len(files))
 		for _, f := range files {
+			file, err := f.toEntity()
+			if err != nil {
+				return err
+			}
 			report := &entities.RegistryTransactionsReport{TLD: f.TLD, Month: month, ReportedTotal: f.ReportedTotal, RowTotal: f.RowTotal, Rows: []entities.RegistryReportRow{}}
 			ids = append(ids, f.ID)
 			index[f.ID] = report
-			reports = append(reports, report)
+			reports = append(reports, entities.PublishedRegistryReport{File: file, Report: report})
 		}
 		var facts []RegistryReportFactRecord
 		if err := tx.Where("file_id IN ?", ids).Order("file_id, iana_id").Find(&facts).Error; err != nil {

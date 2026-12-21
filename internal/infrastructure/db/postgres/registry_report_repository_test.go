@@ -120,9 +120,9 @@ func TestRegistryReportRepository(t *testing.T) {
 	}
 	compare := func(t *testing.T, selection []string, month entities.ReportMonth) *entities.ExploreComparison {
 		t.Helper()
-		reports, err := repo.PublishedTransactionsReports(ctx, selection, month)
+		published, err := repo.PublishedTransactionsReports(ctx, selection, month)
 		require.NoError(t, err)
-		c, err := entities.NewExploreComparison(selection, month, reports)
+		c, err := entities.NewExploreComparison(selection, month, entities.RegistryReportsOf(published))
 		require.NoError(t, err)
 		return c
 	}
@@ -203,11 +203,12 @@ func TestRegistryReportRepository(t *testing.T) {
 		reports, err := repo.PublishedTransactionsReports(ctx, []string{".PeerOne"}, reportJune)
 		require.NoError(t, err)
 		require.Len(t, reports, 1)
+		assert.Equal(t, f, reports[0].File, "the report comes with the version it was read from")
 		assert.Equal(t, &entities.RegistryTransactionsReport{TLD: reportPeerOne, Month: reportJune, ReportedTotal: 80, RowTotal: 80, Rows: []entities.RegistryReportRow{
 			{IANAID: reportRegistrarA, ReportedName: "Registrar 100, Inc.", TotalDomains: 50, Class: entities.RegistryReportRowSponsor},
 			{IANAID: reportRegistrarB, ReportedName: "Registrar 200, Inc.", TotalDomains: 30, Class: entities.RegistryReportRowSponsor},
 			{IANAID: reportRegistrarC, ReportedName: "Registrar 300, Inc.", TotalDomains: 0, Class: entities.RegistryReportRowSponsor},
-		}}, reports[0], "a registrar reported with no domains is a stored row")
+		}}, reports[0].Report, "a registrar reported with no domains is a stored row")
 	})
 
 	t.Run("the same file again is a no-op", func(t *testing.T) {
@@ -323,6 +324,41 @@ func TestRegistryReportRepository(t *testing.T) {
 		assert.Nil(t, good.Superseded, "a quarantined version is not superseded: it never was published")
 	})
 
+	t.Run("a received report changed by hand is refused, and nothing is written", func(t *testing.T) {
+		before := reportTables(t, tx)
+		body := reportFile(t, 7, [2]int64{reportRegistrarA, 7})
+		changed := map[string]func(r *entities.ReceivedRegistryReport){
+			"no state":                  func(r *entities.ReceivedRegistryReport) { r.File.State = "" },
+			"a state it never was in":   func(r *entities.ReceivedRegistryReport) { r.File.State = entities.RegistryReportFileSuperseded },
+			"another file's digest":     func(r *entities.ReceivedRegistryReport) { r.File.SHA256 = strings.Repeat("0", 64) },
+			"other bytes":               func(r *entities.ReceivedRegistryReport) { r.Body = append([]byte{}, r.Body[1:]...) },
+			"another TLD than its rows": func(r *entities.ReceivedRegistryReport) { r.File.TLD = "peerfour" },
+			"no report":                 func(r *entities.ReceivedRegistryReport) { r.Report = nil },
+		}
+		for name, change := range changed {
+			received := receiveReport(t, body, "peerthree", reportMay)
+			change(received)
+			_, err := repo.Store(ctx, received, at)
+			assert.ErrorIs(t, err, entities.ErrRegistryReportFileInvalid, name)
+		}
+		assert.Equal(t, before, reportTables(t, tx))
+	})
+
+	t.Run("the database refuses a state or a month it could not read back", func(t *testing.T) {
+		for column, value := range map[string]string{"state": "deleted", "report_month": "2026-13"} {
+			bad := toRegistryReportFileRecord(corrected.File)
+			bad.ID, bad.Version, bad.SHA256 = 0, 98, strings.Repeat("1", 64)
+			if column == "state" {
+				bad.State = value
+			} else {
+				bad.ReportMonth = value
+			}
+			err := tx.Transaction(func(sp *gorm.DB) error { return sp.Create(&bad).Error })
+			require.Error(t, err, column)
+			assert.Contains(t, err.Error(), "chk_reference_registry_report_files_"+column)
+		}
+	})
+
 	t.Run("the database allows one published version per report", func(t *testing.T) {
 		second := toRegistryReportFileRecord(corrected.File)
 		second.ID, second.Version, second.SHA256 = 0, 99, strings.Repeat("0", 64)
@@ -426,10 +462,11 @@ func TestRegistryReportRepository(t *testing.T) {
 			reports, err := repo.PublishedTransactionsReports(ctx, []string{f.tld}, f.month)
 			require.NoError(t, err)
 			require.Len(t, reports, 1)
-			assert.Equal(t, received.Report, reports[0], "%s %s reads back as it was parsed, every row in its class", f.tld, f.month)
-			assert.Len(t, reports[0].Rows, f.rows)
-			assert.Equal(t, f.total, reports[0].ReportedTotal)
-			assert.True(t, reports[0].Reconciles())
+			assert.Equal(t, stored.File, reports[0].File)
+			assert.Equal(t, received.Report, reports[0].Report, "%s %s reads back as it was parsed, every row in its class", f.tld, f.month)
+			assert.Len(t, reports[0].Report.Rows, f.rows)
+			assert.Equal(t, f.total, reports[0].Report.ReportedTotal)
+			assert.True(t, reports[0].Report.Reconciles())
 
 			original, err := repo.Original(ctx, stored.File.ID)
 			require.NoError(t, err)
@@ -452,8 +489,8 @@ func TestRegistryReportRepository(t *testing.T) {
 		// stored as unidentified and the file is published (ADR 0029, D4).
 		reports, err := repo.PublishedTransactionsReports(ctx, []string{"accountant"}, reportAug)
 		require.NoError(t, err)
-		require.Len(t, reports[0].Flagged(), 1)
-		assert.Equal(t, 1, reports[0].Flagged()[0].IANAID)
+		require.Len(t, reports[0].Report.Flagged(), 1)
+		assert.Equal(t, 1, reports[0].Report.Flagged()[0].IANAID)
 
 		coverage, err := repo.Coverage(ctx, both)
 		require.NoError(t, err)
