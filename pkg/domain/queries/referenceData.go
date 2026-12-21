@@ -38,6 +38,10 @@ const (
 	// (entities.ReferenceSourceUploaded): no refresh fetches it, and it
 	// reports what is stored.
 	ReferenceUploaded = "uploaded"
+	// ReferenceSkipped is a source asked no more than once a day
+	// (entities.ReferenceSourceDaily) that was already asked today: no
+	// request was made, and it reports what is stored.
+	ReferenceSkipped = "skipped"
 )
 
 // ReferenceSourceRefresh is one source's outcome in a refresh run.

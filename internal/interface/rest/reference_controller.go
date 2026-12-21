@@ -14,7 +14,9 @@ import (
 )
 
 // ReferenceController serves the ecosystem reference data (ADR 0027): what
-// ICANN and IANA publish about TLDs and operators, for suggestions only.
+// ICANN and IANA publish about TLDs and operators, and what the Public
+// Suffix List (a community list) says of the zones below them, for
+// suggestions only.
 // Reading is open to any authenticated caller (the data is public);
 // refreshing, and uploading the source that has to be uploaded, are
 // platform actions under registry:policy:admin.
@@ -48,7 +50,7 @@ type referenceStatusResponse struct {
 
 // Status godoc
 // @Summary The freshness of the reference sources
-// @Description Every reference source this version knows (ADR 0027: icann-gtlds, iana-tlds, iana-rdap-bootstrap, iana-rdap, icann-gtld-applications): whether the installation fetches it, when its publisher generated what is stored, when this registry last fetched it, from where, and how many entries it holds. A source never fetched has a null stored status. icann-gtld-applications is uploaded by an administrator, not fetched (uploaded is true): both its times are the upload time and its url names the uploaded file.
+// @Description Every reference source this version knows (ADR 0027: icann-gtlds, iana-tlds, iana-rdap-bootstrap, iana-rdap, icann-gtld-applications, public-suffix-list): whether the installation fetches it, when its publisher generated what is stored, when this registry last fetched it, from where, and how many entries it holds. A source never fetched has a null stored status. icann-gtld-applications is uploaded by an administrator, not fetched (uploaded is true): both its times are the upload time and its url names the uploaded file. public-suffix-list is the Public Suffix List, a community list maintained by volunteers at publicsuffix.org and not an authority: only its ICANN section is stored, and it is asked at most once a day.
 // @Tags Reference
 // @Produce json
 // @Success 200 {object} referenceStatusResponse
@@ -65,10 +67,10 @@ func (ctrl *ReferenceController) Status(ctx *gin.Context) {
 
 // LookupTLD godoc
 // @Summary What the reference sources say about a TLD
-// @Description Looks a TLD up (A-label or Unicode, with or without a dot) in the stored reference sources: its Registry Agreement from ICANN's gtlds.json (gtldContract) and what IANA publishes about it in the root (rootTld: U-label, RDAP base URL, and IANA's RDAP record with the manager, the administrative and technical contacts, name servers, DS records and the registry's URL). gtldApplications lists the 2026 round applications for the string, whatever their status (each carries its own; only an Active one is still in the round), with the upload they came from in icannGtldApplications; it is null until the applications have been uploaded. Each fact comes with the freshness of its source, and the RDAP record with its own fetch time. It answers from what is stored and never asks a publisher. A TLD a source does not list is not an error: that fact is null, and a source never fetched has a null status too. suggestedType is generic for a TLD with a Registry Agreement and country-code for a root TLD without one that is two letters or an IDN. The contacts are the TLD's, often its back-end provider's and not its operator's. Suggestions only: nothing here changes or restricts what the registry does.
+// @Description Looks a TLD up (A-label or Unicode, with or without a dot) in the stored reference sources: its Registry Agreement from ICANN's gtlds.json (gtldContract) and what IANA publishes about it in the root (rootTld: U-label, RDAP base URL, and IANA's RDAP record with the manager, the administrative and technical contacts, name servers, DS records and the registry's URL). gtldApplications lists the 2026 round applications for the string, whatever their status (each carries its own; only an Active one is still in the round), with the upload they came from in icannGtldApplications; it is null until the applications have been uploaded. Each fact comes with the freshness of its source, and the RDAP record with its own fetch time. It answers from what is stored and never asks a publisher. A TLD a source does not list is not an error: that fact is null, and a source never fetched has a null status too. suggestedType is generic for a TLD with a Registry Agreement and country-code for a root TLD without one that is two letters or an IDN. The contacts are the TLD's, often its back-end provider's and not its operator's. publicSuffix is what the Public Suffix List says about the name, with the list's freshness in publicSuffixList; it is null until the list has been fetched. The list is a community list, not an authority. listed says whether the list has the name as a suffix; rules are the rules about the name (its own, or the wildcard of the name above it; an exception rule means not listed, and a wildcard of the name's own is about the names below it and does not list the name); for a top-level name, zones are the second-level zones listed under it. The name may also be a zone below a TLD, such as co.uk: publicSuffix is then the only fact, since ICANN and IANA say nothing about such a name. Suggestions only: nothing here changes or restricts what the registry does.
 // @Tags Reference
 // @Produce json
-// @Param name path string true "TLD name"
+// @Param name path string true "TLD name, or a zone below a TLD such as co.uk"
 // @Success 200 {object} entities.TLDReference
 // @Failure 400 {object} map[string]string
 // @Failure 500 {object} map[string]string
@@ -128,7 +130,7 @@ func (ctrl *ReferenceController) SearchOperators(ctx *gin.Context) {
 
 // Refresh godoc
 // @Summary Refresh the reference sources now
-// @Description Fetches every enabled reference source that is published as a file (gtlds.json, IANA's root list, the RDAP bootstrap file) and stores each one its publisher has regenerated, as the refresh-reference-data schedule does. IANA's RDAP records are one request per TLD at one a second, so they are fetched only by the schedule: that source is reported as deferred, with what is stored. The 2026 round applications are never fetched: that source is reported as uploaded. Needs the registry:policy:admin permission. 502 when a source could not be fetched or stored (the result says which); the sources that succeeded in the same run are stored.
+// @Description Fetches every enabled reference source that is published as a file (gtlds.json, IANA's root list, the RDAP bootstrap file, the Public Suffix List) and stores each one its publisher has regenerated, as the refresh-reference-data schedule does. IANA's RDAP records are one request per TLD at one a second, so they are fetched only by the schedule: that source is reported as deferred, with what is stored. The 2026 round applications are never fetched: that source is reported as uploaded. The Public Suffix List's maintainers ask for no more than one request a day: when it was already asked today, by the schedule or by an earlier call, it is reported as skipped, with what is stored, and no request is made; when today's request failed, the skipped source carries that failure as its error and the call does not fail for it. Needs the registry:policy:admin permission. 502 when a source could not be fetched or stored (the result says which); the sources that succeeded in the same run are stored.
 // @Tags Reference
 // @Produce json
 // @Success 200 {object} queries.ReferenceRefreshResult

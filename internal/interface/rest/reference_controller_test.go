@@ -52,7 +52,7 @@ func (f *fakeReference) LookupTLD(_ context.Context, name string) (*entities.TLD
 	if f.lookupErr != nil {
 		return nil, f.lookupErr
 	}
-	label, err := entities.NormalizeReferenceTLDName(name)
+	label, err := entities.NormalizeReferenceDomainName(name)
 	if err != nil {
 		return nil, err
 	}
@@ -140,8 +140,8 @@ func TestReferenceController_LookupTLD(t *testing.T) {
 	require.Equal(t, http.StatusOK, w.Code, "a TLD no source lists is an answer, not an error")
 	assert.Contains(t, w.Body.String(), `"gtldContract":null`)
 
-	w = referenceDo(r, http.MethodGet, "/reference/tlds/co.uk")
-	assert.Equal(t, http.StatusBadRequest, w.Code)
+	w = referenceDo(r, http.MethodGet, "/reference/tlds/co..uk")
+	assert.Equal(t, http.StatusBadRequest, w.Code, "not a domain name")
 
 	svc.lookupErr = errors.New("connection reset")
 	w = referenceDo(r, http.MethodGet, "/reference/tlds/amsterdam")
@@ -291,4 +291,104 @@ func TestReferenceController_Refresh_ReportsTheWalkAsDeferred(t *testing.T) {
 	w := referenceDo(referenceRouter(svc, ScopeRegistryPolicyAdmin), http.MethodPost, "/reference/refresh")
 	require.Equal(t, http.StatusOK, w.Code)
 	assert.Contains(t, w.Body.String(), `"source":"iana-rdap","outcome":"deferred"`)
+}
+
+func TestReferenceController_Status_PublicSuffixList(t *testing.T) {
+	fetched := time.Date(2026, 12, 21, 0, 0, 9, 0, time.UTC)
+	svc := &fakeReference{status: []entities.ReferenceSourceStatus{
+		{Source: entities.ReferenceSourcePublicSuffixList, Enabled: true, Stored: &entities.ReferenceSetStatus{
+			Source: entities.ReferenceSourcePublicSuffixList, GeneratedAt: fetched.Add(-58 * time.Hour), FetchedAt: fetched,
+			URL: "https://publicsuffix.org/list/public_suffix_list.dat", Entries: 6953, ETag: `"07fd"`,
+		}},
+	}}
+	w := referenceDo(referenceRouter(svc), http.MethodGet, "/reference")
+	require.Equal(t, http.StatusOK, w.Code)
+	var body referenceStatusResponse
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &body))
+	require.Len(t, body.Sources, 1)
+	assert.Equal(t, "public-suffix-list", body.Sources[0].Source)
+	assert.Equal(t, fetched, body.Sources[0].Stored.FetchedAt, "the source's age")
+	assert.Equal(t, 6953, body.Sources[0].Stored.Entries)
+	assert.NotContains(t, w.Body.String(), "07fd", "the validator is the publisher's server's business, not a caller's")
+}
+
+func TestReferenceController_LookupTLD_PublicSuffix(t *testing.T) {
+	list := &entities.ReferenceSetStatus{Source: entities.ReferenceSourcePublicSuffixList, Entries: 6953}
+	rule := func(r, comment string) entities.PublicSuffix {
+		p, err := entities.NewPublicSuffix(r, []string{comment})
+		require.NoError(t, err)
+		return *p
+	}
+	svc := &fakeReference{lookup: map[string]*entities.TLDReference{
+		"uk": {Name: "uk", PublicSuffixList: list, PublicSuffix: entities.NewPublicSuffixFacts("uk",
+			[]entities.PublicSuffix{rule("uk", "uk : https://www.iana.org/domains/root/db/uk.html")},
+			[]entities.PublicSuffix{rule("ac.uk", "uk"), rule("co.uk", "uk")})},
+		"co.uk":         {Name: "co.uk", PublicSuffixList: list, PublicSuffix: entities.NewPublicSuffixFacts("co.uk", []entities.PublicSuffix{rule("co.uk", "uk")}, nil)},
+		"shop.uk":       {Name: "shop.uk", PublicSuffixList: list, PublicSuffix: entities.NewPublicSuffixFacts("shop.uk", nil, nil)},
+		"xn--55qx5d.cn": {Name: "xn--55qx5d.cn", PublicSuffixList: list, PublicSuffix: entities.NewPublicSuffixFacts("xn--55qx5d.cn", []entities.PublicSuffix{rule("公司.cn", "cn")}, nil)},
+	}}
+	r := referenceRouter(svc)
+	lookup := func(name string) entities.TLDReference {
+		t.Helper()
+		w := referenceDo(r, http.MethodGet, "/reference/tlds/"+url.PathEscape(name))
+		require.Equal(t, http.StatusOK, w.Code, name)
+		var ref entities.TLDReference
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &ref))
+		return ref
+	}
+
+	t.Run("a top-level name: its own rule and the zones under it", func(t *testing.T) {
+		ref := lookup("uk")
+		require.NotNil(t, ref.PublicSuffix)
+		assert.True(t, ref.PublicSuffix.Listed)
+		assert.Equal(t, "uk : https://www.iana.org/domains/root/db/uk.html", ref.PublicSuffix.Rules[0].Comment)
+		require.Len(t, ref.PublicSuffix.Zones, 2)
+		assert.Equal(t, "co.uk", ref.PublicSuffix.Zones[1].Suffix)
+		assert.Equal(t, 6953, ref.PublicSuffixList.Entries, "with the freshness of the list")
+	})
+
+	t.Run("a name with a dot is looked up, not refused", func(t *testing.T) {
+		ref := lookup("co.uk")
+		assert.Equal(t, "co.uk", ref.Name)
+		assert.True(t, ref.PublicSuffix.Listed)
+		assert.Equal(t, entities.PublicSuffixNormal, ref.PublicSuffix.Rules[0].Kind)
+		assert.Empty(t, ref.PublicSuffix.Zones)
+
+		ref = lookup("CO.UK.")
+		assert.Equal(t, "co.uk", ref.Name, "any case, with or without a trailing dot")
+	})
+
+	t.Run("a zone the list does not have is a plain no", func(t *testing.T) {
+		w := referenceDo(r, http.MethodGet, "/reference/tlds/shop.uk")
+		require.Equal(t, http.StatusOK, w.Code)
+		assert.Contains(t, w.Body.String(), `"publicSuffix":{"listed":false,"rules":[],"zones":[]}`)
+	})
+
+	t.Run("an IDN zone asked for in Unicode", func(t *testing.T) {
+		ref := lookup("公司.cn")
+		assert.Equal(t, "xn--55qx5d.cn", ref.Name)
+		assert.Equal(t, "公司.cn", ref.PublicSuffix.Rules[0].ULabel)
+	})
+
+	t.Run("before the list is fetched the answer is not known, which is not a no", func(t *testing.T) {
+		w := referenceDo(r, http.MethodGet, "/reference/tlds/be")
+		require.Equal(t, http.StatusOK, w.Code)
+		assert.Contains(t, w.Body.String(), `"publicSuffix":null,"publicSuffixList":null`)
+	})
+}
+
+func TestReferenceController_Refresh_ReportsTheDailySourceAsSkipped(t *testing.T) {
+	stored := &entities.ReferenceSetStatus{Source: entities.ReferenceSourcePublicSuffixList, Entries: 6953}
+	svc := &fakeReference{refresh: &queries.ReferenceRefreshResult{Sources: []queries.ReferenceSourceRefresh{
+		{Source: entities.ReferenceSourceICANNGTLDs, Outcome: queries.ReferenceUnchanged},
+		{Source: entities.ReferenceSourcePublicSuffixList, Outcome: queries.ReferenceSkipped, Status: stored},
+	}}}
+	w := referenceDo(referenceRouter(svc, ScopeRegistryPolicyAdmin), http.MethodPost, "/reference/refresh")
+	require.Equal(t, http.StatusOK, w.Code, "skipping is not a failure")
+	var result queries.ReferenceRefreshResult
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &result))
+	assert.Equal(t, queries.ReferenceSkipped, result.Sources[1].Outcome)
+	require.NotNil(t, result.Sources[1].Status)
+	assert.Equal(t, 6953, result.Sources[1].Status.Entries)
+	assert.Zero(t, result.Failed())
 }

@@ -29,6 +29,8 @@ type Config struct {
 	// RootRDAPURL is IANA's RDAP service for the root, without the
 	// /domain/<tld> a request adds.
 	RootRDAPURL string
+	// PublicSuffixListURL is the Public Suffix List, a community list.
+	PublicSuffixListURL string
 	// RegistrarsURL is IANA's registrar ID registry, registrar-ids.xml.
 	RegistrarsURL string
 	// Spec5URL is ICANN's reserved names of Specification 5,
@@ -108,6 +110,8 @@ func (s *Sources) url(source string) string {
 		return s.cfg.RDAPBootstrapURL
 	case entities.ReferenceSourceIANARDAP:
 		return s.cfg.RootRDAPURL
+	case entities.ReferenceSourcePublicSuffixList:
+		return s.cfg.PublicSuffixListURL
 	default:
 		return ""
 	}
@@ -148,35 +152,57 @@ func (s *Sources) get(ctx context.Context, source, accept string, stored *entiti
 
 // download makes one capped request. A non-zero since makes it conditional.
 func (s *Sources) download(ctx context.Context, source, target, accept string, since time.Time, maxBytes int64) ([]byte, error) {
+	body, _, err := s.fetch(ctx, source, target, accept, condition{since: since}, maxBytes)
+	return body, err
+}
+
+// condition is what makes a request conditional: the validator the server
+// gave with the stored copy, or failing that the time the stored copy was
+// generated. Zero means the request is not conditional.
+type condition struct {
+	since time.Time
+	etag  string
+}
+
+// fetch makes one capped request and returns the body with the response's
+// headers. With an entity tag it asks only for something else
+// (If-None-Match); with a time and no tag, only for something newer
+// (If-Modified-Since). A publisher that has nothing else is ErrNotModified.
+func (s *Sources) fetch(ctx context.Context, source, target, accept string, cond condition, maxBytes int64) ([]byte, http.Header, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrFetch, err)
+		return nil, nil, fmt.Errorf("%w: %w", ErrFetch, err)
 	}
 	req.Header.Set("Accept", accept)
 	req.Header.Set("User-Agent", userAgent)
-	if !since.IsZero() {
-		req.Header.Set("If-Modified-Since", since.UTC().Format(http.TimeFormat))
+	switch {
+	case cond.etag != "":
+		// The tag is exact where a time is not: a publisher's server may date
+		// a file a few seconds after the time the file states for itself.
+		req.Header.Set("If-None-Match", cond.etag)
+	case !cond.since.IsZero():
+		req.Header.Set("If-Modified-Since", cond.since.UTC().Format(http.TimeFormat))
 	}
 	resp, err := s.http.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrFetch, err)
+		return nil, nil, fmt.Errorf("%w: %w", ErrFetch, err)
 	}
 	defer resp.Body.Close()
 	switch resp.StatusCode {
 	case http.StatusOK:
 	case http.StatusNotModified:
-		return nil, fmt.Errorf("%w: %s", ErrNotModified, source)
+		return nil, nil, fmt.Errorf("%w: %s", ErrNotModified, source)
 	case http.StatusNotFound:
-		return nil, fmt.Errorf("%w: %w: %s answered %s", ErrFetch, entities.ErrReferenceNotFound, redacted(target), resp.Status)
+		return nil, nil, fmt.Errorf("%w: %w: %s answered %s", ErrFetch, entities.ErrReferenceNotFound, redacted(target), resp.Status)
 	default:
-		return nil, fmt.Errorf("%w: %s answered %s", ErrFetch, redacted(target), resp.Status)
+		return nil, nil, fmt.Errorf("%w: %s answered %s", ErrFetch, redacted(target), resp.Status)
 	}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, maxBytes+1))
 	if err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrFetch, err)
+		return nil, nil, fmt.Errorf("%w: %w", ErrFetch, err)
 	}
 	if int64(len(body)) > maxBytes {
-		return nil, fmt.Errorf("%w: %s", ErrTooLarge, redacted(target))
+		return nil, nil, fmt.Errorf("%w: %s", ErrTooLarge, redacted(target))
 	}
-	return bytes.TrimPrefix(body, utf8BOM), nil
+	return bytes.TrimPrefix(body, utf8BOM), resp.Header, nil
 }

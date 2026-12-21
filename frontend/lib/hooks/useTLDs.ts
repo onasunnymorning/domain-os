@@ -19,9 +19,10 @@ const ALL_TLD_PAGES = 50;
  * Every TLD's name, for a selector that must offer them all: the list API
  * gives at most 1000 a page, so this follows the cursor to the last one.
  */
-export function useAllTLDNames() {
+export function useAllTLDNames(enabled: boolean = true) {
   return useQuery({
     queryKey: ['tlds', 'all-names'],
+    enabled,
     queryFn: async () => {
       const names: string[] = [];
       let cursor: string | undefined;
