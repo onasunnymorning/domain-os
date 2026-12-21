@@ -4,6 +4,9 @@ import {
   ianaRootUrl,
   icannAgreementUrl,
   isReferenceLookupName,
+  operatorNameCloseness,
+  operatorNameTokens,
+  rankByOperatorName,
   referenceDate,
   referenceSourceLabel,
   sameOperatorName,
@@ -71,5 +74,77 @@ describe('links and labels', () => {
   it('builds the public pages for a TLD', () => {
     expect(icannAgreementUrl('amsterdam')).toBe('https://www.icann.org/en/registry-agreements/details/amsterdam');
     expect(ianaRootUrl('xn--3ds443g')).toBe('https://www.iana.org/domains/root/db/xn--3ds443g.html');
+  });
+});
+
+describe('operatorNameTokens', () => {
+  it('keeps the words that identify the company and drops its legal form', () => {
+    expect(operatorNameTokens('Acme Registry, Inc.')).toEqual(['acme', 'registry']);
+    expect(operatorNameTokens('Acme Registry B.V.')).toEqual(['acme', 'registry']);
+    expect(operatorNameTokens('Acme Registry GmbH')).toEqual(['acme', 'registry']);
+    expect(operatorNameTokens('Acme Registry S.a.r.l')).toEqual(['acme', 'registry']);
+    expect(operatorNameTokens('Acme Registry S.à r.l.')).toEqual(['acme', 'registry']);
+    expect(operatorNameTokens('ACME REGISTRY LLC')).toEqual(['acme', 'registry']);
+  });
+
+  it('folds accents without splitting the word', () => {
+    expect(operatorNameTokens('Société Française du Nom Ltd')).toEqual(['societe', 'francaise', 'du', 'nom']);
+  });
+
+  it('keeps a name that is nothing but legal forms', () => {
+    expect(operatorNameTokens('Co. Ltd')).toEqual(['co', 'ltd']);
+  });
+});
+
+describe('operatorNameCloseness', () => {
+  it('is 1 for the same company under another legal form, and 0 with no word in common', () => {
+    expect(operatorNameCloseness('Acme Registry Inc.', 'Acme Registry B.V.')).toBe(1);
+    expect(operatorNameCloseness('Acme Registry Inc.', 'Globex GmbH')).toBe(0);
+    expect(operatorNameCloseness('', 'Acme')).toBe(0);
+  });
+
+  it('does not count a shared legal form as closeness', () => {
+    expect(operatorNameCloseness('Acme Inc.', 'Globex Inc.')).toBe(0);
+  });
+
+  it('is the share of distinct words both names have', () => {
+    expect(operatorNameCloseness('Acme Registry', 'Acme Registry Services')).toBeCloseTo(2 / 3);
+    expect(operatorNameCloseness('Acme Registry', 'Globex Registry')).toBeCloseTo(1 / 3);
+  });
+});
+
+describe('rankByOperatorName', () => {
+  const ops = [
+    { RyID: 'GLOBEX', Name: 'Globex Registry Ltd' },
+    { RyID: 'ACME-SVC', Name: 'Acme Registry Services LLC' },
+    { RyID: 'ACME-BV', Name: 'Acme Registry B.V.' },
+    { RyID: 'ACME-HOLD', Name: 'Acme Registry Holdings Europe' },
+    { RyID: 'OTHER', Name: 'Other Names Inc' },
+  ];
+  const rank = (target: string, opts?: { limit?: number; min?: number }) =>
+    rankByOperatorName(target, ops, (o) => o.Name, opts).map((o) => o.RyID);
+
+  it('offers the closest operators, best first, and no more than two', () => {
+    expect(rank('Acme Registry Inc.')).toEqual(['ACME-BV', 'ACME-SVC']);
+  });
+
+  it('leaves out an operator that only shares a common word', () => {
+    expect(rank('Acme Registry Inc.', { limit: 10 })).not.toContain('GLOBEX');
+    expect(rank('Initech Registry')).toEqual([]);
+  });
+
+  it('keeps the given order between equally close operators', () => {
+    expect(rank('Registry', { limit: 10 })).toEqual(['GLOBEX', 'ACME-BV']);
+    const twins = [{ Name: 'Acme Ltd' }, { Name: 'Acme Inc' }];
+    expect(rankByOperatorName('Acme GmbH', twins, (o) => o.Name)).toEqual(twins);
+  });
+
+  it('takes a limit and a threshold', () => {
+    expect(rank('Acme Registry Inc.', { limit: 1 })).toEqual(['ACME-BV']);
+    expect(rank('Acme Registry Inc.', { limit: 10, min: 0.3 })).toEqual(['ACME-BV', 'ACME-SVC', 'ACME-HOLD', 'GLOBEX']);
+  });
+
+  it('returns nothing when there is nothing to rank', () => {
+    expect(rankByOperatorName('Acme', [], (o: { Name: string }) => o.Name)).toEqual([]);
   });
 });

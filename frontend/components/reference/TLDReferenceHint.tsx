@@ -11,6 +11,12 @@ interface TLDReferenceHintProps {
   name: string;
   /** The name of the operator chosen for the TLD, to compare with ICANN's. */
   operatorName?: string;
+  /**
+   * Called when a warning appears, in place of the card scrolling itself into
+   * view: for a caller that has more to keep in view than the card, such as
+   * the button under it.
+   */
+  onWarning?: () => void;
 }
 
 /**
@@ -24,9 +30,9 @@ interface TLDReferenceHintProps {
  *
  * A warning is only worth having if it is seen, and the wizards show this in a
  * short scrolling area, so the card brings itself into view whenever it has
- * one to give.
+ * one to give, or tells the caller that asked to do the scrolling itself.
  */
-export function TLDReferenceHint({ name, operatorName }: TLDReferenceHintProps) {
+export function TLDReferenceHint({ name, operatorName, onWarning }: TLDReferenceHintProps) {
   const lookup = name.trim().toLowerCase();
   const { data } = useTLDReference(lookup, isReferenceLookupName(lookup));
 
@@ -41,8 +47,10 @@ export function TLDReferenceHint({ name, operatorName }: TLDReferenceHintProps) 
   const cardRef = useRef<HTMLDivElement>(null);
   const warning = ended || mismatch ? `${lookup}:${state}:${mismatch ? operatorName : ''}` : '';
   useEffect(() => {
-    if (warning) cardRef.current?.scrollIntoView?.({ block: 'nearest' });
-  }, [warning]);
+    if (!warning) return;
+    if (onWarning) onWarning();
+    else cardRef.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [warning, onWarning]);
 
   if (!source) return null;
 
