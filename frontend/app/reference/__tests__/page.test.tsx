@@ -296,6 +296,24 @@ describe('Reference Data page, Public Suffix List', () => {
     );
   });
 
+  it('says so when the list is left alone because today\'s request failed', async () => {
+    status.mockResolvedValue([gtlds, suffixes]);
+    refresh.mockResolvedValue({
+      startedAt: hoursAgo(0),
+      completedAt: hoursAgo(0),
+      sources: [
+        { source: 'icann-gtlds', outcome: 'unchanged' },
+        { source: 'public-suffix-list', outcome: 'skipped', error: 'already asked today, and that request failed' },
+      ],
+    });
+    show();
+
+    await userEvent.click(await screen.findByRole('button', { name: /Fetch now/ }));
+    await waitFor(() =>
+      expect(toast.success).toHaveBeenCalledWith(expect.stringContaining('that request failed; it is asked at most once a day'))
+    );
+  });
+
   it('does not count a skipped list among the sources a refresh could update', async () => {
     status.mockResolvedValue([gtlds, suffixes]);
     refresh.mockResolvedValue({

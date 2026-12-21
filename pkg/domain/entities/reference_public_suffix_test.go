@@ -192,6 +192,19 @@ func TestNewPublicSuffixFacts(t *testing.T) {
 		assert.Equal(t, "*.ck", f.Rules[0].Rule)
 	})
 
+	t.Run("a wildcard of the name's own is about the names below it", func(t *testing.T) {
+		f := NewPublicSuffixFacts("ck", []PublicSuffix{ck}, nil)
+		assert.False(t, f.Listed, "*.ck lists co.ck, not ck")
+		require.Len(t, f.Rules, 1, "and is still shown")
+
+		f = NewPublicSuffixFacts("kawasaki.jp", []PublicSuffix{rule("*.kawasaki.jp", "jp"), rule("jp", "jp")}, nil)
+		assert.False(t, f.Listed)
+		require.Len(t, f.Rules, 1)
+
+		f = NewPublicSuffixFacts("ck", []PublicSuffix{ck, rule("ck", "ck")}, nil)
+		assert.True(t, f.Listed, "a rule that names it lists it")
+	})
+
 	t.Run("an exception takes the name out", func(t *testing.T) {
 		f := NewPublicSuffixFacts("www.ck", []PublicSuffix{ck, www}, nil)
 		assert.False(t, f.Listed)

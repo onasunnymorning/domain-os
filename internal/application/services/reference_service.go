@@ -37,6 +37,10 @@ type ReferenceService struct {
 	// knows the requests that were answered.
 	mu          sync.Mutex
 	failedToday map[string]referenceFailure
+	// daily is held from the check that a once-a-day source was not asked
+	// today to the record of the request made, so that two refreshes in
+	// this process cannot both ask.
+	daily sync.Mutex
 }
 
 // referenceFailure is a request to a once-a-day source that failed.
@@ -142,7 +146,9 @@ func (s *ReferenceService) Status(ctx context.Context) ([]entities.ReferenceSour
 // source that is uploaded (entities.ReferenceSourceUploaded) is reported as
 // uploaded and never fetched; a source asked no more than once a day
 // (entities.ReferenceSourceDaily) that was already asked today is reported
-// as skipped, and no request is made. The decision to store is the
+// as skipped, and no request is made (when today's request failed, the
+// source's error says so and the run does not fail for it). The decision to
+// store is the
 // repository's, under the source's lock (entities.ErrReferenceStale means
 // "nothing newer": the fetch is recorded and the source reported
 // unchanged); the stored status read here only lets the publisher answer
@@ -186,11 +192,22 @@ func (s *ReferenceService) refreshSource(ctx context.Context, source string) (qu
 		return r, nil
 	}
 	if entities.ReferenceSourceDaily(source) {
-		if done, err := s.askedToday(source, stored); done {
-			if err != nil {
-				return r, err
-			}
+		// One refresh at a time from here to the record of its request: a
+		// second one waits, reads what the first stored and is skipped.
+		s.daily.Lock()
+		defer s.daily.Unlock()
+		if stored, err = s.repo.SourceStatus(ctx, source); err != nil {
+			return r, fmt.Errorf("read the stored status: %w", err)
+		}
+		r.Status = stored
+		if done, failed := s.askedToday(source, stored); done {
+			// Skipped either way. A request that failed today is said on
+			// the source and does not fail the run: failing it would fail
+			// every refresh until tomorrow, and every retry of the schedule.
 			r.Outcome = queries.ReferenceSkipped
+			if failed != nil {
+				r.Error = failed.Error()
+			}
 			return r, nil
 		}
 	}
@@ -229,7 +246,7 @@ func (s *ReferenceService) refreshSource(ctx context.Context, source string) (qu
 		err = fmt.Errorf("%w: %s", entities.ErrReferenceSourceUnknown, source)
 	}
 	if entities.ReferenceSourceDaily(source) {
-		s.noteAsked(source, err)
+		s.noteAsked(ctx, source, err)
 	}
 
 	switch {
@@ -255,7 +272,8 @@ func (s *ReferenceService) refreshSource(ctx context.Context, source string) (qu
 // by anyone: the stored fetch time says so for a request that was answered
 // (by this process, the worker's or another node's), and this process
 // remembers its own request that failed. done is true when no request may be
-// made; err is then that failure, or nil when today's request was answered.
+// made; err is then that failure (entities.ErrReferenceAskedToday), or nil
+// when today's request was answered.
 func (s *ReferenceService) askedToday(source string, stored *entities.ReferenceSetStatus) (done bool, err error) {
 	now := s.now()
 	if stored != nil && entities.ReferenceAskedOnDay(stored.FetchedAt, now) {
@@ -272,11 +290,17 @@ func (s *ReferenceService) askedToday(source string, stored *entities.ReferenceS
 // noteAsked records how today's request to a once-a-day source ended. An
 // answer (a new list, the same list, or "not modified") is in the stored
 // fetch time; a failure is kept here so a retry does not ask again today.
-func (s *ReferenceService) noteAsked(source string, err error) {
+// A refresh its caller gave up on (ctx cancelled or out of time) is not
+// kept: it says nothing about the publisher, and keeping it would shut the
+// source for the day because somebody closed a browser tab.
+func (s *ReferenceService) noteAsked(ctx context.Context, source string, err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if err == nil || errors.Is(err, entities.ErrReferenceNotModified) || errors.Is(err, entities.ErrReferenceStale) {
 		delete(s.failedToday, source)
+		return
+	}
+	if ctx.Err() != nil {
 		return
 	}
 	s.failedToday[source] = referenceFailure{at: s.now(), err: err}

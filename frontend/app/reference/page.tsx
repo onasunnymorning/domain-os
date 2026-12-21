@@ -67,9 +67,13 @@ function describeRefresh(result: ReferenceRefreshResult): { failed: boolean; tex
     (s) => s.outcome !== "disabled" && s.outcome !== "deferred" && s.outcome !== "uploaded" && s.outcome !== "skipped",
   ).length;
   // Said plainly: the list was not asked, so "nothing newer" would claim more than is known.
-  const skipped = result.sources.some((s) => s.source === PUBLIC_SUFFIX_LIST_SOURCE && s.outcome === "skipped")
-    ? ` The ${PUBLIC_SUFFIX_LIST_LABEL} was already asked for today, so it was not asked again.`
-    : "";
+  // A request that failed today is not repeated either, and the source says so in its error.
+  const left = result.sources.find((s) => s.source === PUBLIC_SUFFIX_LIST_SOURCE && s.outcome === "skipped");
+  const skipped = !left
+    ? ""
+    : left.error
+      ? ` The ${PUBLIC_SUFFIX_LIST_LABEL} was asked for earlier today and that request failed; it is asked at most once a day, so it will be asked again tomorrow.`
+      : ` The ${PUBLIC_SUFFIX_LIST_LABEL} was already asked for today, so it was not asked again.`;
   if (considered === 0) {
     return {
       failed: false,

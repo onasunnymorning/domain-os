@@ -241,7 +241,7 @@ export function TLDCreateDialog({ open, onOpenChange, defaultRyId, defaultName }
   const createdReference =
     state.step === 'done' && reference && reference.name === state.createdName ? reference : null;
   const createdZones = createdReference?.publicSuffix?.zones ?? [];
-  const { data: registryTlds } = useAllTLDNames(open && createdZones.length > 0);
+  const { data: registryTlds, isError: registryTldsFailed } = useAllTLDNames(open && createdZones.length > 0);
   const suggestedType =
     reference && reference.name === currentName && !currentName.includes('.') ? reference.suggestedType ?? null : null;
   const effectiveType: ReferenceTLDType | null = currentName.includes('.')
@@ -633,7 +633,12 @@ export function TLDCreateDialog({ open, onOpenChange, defaultRyId, defaultName }
                 </div>
 
                 {createdReference && (
-                  <PublicSuffixZoneOffers reference={createdReference} registryTlds={registryTlds} onCreate={startOver} />
+                  <PublicSuffixZoneOffers
+                    reference={createdReference}
+                    registryTlds={registryTlds}
+                    registryTldsFailed={registryTldsFailed}
+                    onCreate={startOver}
+                  />
                 )}
 
                 {/* Warning about import vs phases */}

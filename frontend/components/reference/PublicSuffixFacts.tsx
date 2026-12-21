@@ -234,8 +234,14 @@ export function PublicSuffixHint({ reference, registryTlds }: PublicSuffixHintPr
 interface PublicSuffixZoneOffersProps {
   /** The lookup's answer for the TLD that was just created. */
   reference: TLDReference;
-  /** The registry's own TLD names: a zone among them is marked, not offered. */
+  /**
+   * The registry's own TLD names: a zone among them is marked, not offered.
+   * Undefined while they are not known (still loading, or not readable):
+   * nothing is offered then, since any zone might be one the registry has.
+   */
   registryTlds?: readonly string[];
+  /** True when the registry's TLD names could not be read. */
+  registryTldsFailed?: boolean;
   /** Starts the wizard again for one zone. Nothing is created until it is submitted there. */
   onCreate: (zone: string) => void;
 }
@@ -246,10 +252,26 @@ interface PublicSuffixZoneOffersProps {
  * registry already runs is marked and not offered again. Nothing is created
  * from here: a button only opens the wizard with the name filled in.
  */
-export function PublicSuffixZoneOffers({ reference, registryTlds, onCreate }: PublicSuffixZoneOffersProps) {
+export function PublicSuffixZoneOffers({ reference, registryTlds, registryTldsFailed = false, onCreate }: PublicSuffixZoneOffersProps) {
   const list = reference.publicSuffixList;
   const zones = reference.publicSuffix?.zones ?? [];
   if (!list || reference.name.includes('.') || zones.length === 0) return null;
+  if (!registryTlds) {
+    // Which zones the registry has is not known: offering one it has would
+    // only end in a refusal, so none is offered.
+    return (
+      <div className="space-y-2 rounded-lg border border-border/60 bg-muted/30 p-3">
+        <p className="text-xs text-foreground/80">
+          The {PUBLIC_SUFFIX_LIST_LABEL} knows {plural(zones.length, 'second-level zone', 'second-level zones')} under{' '}
+          <span className="font-mono">.{reference.name}</span>.{' '}
+          {registryTldsFailed
+            ? 'Which of them this registry already has could not be read, so none is offered here. They are listed on the TLD\'s page.'
+            : 'Checking which of them this registry already has.'}
+        </p>
+        <ReferenceSourceLine status={list} />
+      </div>
+    );
+  }
   const { here, missing } = splitZonesByRegistry(zones, registryTlds);
   const offered = missing.slice(0, WIZARD_ZONES);
 

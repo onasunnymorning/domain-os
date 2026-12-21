@@ -38,9 +38,10 @@ var (
 	// ErrPublicSuffixListEmpty refuses a list whose ICANN section holds no
 	// rule: it would replace everything stored with nothing.
 	ErrPublicSuffixListEmpty = errors.New("the Public Suffix List's ICANN section has no rules")
-	// ErrReferenceAskedToday is a refresh's answer for a source that is asked
-	// no more than once a day (ReferenceSourceDaily) and whose request today
-	// failed: it is not asked again until tomorrow.
+	// ErrReferenceAskedToday says why a source that is asked no more than
+	// once a day (ReferenceSourceDaily) is left alone after its request
+	// today failed: it is not asked again until tomorrow. A refresh reports
+	// it on the source, which is skipped; it does not fail the run.
 	ErrReferenceAskedToday = errors.New("the reference data source was already asked today")
 )
 
@@ -281,13 +282,14 @@ func (s *PublicSuffixSet) Status() ReferenceSetStatus {
 
 // PublicSuffixFacts is what the Public Suffix List says about one name.
 type PublicSuffixFacts struct {
-	// Listed is true when the list has the name as a suffix: by a rule of
-	// its own, or by the wildcard of the name above it, and with no
-	// exception taking it out.
+	// Listed is true when the list has the name as a suffix: by a rule that
+	// names it, or by the wildcard of the name above it, and with no
+	// exception taking it out. A wildcard of the name's own (*.ck for ck) is
+	// about the names below it and does not list the name itself.
 	Listed bool `json:"listed"`
-	// Rules are the rules that decide: the name's own, and the wildcard of
-	// the name above it when there is one. Empty for a name the list does
-	// not mention.
+	// Rules are the rules about the name: its own, whatever their kind, and
+	// the wildcard of the name above it when there is one. Empty for a name
+	// the list does not mention.
 	Rules []PublicSuffix `json:"rules"`
 	// Zones are the second-level zones the list has under a top-level
 	// domain, by name, without their comments. Empty for a name that is not
@@ -307,17 +309,20 @@ func NewPublicSuffixFacts(name string, candidates, zones []PublicSuffix) *Public
 		parent = name[dot+1:]
 	}
 	facts := &PublicSuffixFacts{Rules: []PublicSuffix{}, Zones: []PublicSuffix{}}
-	excepted := false
+	listed, excepted := false, false
 	for _, r := range candidates {
 		switch {
 		case r.Suffix == name:
 			facts.Rules = append(facts.Rules, r)
+			// The name's own wildcard is about the names below it.
+			listed = listed || r.Kind == PublicSuffixNormal
 			excepted = excepted || r.Kind == PublicSuffixException
 		case parent != "" && r.Suffix == parent && r.Kind == PublicSuffixWildcard:
 			facts.Rules = append(facts.Rules, r)
+			listed = true
 		}
 	}
-	facts.Listed = len(facts.Rules) > 0 && !excepted
+	facts.Listed = listed && !excepted
 	for _, z := range zones {
 		z.Comment = ""
 		facts.Zones = append(facts.Zones, z)

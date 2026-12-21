@@ -3,6 +3,7 @@ package services
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"sort"
 	"testing"
@@ -194,7 +195,7 @@ func TestReferenceService_PublicSuffixListOnceADay(t *testing.T) {
 		assert.Equal(t, 2, fetcher.suffixCalls)
 	})
 
-	t.Run("a request that failed is not repeated that day, and stays a failure", func(t *testing.T) {
+	t.Run("a request that failed is not repeated that day, and does not fail the day's other refreshes", func(t *testing.T) {
 		svc, repo, fetcher, now := newSuffixService(t)
 		fetcher.suffixErr = entities.ErrReferenceFetch
 		result, err := svc.Refresh(ctx)
@@ -204,9 +205,11 @@ func TestReferenceService_PublicSuffixListOnceADay(t *testing.T) {
 		// Temporal retries the activity five minutes later.
 		*now = referenceNow.Add(5 * time.Minute)
 		result, err = svc.Refresh(ctx)
-		require.ErrorIs(t, err, entities.ErrReferenceAskedToday)
-		require.ErrorIs(t, err, entities.ErrReferenceFetch, "the failure it repeats is the one that happened")
-		assert.Equal(t, queries.ReferenceFailed, suffixOutcome(t, result).Outcome, "a retry does not turn a failure into a skip")
+		require.NoError(t, err, "the retry is not failed by a source it may not ask")
+		again := suffixOutcome(t, result)
+		assert.Equal(t, queries.ReferenceSkipped, again.Outcome)
+		assert.Contains(t, again.Error, entities.ErrReferenceAskedToday.Error(), "and says why it was left alone")
+		assert.Contains(t, again.Error, entities.ErrReferenceFetch.Error(), "with the failure that happened")
 		assert.Equal(t, 1, fetcher.suffixCalls, "and it made no second request")
 
 		// Tomorrow it is asked again.
@@ -217,6 +220,22 @@ func TestReferenceService_PublicSuffixListOnceADay(t *testing.T) {
 		assert.Equal(t, queries.ReferenceRefreshed, suffixOutcome(t, result).Outcome)
 		assert.Equal(t, 2, fetcher.suffixCalls)
 		assert.NotNil(t, repo.suffixSet)
+	})
+
+	t.Run("a refresh its caller gave up on does not shut the source for the day", func(t *testing.T) {
+		svc, _, fetcher, _ := newSuffixService(t)
+		gone, cancel := context.WithCancel(ctx)
+		cancel()
+		fetcher.suffixErr = fmt.Errorf("%w: %w", entities.ErrReferenceFetch, context.Canceled)
+		result, err := svc.Refresh(gone)
+		require.Error(t, err)
+		assert.Equal(t, queries.ReferenceFailed, suffixOutcome(t, result).Outcome)
+
+		fetcher.suffixErr = nil
+		result, err = svc.Refresh(ctx)
+		require.NoError(t, err)
+		assert.Equal(t, queries.ReferenceRefreshed, suffixOutcome(t, result).Outcome, "the next caller is served")
+		assert.Equal(t, 2, fetcher.suffixCalls)
 	})
 
 	t.Run("a malformed list leaves what is stored", func(t *testing.T) {
@@ -333,7 +352,7 @@ func TestReferenceService_LookupPublicSuffix(t *testing.T) {
 
 		ref, err = svc.LookupTLD(ctx, "ck")
 		require.NoError(t, err)
-		assert.True(t, ref.PublicSuffix.Listed)
+		assert.False(t, ref.PublicSuffix.Listed, "*.ck is about the names under ck")
 		assert.Equal(t, entities.PublicSuffixWildcard, ref.PublicSuffix.Rules[0].Kind)
 		assert.Empty(t, ref.PublicSuffix.Zones, "every name under ck is a zone, so none is listed")
 	})

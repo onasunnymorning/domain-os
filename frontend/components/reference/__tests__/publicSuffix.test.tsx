@@ -148,7 +148,7 @@ describe('TLDEcosystemCard, Public Suffix List', () => {
 describe('PublicSuffixFacts', () => {
   it('explains a wildcard and the exception to it', () => {
     const ck = rule('*.ck', 'wildcard');
-    const { unmount } = render(<PublicSuffixFacts reference={about('ck', { publicSuffix: { listed: true, rules: [ck], zones: [] } })} />);
+    const { unmount } = render(<PublicSuffixFacts reference={about('ck', { publicSuffix: { listed: false, rules: [ck], zones: [] } })} />);
     expect(screen.getByText('*.ck: every name directly under .ck is a suffix')).toBeInTheDocument();
     unmount();
 
@@ -239,6 +239,16 @@ describe('PublicSuffixZoneOffers', () => {
   it('offers nothing when the registry has every zone', () => {
     render(<PublicSuffixZoneOffers reference={uk} registryTlds={['ac.uk', 'co.uk', 'gov.uk']} onCreate={vi.fn()} />);
     expect(screen.getByText(/This registry already has all of them/)).toBeInTheDocument();
+    expect(screen.queryByRole('button')).not.toBeInTheDocument();
+  });
+
+  it('offers nothing while the registry\'s own TLDs are not known, since any zone might be one it has', () => {
+    const { rerender } = render(<PublicSuffixZoneOffers reference={uk} onCreate={vi.fn()} />);
+    expect(screen.getByText(/Checking which of them this registry already has/)).toBeInTheDocument();
+    expect(screen.queryByRole('button')).not.toBeInTheDocument();
+
+    rerender(<PublicSuffixZoneOffers reference={uk} registryTldsFailed onCreate={vi.fn()} />);
+    expect(screen.getByText(/could not be read, so none is offered here/)).toBeInTheDocument();
     expect(screen.queryByRole('button')).not.toBeInTheDocument();
   });
 
