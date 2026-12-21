@@ -272,7 +272,6 @@ export default function RegistryOperatorDetailPage({ params }: Props) {
                     <Button variant="outline" size="sm" className="mt-4" onClick={() => setTldCreateOpen(true)}>
                       Create First TLD
                     </Button>
-                    <TLDCreateDialog open={tldCreateOpen} onOpenChange={setTldCreateOpen} defaultRyId={ryid} />
                   </div>
                 )}
               </CardContent>
@@ -280,6 +279,10 @@ export default function RegistryOperatorDetailPage({ params }: Props) {
           </>
         ) : null}
       </div>
+
+      {/* Outside the empty state that opens it: creating the first TLD ends
+          that state, and the wizard still has its last step to show. */}
+      <TLDCreateDialog open={tldCreateOpen} onOpenChange={setTldCreateOpen} defaultRyId={ryid} />
     </DashboardLayout>
   );
 }
