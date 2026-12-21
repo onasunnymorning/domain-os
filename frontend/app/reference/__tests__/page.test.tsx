@@ -238,3 +238,114 @@ describe('Reference Data page, 2026 round applications', () => {
     expect(screen.getByText('New gTLD · Brand')).toBeInTheDocument();
   });
 });
+
+describe('Reference Data page, Public Suffix List', () => {
+  const suffixes: ReferenceSourceStatus = {
+    source: 'public-suffix-list',
+    enabled: true,
+    stored: {
+      source: 'public-suffix-list',
+      generatedAt: hoursAgo(60),
+      fetchedAt: hoursAgo(2),
+      url: 'https://publicsuffix.org/list/public_suffix_list.dat',
+      entries: 6953,
+    },
+  };
+
+  it('has a row for the source that calls it a community list, with its age and entries', async () => {
+    status.mockResolvedValue([gtlds, suffixes]);
+    show();
+
+    const row = await screen.findByRole('row', { name: /Public Suffix List \(community list\)/ });
+    expect(within(row).getByText(/Kept up by volunteers, not by ICANN or IANA/)).toBeInTheDocument();
+    expect(within(row).getByText(/Volunteers at publicsuffix\.org/)).toBeInTheDocument();
+    expect(within(row).getByText('public_suffix_list.dat')).toBeInTheDocument();
+    expect(within(row).getByText('Fetched at most once a day')).toBeInTheDocument();
+    expect(within(row).getByText('3 days ago')).toBeInTheDocument();
+    expect(within(row).getByText('about 2 hours ago')).toBeInTheDocument();
+    expect(within(row).getByText('6,953')).toBeInTheDocument();
+    expect(row.textContent).not.toMatch(/authoritative/i);
+  });
+
+  it('shows the source as turned off, or never fetched', async () => {
+    status.mockResolvedValue([gtlds, { source: 'public-suffix-list', enabled: false, stored: null }]);
+    show();
+
+    const row = await screen.findByRole('row', { name: /Public Suffix List \(community list\)/ });
+    expect(within(row).getByText('Turned off')).toBeInTheDocument();
+    expect(within(row).getByText('never fetched')).toBeInTheDocument();
+  });
+
+  it('says plainly that the list was not asked again when a refresh skips it', async () => {
+    status.mockResolvedValue([gtlds, suffixes]);
+    refresh.mockResolvedValue({
+      startedAt: hoursAgo(0),
+      completedAt: hoursAgo(0),
+      sources: [
+        { source: 'icann-gtlds', outcome: 'unchanged' },
+        { source: 'public-suffix-list', outcome: 'skipped', status: suffixes.stored ?? undefined },
+      ],
+    });
+    show();
+
+    await userEvent.click(await screen.findByRole('button', { name: /Fetch now/ }));
+    await waitFor(() =>
+      expect(toast.success).toHaveBeenCalledWith(
+        'Nothing newer has been published. The stored data is current. The Public Suffix List (community list) was already asked for today, so it was not asked again.'
+      )
+    );
+  });
+
+  it('does not count a skipped list among the sources a refresh could update', async () => {
+    status.mockResolvedValue([gtlds, suffixes]);
+    refresh.mockResolvedValue({
+      startedAt: hoursAgo(0),
+      completedAt: hoursAgo(0),
+      sources: [
+        { source: 'icann-gtlds', outcome: 'refreshed' },
+        { source: 'public-suffix-list', outcome: 'skipped' },
+      ],
+    });
+    show();
+
+    await userEvent.click(await screen.findByRole('button', { name: /Fetch now/ }));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith(expect.stringMatching(/^1 of 1 source updated\. The Public Suffix List/)));
+  });
+
+  it('counts the list when it was fetched', async () => {
+    status.mockResolvedValue([gtlds, suffixes]);
+    refresh.mockResolvedValue({
+      startedAt: hoursAgo(0),
+      completedAt: hoursAgo(0),
+      sources: [
+        { source: 'icann-gtlds', outcome: 'unchanged' },
+        { source: 'public-suffix-list', outcome: 'refreshed' },
+      ],
+    });
+    show();
+
+    await userEvent.click(await screen.findByRole('button', { name: /Fetch now/ }));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('1 of 2 sources updated.'));
+  });
+
+  it('looks up a zone below a TLD and says whether the list has it', async () => {
+    status.mockResolvedValue([gtlds, suffixes]);
+    lookupTLD.mockResolvedValue({
+      name: 'co.uk',
+      gtldContract: null,
+      icannGtlds: gtlds.stored,
+      publicSuffixList: suffixes.stored,
+      publicSuffix: { listed: true, rules: [{ rule: 'co.uk', suffix: 'co.uk', tld: 'uk', kind: 'normal' }], zones: [] },
+    });
+    show();
+
+    await userEvent.type(await screen.findByRole('textbox', { name: 'TLD name' }), 'co.uk');
+    expect(await screen.findByText('Listed')).toBeInTheDocument();
+    expect(lookupTLD).toHaveBeenCalledWith('co.uk');
+    expect(screen.getByRole('heading', { name: 'Public Suffix List (community list)' })).toBeInTheDocument();
+    expect(screen.getByText(/zone below a top-level domain/)).toBeInTheDocument();
+    expect(screen.queryByText(/not in ICANN/i)).not.toBeInTheDocument();
+    // The cookie warning is for a zone this registry runs; a lookup is of any name.
+    expect(screen.queryByText(/isolate cookies/)).not.toBeInTheDocument();
+  });
+});

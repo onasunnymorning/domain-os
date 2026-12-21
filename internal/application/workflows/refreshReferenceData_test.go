@@ -1,11 +1,14 @@
 package workflows
 
 import (
+	"context"
 	"errors"
 	"testing"
 
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/suite"
+	"go.temporal.io/sdk/activity"
+	"go.temporal.io/sdk/converter"
 	"go.temporal.io/sdk/testsuite"
 	"go.temporal.io/sdk/workflow"
 
@@ -103,6 +106,52 @@ func (s *RefreshReferenceDataWorkflowTestSuite) Test_RefreshReferenceData_RunFro
 	s.Require().NoError(s.env.GetWorkflowResult(&result))
 	s.Equal(1, result.Refreshed)
 	s.Equal([]string{"1 of 4 sources refreshed"}, result.Notes)
+}
+
+// The Public Suffix List rides the first activity. On a run that finds it
+// already asked today it comes back skipped, which is neither a refresh nor
+// a failure.
+func (s *RefreshReferenceDataWorkflowTestSuite) Test_RefreshReferenceData_PublicSuffixListSkipped() {
+	sources := files()
+	sources.Sources = append(sources.Sources,
+		queries.ReferenceSourceRefresh{Source: "icann-gtld-applications", Outcome: queries.ReferenceUploaded},
+		queries.ReferenceSourceRefresh{Source: "public-suffix-list", Outcome: queries.ReferenceSkipped})
+	s.env.OnActivity("RefreshReferenceData", mock.Anything, mock.Anything).Return(sources, nil).Once()
+	s.env.OnActivity("RefreshRootRDAP", mock.Anything, mock.Anything).Return(queries.ReferenceSourceRefresh{Source: "iana-rdap", Outcome: queries.ReferenceUnchanged}, nil).Once()
+
+	s.env.ExecuteWorkflow(RefreshReferenceData, RefreshReferenceDataParams{})
+	s.Require().True(s.env.IsWorkflowCompleted())
+	s.Require().NoError(s.env.GetWorkflowError())
+	var result RefreshReferenceDataResult
+	s.Require().NoError(s.env.GetWorkflowResult(&result))
+	s.Require().Len(result.Sources, 6)
+	s.Equal("public-suffix-list", result.Sources[5].Source)
+	s.Equal(queries.ReferenceSkipped, result.Sources[5].Outcome)
+	s.Equal(1, result.Refreshed)
+	s.Equal(0, result.Failed)
+	s.Equal([]string{"1 of 6 sources refreshed"}, result.Notes)
+	s.env.AssertExpectations(s.T())
+}
+
+// The list is one more source of the first activity, so the workflow makes
+// the same two activity calls it made before the list existed: a run in
+// flight when the worker is upgraded replays with no new command.
+func (s *RefreshReferenceDataWorkflowTestSuite) Test_RefreshReferenceData_PublicSuffixListAddsNoActivity() {
+	sources := files()
+	sources.Sources = append(sources.Sources, queries.ReferenceSourceRefresh{Source: "public-suffix-list", Outcome: queries.ReferenceRefreshed})
+	var called []string
+	s.env.SetOnActivityStartedListener(func(info *activity.Info, _ context.Context, _ converter.EncodedValues) {
+		called = append(called, info.ActivityType.Name)
+	})
+	s.env.OnActivity("RefreshReferenceData", mock.Anything, mock.Anything).Return(sources, nil)
+	s.env.OnActivity("RefreshRootRDAP", mock.Anything, mock.Anything).Return(queries.ReferenceSourceRefresh{Source: "iana-rdap", Outcome: queries.ReferenceUnchanged}, nil)
+
+	s.env.ExecuteWorkflow(RefreshReferenceData, RefreshReferenceDataParams{})
+	s.Require().NoError(s.env.GetWorkflowError())
+	s.Equal([]string{"RefreshReferenceData", "RefreshRootRDAP"}, called)
+	var result RefreshReferenceDataResult
+	s.Require().NoError(s.env.GetWorkflowResult(&result))
+	s.Equal(2, result.Refreshed)
 }
 
 func TestRefreshReferenceDataWorkflowTestSuite(t *testing.T) {

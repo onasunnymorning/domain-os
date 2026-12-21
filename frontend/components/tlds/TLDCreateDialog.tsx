@@ -2,12 +2,13 @@
 
 import { useReducer, useRef, useEffect, useState, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
-import { useCreateTLD } from '@/lib/hooks/useTLDs';
+import { useAllTLDNames, useCreateTLD } from '@/lib/hooks/useTLDs';
 import { useAllRegistryOperators, useRegistryOperator } from '@/lib/hooks/useRegistryOperators';
 import { useDebounce } from '@/lib/hooks/useDebounce';
 import { useTLDReference } from '@/lib/hooks/useReference';
 import type { ReferenceTLDType } from '@/lib/api/reference';
-import { guessTLDType, isReferenceLookupName, tldTypeLabel } from '@/lib/utils/reference';
+import { canLookUpReference, guessTLDType, tldTypeLabel } from '@/lib/utils/reference';
+import { PublicSuffixZoneOffers } from '@/components/reference/PublicSuffixFacts';
 import { TLDReferenceHint } from '@/components/reference/TLDReferenceHint';
 import { TLDOperatorStep } from './TLDOperatorStep';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
@@ -232,7 +233,15 @@ export function TLDCreateDialog({ open, onOpenChange, defaultRyId, defaultName }
   // that arrives late is seen, and can be overruled, before it is used.
   const [typeChoice, setTypeChoice] = useState<ReferenceTLDType | null>(null);
   const currentName = state.step === 'name' ? nameInput.trim().toLowerCase() : state.name;
-  const { data: reference } = useTLDReference(referenceName, isReferenceLookupName(referenceName));
+  const { data: reference } = useTLDReference(referenceName, canLookUpReference(referenceName));
+
+  // Once a TLD is created, the second-level zones the Public Suffix List (a
+  // community list) knows under it are offered, each through this wizard
+  // again. The registry's own TLD names say which of them it already has.
+  const createdReference =
+    state.step === 'done' && reference && reference.name === state.createdName ? reference : null;
+  const createdZones = createdReference?.publicSuffix?.zones ?? [];
+  const { data: registryTlds } = useAllTLDNames(open && createdZones.length > 0);
   const suggestedType =
     reference && reference.name === currentName && !currentName.includes('.') ? reference.suggestedType ?? null : null;
   const effectiveType: ReferenceTLDType | null = currentName.includes('.')
@@ -301,6 +310,17 @@ export function TLDCreateDialog({ open, onOpenChange, defaultRyId, defaultName }
       dispatch({ type: 'SET_OPERATOR', ryid: presetRyId, label: presetLabel, operatorName: presetName });
     }
   }, [nameInput, presetRyId, presetLabel, presetName]);
+
+  // Starts over with a name filled in. Nothing is created: the name is still
+  // confirmed, the operator still chosen and the defaults still accepted.
+  const startOver = useCallback((name: string = '') => {
+    dispatch({ type: 'RESET' });
+    setNameInput(name);
+    setNameError(null);
+    setTypeChoice(null);
+    setCreateRegistrars(true);
+    setAllowEscrow(true);
+  }, []);
 
   const handleOperatorChosen = useCallback(({ ryid, name }: { ryid: string; name: string }) => {
     dispatch({ type: 'SET_OPERATOR', ryid, label: `${ryid} — ${name}`, operatorName: name });
@@ -604,20 +624,17 @@ export function TLDCreateDialog({ open, onOpenChange, defaultRyId, defaultName }
                   <Button
                     size="sm"
                     variant="outline"
-                    onClick={() => {
-                      dispatch({ type: 'RESET' });
-                      setNameInput('');
-                      setNameError(null);
-                      setTypeChoice(null);
-                      setCreateRegistrars(true);
-                      setAllowEscrow(true);
-                    }}
+                    onClick={() => startOver()}
                     className="gap-1.5"
                   >
                     <RotateCcw className="h-3.5 w-3.5" />
                     Create another TLD
                   </Button>
                 </div>
+
+                {createdReference && (
+                  <PublicSuffixZoneOffers reference={createdReference} registryTlds={registryTlds} onCreate={startOver} />
+                )}
 
                 {/* Warning about import vs phases */}
                 <div className="flex gap-2 items-start rounded-lg border border-warning/30 bg-warning/5 px-3 py-2">

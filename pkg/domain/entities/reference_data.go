@@ -27,7 +27,7 @@ const (
 // ReferenceSources lists every source this version knows, in the order a
 // refresh fetches them and a status reports them.
 func ReferenceSources() []string {
-	return []string{ReferenceSourceICANNGTLDs, ReferenceSourceIANATLDs, ReferenceSourceIANARDAPBootstrap, ReferenceSourceIANARDAP, ReferenceSourceICANNGTLDApplications}
+	return []string{ReferenceSourceICANNGTLDs, ReferenceSourceIANATLDs, ReferenceSourceIANARDAPBootstrap, ReferenceSourceIANARDAP, ReferenceSourceICANNGTLDApplications, ReferenceSourcePublicSuffixList}
 }
 
 var (
@@ -64,6 +64,10 @@ type ReferenceSetStatus struct {
 	// Rejected counts the entries of the fetched file left out of the
 	// stored set.
 	Rejected int `json:"rejected,omitempty"`
+	// ETag is the validator the publisher's server gave with what is stored,
+	// for the sources fetched with one. It is sent back to that server and
+	// to nobody else.
+	ETag string `json:"-"`
 }
 
 // Supersedes reports whether a fetched set should replace the stored one:
@@ -221,7 +225,8 @@ func (s *GTLDContractSet) Status() ReferenceSetStatus {
 // never fetched leaves its status nil too, which is how a caller tells "not
 // a contracted gTLD" from "not known yet".
 type TLDReference struct {
-	// Name is the TLD as an A-label.
+	// Name is the name looked up, as an A-label: a TLD, or a zone below one
+	// (co.uk), about which only the Public Suffix List says anything.
 	Name string `json:"name"`
 	// GTLDContract is the entry of ICANN's gtlds.json, nil when the TLD is
 	// not listed there.
@@ -248,6 +253,16 @@ type TLDReference struct {
 	// ICANNGTLDApplications is the freshness of the uploaded applications,
 	// nil when never uploaded. Its times are the upload's.
 	ICANNGTLDApplications *ReferenceSetStatus `json:"icannGtldApplications"`
+	// PublicSuffix is what the Public Suffix List says about the name:
+	// whether it is listed, by which rule, and for a top-level domain the
+	// second-level zones listed under it. Nil when the list was never
+	// fetched. The list is a community list, not an authority (ADR 0027
+	// decision 9), and it is the one source that also answers for a name
+	// that is not top-level, such as co.uk.
+	PublicSuffix *PublicSuffixFacts `json:"publicSuffix"`
+	// PublicSuffixList is the freshness of the Public Suffix List, nil when
+	// never fetched.
+	PublicSuffixList *ReferenceSetStatus `json:"publicSuffixList"`
 	// SuggestedType is the TLD type the sources suggest (SuggestTLDType),
 	// empty when they suggest none. A suggestion: the administrator decides.
 	SuggestedType TLDType `json:"suggestedType,omitempty"`

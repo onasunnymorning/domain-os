@@ -24,6 +24,7 @@ type fakeReferenceRepo struct {
 	marked    []time.Time
 	fakeRootStore
 	fakeApplicationsStore
+	fakePublicSuffixStore
 }
 
 func (r *fakeReferenceRepo) ReplaceGTLDContracts(_ context.Context, set *entities.GTLDContractSet) error {
@@ -57,7 +58,11 @@ func (r *fakeReferenceRepo) ListGTLDOperators(_ context.Context, q queries.ListR
 	return []entities.ReferenceOperator{{Name: "searched:" + q.Search}}, nil
 }
 
-func (r *fakeReferenceRepo) MarkFetched(_ context.Context, _ string, at time.Time) error {
+func (r *fakeReferenceRepo) MarkFetched(_ context.Context, source string, at time.Time) error {
+	if source == entities.ReferenceSourcePublicSuffixList {
+		r.markSuffixesFetched(at)
+		return nil
+	}
 	r.marked = append(r.marked, at)
 	if r.gtlds != nil {
 		r.gtlds.FetchedAt = at
@@ -71,6 +76,9 @@ func (r *fakeReferenceRepo) SourceStatus(_ context.Context, source string) (*ent
 	}
 	if source == entities.ReferenceSourceICANNGTLDApplications {
 		return r.applicationsStatus(), nil
+	}
+	if source == entities.ReferenceSourcePublicSuffixList {
+		return r.suffixesStatus(), nil
 	}
 	if source != entities.ReferenceSourceICANNGTLDs {
 		return r.rootStatus(source), nil
@@ -106,9 +114,13 @@ type fakeReferenceFetcher struct {
 	calls       int
 	sawStored   *entities.ReferenceSetStatus
 	fakeRootFetcher
+	fakePublicSuffixFetcher
 }
 
 func (f *fakeReferenceFetcher) Enabled(source string) bool {
+	if source == entities.ReferenceSourcePublicSuffixList {
+		return f.suffixes
+	}
 	if source != entities.ReferenceSourceICANNGTLDs {
 		return f.iana
 	}
@@ -243,6 +255,7 @@ func TestReferenceService_Refresh(t *testing.T) {
 type staleFetcher struct {
 	generatedAt time.Time
 	fakeRootFetcher
+	fakePublicSuffixFetcher
 }
 
 func (f *staleFetcher) Enabled(source string) bool {
@@ -317,9 +330,11 @@ func TestReferenceService_LookupTLD(t *testing.T) {
 		assert.NotNil(t, ref.ICANNGTLDs, "fetched, and not listed")
 	})
 
-	t.Run("not a TLD", func(t *testing.T) {
-		_, err := svc.LookupTLD(ctx, "co.uk")
-		assert.ErrorIs(t, err, entities.ErrReferenceEntryInvalid)
+	t.Run("not a domain name", func(t *testing.T) {
+		for _, name := range []string{"co..uk", "two words", " "} {
+			_, err := svc.LookupTLD(ctx, name)
+			assert.ErrorIs(t, err, entities.ErrReferenceEntryInvalid, name)
+		}
 	})
 
 	t.Run("a read failure is an error, not an empty answer", func(t *testing.T) {
