@@ -1,6 +1,7 @@
 package config
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -13,12 +14,34 @@ import (
 // requests.
 type Reference struct {
 	// GTLDsURL is ICANN's gtlds.json; empty when the source is off.
-	GTLDsURL        string
+	GTLDsURL string
+	// RootTLDsURL is IANA's tlds-alpha-by-domain.txt; empty when off.
+	RootTLDsURL string
+	// RDAPBootstrapURL is IANA's RDAP bootstrap file for domains; empty
+	// when off.
+	RDAPBootstrapURL string
+	// RootRDAPURL is IANA's RDAP service for the root, without the
+	// /domain/<tld> a request adds; empty when off.
+	RootRDAPURL     string
 	RefreshInterval time.Duration
+	// RootRDAPInterval is how old a TLD's RDAP record may get before the
+	// walk fetches it again.
+	RootRDAPInterval time.Duration
 }
 
 const (
-	DefaultICANNGTLDsURL = "https://www.icann.org/resources/registries/gtlds/v2/gtlds.json"
+	DefaultICANNGTLDsURL        = "https://www.icann.org/resources/registries/gtlds/v2/gtlds.json"
+	DefaultIANATLDsURL          = "https://data.iana.org/TLD/tlds-alpha-by-domain.txt"
+	DefaultIANARDAPBootstrapURL = "https://data.iana.org/rdap/dns.json"
+	DefaultIANARDAPURL          = "https://rdap.iana.org"
+	// DefaultReferenceRDAPInterval is how old a TLD's record from IANA's
+	// RDAP service may get when IANA_RDAP_INTERVAL is unset or invalid. The
+	// walk is one request per TLD, about 1,440 of them, and a delegation
+	// changes rarely.
+	DefaultReferenceRDAPInterval = 7 * 24 * time.Hour
+	// MinReferenceRDAPInterval is the shortest interval accepted: asking for
+	// every TLD's record more than once a day only costs the publisher.
+	MinReferenceRDAPInterval = 24 * time.Hour
 	// ReferenceSourceOff is the value that disables a source.
 	ReferenceSourceOff = "off"
 	// DefaultReferenceRefreshInterval is how often the sources are fetched
@@ -31,14 +54,47 @@ const (
 	MinReferenceRefreshInterval = 8 * time.Hour
 )
 
-// LoadReference reads ICANN_GTLDS_URL and REFERENCE_REFRESH_INTERVAL. The
-// error, if any, says why a set interval was not used as written; the
-// returned configuration is always usable.
+// LoadReference reads the sources' URLs (ICANN_GTLDS_URL, IANA_TLDS_URL,
+// IANA_RDAP_BOOTSTRAP_URL, IANA_RDAP_URL) and the two intervals
+// (REFERENCE_REFRESH_INTERVAL, IANA_RDAP_INTERVAL). The error, if any, says
+// why a set interval was not used as written; the returned configuration is
+// always usable.
 func LoadReference() (Reference, error) {
-	cfg := Reference{GTLDsURL: referenceURL("ICANN_GTLDS_URL", DefaultICANNGTLDsURL)}
-	interval, err := parseReferenceRefreshInterval(os.Getenv("REFERENCE_REFRESH_INTERVAL"))
-	cfg.RefreshInterval = interval
-	return cfg, err
+	cfg := Reference{
+		GTLDsURL:         referenceURL("ICANN_GTLDS_URL", DefaultICANNGTLDsURL),
+		RootTLDsURL:      referenceURL("IANA_TLDS_URL", DefaultIANATLDsURL),
+		RDAPBootstrapURL: referenceURL("IANA_RDAP_BOOTSTRAP_URL", DefaultIANARDAPBootstrapURL),
+		RootRDAPURL:      referenceURL("IANA_RDAP_URL", DefaultIANARDAPURL),
+	}
+	var refreshErr, rdapErr error
+	cfg.RefreshInterval, refreshErr = parseReferenceRefreshInterval(os.Getenv("REFERENCE_REFRESH_INTERVAL"))
+	var rdapOff bool
+	cfg.RootRDAPInterval, rdapOff, rdapErr = parseReferenceRDAPInterval(os.Getenv("IANA_RDAP_INTERVAL"))
+	if rdapOff {
+		// The interval says off as a URL does: the walk is not made.
+		cfg.RootRDAPURL = ""
+	}
+	return cfg, errors.Join(refreshErr, rdapErr)
+}
+
+// parseReferenceRDAPInterval reads IANA_RDAP_INTERVAL: a duration of at
+// least a day, or off, which disables the walk.
+func parseReferenceRDAPInterval(raw string) (interval time.Duration, off bool, err error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return DefaultReferenceRDAPInterval, false, nil
+	}
+	if strings.EqualFold(raw, ReferenceSourceOff) {
+		return DefaultReferenceRDAPInterval, true, nil
+	}
+	d, perr := time.ParseDuration(raw)
+	if perr != nil || d <= 0 {
+		return DefaultReferenceRDAPInterval, false, fmt.Errorf("IANA_RDAP_INTERVAL=%q is not a positive duration; using %s", raw, DefaultReferenceRDAPInterval)
+	}
+	if d < MinReferenceRDAPInterval {
+		return MinReferenceRDAPInterval, false, fmt.Errorf("IANA_RDAP_INTERVAL=%q is below the minimum; using %s", raw, MinReferenceRDAPInterval)
+	}
+	return d, false, nil
 }
 
 // referenceURL is a source's URL: the variable, its default when unset, and

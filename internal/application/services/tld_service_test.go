@@ -2,6 +2,7 @@ package services
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -98,6 +99,43 @@ func TestTLDService_CreateTLD(t *testing.T) {
 		t.Errorf("Expected 1 tld, got %d", len(tldRepo.Tlds))
 	}
 
+}
+
+func TestTLDService_CreateTLD_Type(t *testing.T) {
+	cases := []struct {
+		why, name, typ string
+		want           entities.TLDType
+		refused        bool
+	}{
+		{"no type: an IDN ccTLD is still guessed generic", "xn--p1ai", "", entities.TLDTypeGTLD, false},
+		{"the type given replaces the guess", "xn--p1ai", entities.TLDTypeCCTLD, entities.TLDTypeCCTLD, false},
+		{"no type: two letters are still guessed country-code", "be", "", entities.TLDTypeCCTLD, false},
+		{"a gTLD said to be one", "amsterdam", entities.TLDTypeGTLD, entities.TLDTypeGTLD, false},
+		{"a type this registry does not know", "amsterdam", "sponsored", "", true},
+		{"second-level for a name without a dot", "amsterdam", entities.TLDTypeSLD, "", true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.why, func(t *testing.T) {
+			tldRepo := MocktldRepository{}
+			service := NewTLDService(&tldRepo, &MockDNSRecordRepository{})
+			created, err := service.CreateTLD(context.Background(), &commands.CreateTLDCommand{Name: tc.name, RyID: "apex", Type: tc.typ})
+			if tc.refused {
+				if !errors.Is(err, entities.ErrInvalidCreateTLDCommand) || !errors.Is(err, entities.ErrInvalidTLDType) {
+					t.Fatalf("expected an invalid create command naming the type, got %v", err)
+				}
+				if len(tldRepo.Tlds) != 0 {
+					t.Fatalf("a refused TLD was stored")
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if created.Type != tc.want {
+				t.Fatalf("type %q, want %q", created.Type, tc.want)
+			}
+		})
+	}
 }
 
 func getCreateTLDCommand(tld *entities.TLD) *commands.CreateTLDCommand {

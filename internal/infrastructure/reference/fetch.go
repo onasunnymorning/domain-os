@@ -22,6 +22,13 @@ import (
 type Config struct {
 	// GTLDsURL is ICANN's gtlds.json.
 	GTLDsURL string
+	// RootTLDsURL is IANA's tlds-alpha-by-domain.txt.
+	RootTLDsURL string
+	// RDAPBootstrapURL is IANA's RDAP bootstrap file for domains.
+	RDAPBootstrapURL string
+	// RootRDAPURL is IANA's RDAP service for the root, without the
+	// /domain/<tld> a request adds.
+	RootRDAPURL string
 	// Timeout bounds one download; zero means DefaultTimeout.
 	Timeout time.Duration
 	// MaxBytes bounds one download; zero means DefaultMaxBytes.
@@ -90,6 +97,12 @@ func (s *Sources) url(source string) string {
 	switch source {
 	case entities.ReferenceSourceICANNGTLDs:
 		return s.cfg.GTLDsURL
+	case entities.ReferenceSourceIANATLDs:
+		return s.cfg.RootTLDsURL
+	case entities.ReferenceSourceIANARDAPBootstrap:
+		return s.cfg.RDAPBootstrapURL
+	case entities.ReferenceSourceIANARDAP:
+		return s.cfg.RootRDAPURL
 	default:
 		return ""
 	}
@@ -121,14 +134,23 @@ func (s *Sources) get(ctx context.Context, source, accept string, stored *entiti
 	if target == "" {
 		return nil, fmt.Errorf("%w: %s", ErrDisabled, source)
 	}
+	var since time.Time
+	if stored != nil {
+		since = stored.GeneratedAt
+	}
+	return s.download(ctx, source, target, accept, since, s.cfg.MaxBytes)
+}
+
+// download makes one capped request. A non-zero since makes it conditional.
+func (s *Sources) download(ctx context.Context, source, target, accept string, since time.Time, maxBytes int64) ([]byte, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrFetch, err)
 	}
 	req.Header.Set("Accept", accept)
 	req.Header.Set("User-Agent", userAgent)
-	if stored != nil && !stored.GeneratedAt.IsZero() {
-		req.Header.Set("If-Modified-Since", stored.GeneratedAt.UTC().Format(http.TimeFormat))
+	if !since.IsZero() {
+		req.Header.Set("If-Modified-Since", since.UTC().Format(http.TimeFormat))
 	}
 	resp, err := s.http.Do(req)
 	if err != nil {
@@ -142,11 +164,11 @@ func (s *Sources) get(ctx context.Context, source, accept string, stored *entiti
 	default:
 		return nil, fmt.Errorf("%w: %s answered %s", ErrFetch, redacted(target), resp.Status)
 	}
-	body, err := io.ReadAll(io.LimitReader(resp.Body, s.cfg.MaxBytes+1))
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxBytes+1))
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrFetch, err)
 	}
-	if int64(len(body)) > s.cfg.MaxBytes {
+	if int64(len(body)) > maxBytes {
 		return nil, fmt.Errorf("%w: %s", ErrTooLarge, redacted(target))
 	}
 	return bytes.TrimPrefix(body, utf8BOM), nil

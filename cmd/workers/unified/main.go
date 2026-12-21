@@ -215,9 +215,18 @@ func main() {
 	}))
 	// Ecosystem reference data (ADR 0027): the sources' URLs come from the
 	// environment (INV-17); a source set to off is not fetched.
-	scheduledWorker.RegisterActivity(activities.NewReferenceActivities(db, reference.Config{GTLDsURL: referenceCfg.GTLDsURL}))
-	if referenceCfg.GTLDsURL == "" {
-		log.Printf("unified-worker reference source icann-gtlds is off (ICANN_GTLDS_URL=off); refresh-reference-data does not fetch it")
+	scheduledWorker.RegisterActivity(activities.NewReferenceActivities(db, reference.Config{
+		GTLDsURL: referenceCfg.GTLDsURL, RootTLDsURL: referenceCfg.RootTLDsURL, RDAPBootstrapURL: referenceCfg.RDAPBootstrapURL, RootRDAPURL: referenceCfg.RootRDAPURL,
+	}, referenceCfg.RootRDAPInterval))
+	for _, off := range []struct{ source, url, setting string }{
+		{"icann-gtlds", referenceCfg.GTLDsURL, "ICANN_GTLDS_URL"},
+		{"iana-tlds", referenceCfg.RootTLDsURL, "IANA_TLDS_URL"},
+		{"iana-rdap-bootstrap", referenceCfg.RDAPBootstrapURL, "IANA_RDAP_BOOTSTRAP_URL"},
+		{"iana-rdap", referenceCfg.RootRDAPURL, "IANA_RDAP_URL or IANA_RDAP_INTERVAL"},
+	} {
+		if off.url == "" {
+			log.Printf("unified-worker reference source %s is off (%s=off); refresh-reference-data does not fetch it", off.source, off.setting)
+		}
 	}
 
 	if tmchCfg.Configured() {

@@ -162,11 +162,11 @@ func (ctrl *TLDController) DeleteTLDByName(ctx *gin.Context) {
 
 // CreateTLD godoc
 // @Summary Create a new TLD
-// @Description Create a new TLD
+// @Description Create a new TLD. Type is optional (generic, country-code or second-level): when absent it is guessed from the name, which takes an IDN ccTLD such as xn--p1ai for a generic TLD. GET /reference/tlds/{name} suggests one.
 // @Tags TLDs
 // @Accept json
 // @Produce json
-// @Param registrar body commands.CreateTLDCommand true "TLD"
+// @Param registrar body request.CreateTLDRequest true "TLD"
 // @Success 200 {object} commands.CreateTLDCommandResult
 // @Failure 400
 // @Failure 500

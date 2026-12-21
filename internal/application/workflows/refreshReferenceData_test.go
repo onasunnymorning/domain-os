@@ -26,12 +26,18 @@ func (s *RefreshReferenceDataWorkflowTestSuite) SetupTest() {
 	s.env.RegisterActivity(activities.NewReferenceActivitiesWithService(nil))
 }
 
-func (s *RefreshReferenceDataWorkflowTestSuite) Test_RefreshReferenceData_Success() {
-	s.env.OnActivity("RefreshReferenceData", mock.Anything, mock.Anything).Return(queries.ReferenceRefreshResult{Sources: []queries.ReferenceSourceRefresh{
+func files() queries.ReferenceRefreshResult {
+	return queries.ReferenceRefreshResult{Sources: []queries.ReferenceSourceRefresh{
 		{Source: "icann-gtlds", Outcome: queries.ReferenceRefreshed},
-		{Source: "iana-root", Outcome: queries.ReferenceUnchanged},
-		{Source: "public-suffix", Outcome: queries.ReferenceDisabled},
-	}}, nil)
+		{Source: "iana-tlds", Outcome: queries.ReferenceUnchanged},
+		{Source: "iana-rdap-bootstrap", Outcome: queries.ReferenceDisabled},
+		{Source: "iana-rdap", Outcome: queries.ReferenceDeferred},
+	}}
+}
+
+func (s *RefreshReferenceDataWorkflowTestSuite) Test_RefreshReferenceData_Success() {
+	s.env.OnActivity("RefreshReferenceData", mock.Anything, mock.Anything).Return(files(), nil)
+	s.env.OnActivity("RefreshRootRDAP", mock.Anything, mock.Anything).Return(queries.ReferenceSourceRefresh{Source: "iana-rdap", Outcome: queries.ReferenceRefreshed, Fetched: 1434, Missed: 1}, nil)
 
 	s.env.ExecuteWorkflow(RefreshReferenceData, RefreshReferenceDataParams{})
 	s.Require().True(s.env.IsWorkflowCompleted())
@@ -39,20 +45,48 @@ func (s *RefreshReferenceDataWorkflowTestSuite) Test_RefreshReferenceData_Succes
 
 	var result RefreshReferenceDataResult
 	s.Require().NoError(s.env.GetWorkflowResult(&result))
-	s.Equal(1, result.Refreshed)
+	s.Equal(2, result.Refreshed)
 	s.Equal(0, result.Failed)
-	s.Len(result.Sources, 3)
-	s.Contains(result.Notes, "1 of 3 sources refreshed")
+	s.Require().Len(result.Sources, 4, "the walk's outcome takes the place of the deferred one")
+	s.Equal(queries.ReferenceRefreshed, result.Sources[3].Outcome)
+	s.Contains(result.Notes, "iana-rdap: 1434 records fetched, 1 TLDs got none")
+	s.Contains(result.Notes, "2 of 4 sources refreshed")
 }
 
-func (s *RefreshReferenceDataWorkflowTestSuite) Test_RefreshReferenceData_ActivityFails() {
+func (s *RefreshReferenceDataWorkflowTestSuite) Test_RefreshReferenceData_NothingDue() {
+	s.env.OnActivity("RefreshReferenceData", mock.Anything, mock.Anything).Return(files(), nil)
+	s.env.OnActivity("RefreshRootRDAP", mock.Anything, mock.Anything).Return(queries.ReferenceSourceRefresh{Source: "iana-rdap", Outcome: queries.ReferenceUnchanged}, nil)
+
+	s.env.ExecuteWorkflow(RefreshReferenceData, RefreshReferenceDataParams{})
+	s.Require().NoError(s.env.GetWorkflowError())
+	var result RefreshReferenceDataResult
+	s.Require().NoError(s.env.GetWorkflowResult(&result))
+	s.Equal(1, result.Refreshed)
+	s.Equal(queries.ReferenceUnchanged, result.Sources[3].Outcome)
+	s.Equal([]string{"1 of 4 sources refreshed"}, result.Notes, "a walk with nothing to ask for says nothing")
+}
+
+func (s *RefreshReferenceDataWorkflowTestSuite) Test_RefreshReferenceData_FilesFail_TheWalkStillRuns() {
 	s.env.OnActivity("RefreshReferenceData", mock.Anything, mock.Anything).Return(queries.ReferenceRefreshResult{}, errors.New("icann-gtlds: 503 Service Unavailable"))
+	s.env.OnActivity("RefreshRootRDAP", mock.Anything, mock.Anything).Return(queries.ReferenceSourceRefresh{Source: "iana-rdap", Outcome: queries.ReferenceRefreshed, Fetched: 3}, nil).Once()
+
+	s.env.ExecuteWorkflow(RefreshReferenceData, RefreshReferenceDataParams{})
+	s.Require().True(s.env.IsWorkflowCompleted())
+	err := s.env.GetWorkflowError()
+	s.Require().Error(err, "the run still fails, so the failure is seen")
+	s.Contains(err.Error(), "503 Service Unavailable")
+	s.env.AssertExpectations(s.T())
+}
+
+func (s *RefreshReferenceDataWorkflowTestSuite) Test_RefreshReferenceData_WalkFails() {
+	s.env.OnActivity("RefreshReferenceData", mock.Anything, mock.Anything).Return(files(), nil)
+	s.env.OnActivity("RefreshRootRDAP", mock.Anything, mock.Anything).Return(queries.ReferenceSourceRefresh{}, errors.New("5 TLDs in a row got no record"))
 
 	s.env.ExecuteWorkflow(RefreshReferenceData, RefreshReferenceDataParams{})
 	s.Require().True(s.env.IsWorkflowCompleted())
 	err := s.env.GetWorkflowError()
 	s.Require().Error(err)
-	s.Contains(err.Error(), "503 Service Unavailable")
+	s.Contains(err.Error(), "in a row")
 }
 
 func TestRefreshReferenceDataWorkflowTestSuite(t *testing.T) {

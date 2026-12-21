@@ -46,3 +46,64 @@ func TestLoadReference(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, cfg.GTLDsURL, "off disables the source")
 }
+
+func TestParseReferenceRDAPInterval(t *testing.T) {
+	d, off, err := parseReferenceRDAPInterval("")
+	require.NoError(t, err)
+	assert.False(t, off)
+	assert.Equal(t, 7*24*time.Hour, d, "weekly by default")
+
+	d, off, err = parseReferenceRDAPInterval(" 72h ")
+	require.NoError(t, err)
+	assert.False(t, off)
+	assert.Equal(t, 72*time.Hour, d)
+
+	_, off, err = parseReferenceRDAPInterval("OFF")
+	require.NoError(t, err)
+	assert.True(t, off, "off disables the walk")
+
+	d, off, err = parseReferenceRDAPInterval("1h")
+	assert.Error(t, err, "below the minimum is reported")
+	assert.False(t, off)
+	assert.Equal(t, MinReferenceRDAPInterval, d)
+
+	d, _, err = parseReferenceRDAPInterval("weekly")
+	assert.Error(t, err)
+	assert.Equal(t, DefaultReferenceRDAPInterval, d)
+}
+
+func TestLoadReference_IANA(t *testing.T) {
+	for _, name := range []string{"ICANN_GTLDS_URL", "IANA_TLDS_URL", "IANA_RDAP_BOOTSTRAP_URL", "IANA_RDAP_URL", "IANA_RDAP_INTERVAL", "REFERENCE_REFRESH_INTERVAL"} {
+		t.Setenv(name, "")
+	}
+	cfg, err := LoadReference()
+	require.NoError(t, err)
+	assert.Equal(t, DefaultIANATLDsURL, cfg.RootTLDsURL)
+	assert.Equal(t, DefaultIANARDAPBootstrapURL, cfg.RDAPBootstrapURL)
+	assert.Equal(t, DefaultIANARDAPURL, cfg.RootRDAPURL)
+	assert.Equal(t, DefaultReferenceRDAPInterval, cfg.RootRDAPInterval)
+
+	t.Setenv("IANA_TLDS_URL", "off")
+	t.Setenv("IANA_RDAP_BOOTSTRAP_URL", "Off")
+	t.Setenv("IANA_RDAP_URL", "https://rdap.mirror.example")
+	cfg, err = LoadReference()
+	require.NoError(t, err)
+	assert.Empty(t, cfg.RootTLDsURL, "each source is turned off on its own")
+	assert.Empty(t, cfg.RDAPBootstrapURL)
+	assert.Equal(t, "https://rdap.mirror.example", cfg.RootRDAPURL)
+	assert.Equal(t, DefaultICANNGTLDsURL, cfg.GTLDsURL)
+
+	t.Setenv("IANA_RDAP_INTERVAL", "off")
+	cfg, err = LoadReference()
+	require.NoError(t, err)
+	assert.Empty(t, cfg.RootRDAPURL, "the interval set to off turns the walk off, whatever the URL")
+
+	t.Setenv("IANA_RDAP_INTERVAL", "2h")
+	t.Setenv("REFERENCE_REFRESH_INTERVAL", "1h")
+	cfg, err = LoadReference()
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "IANA_RDAP_INTERVAL")
+	assert.Contains(t, err.Error(), "REFERENCE_REFRESH_INTERVAL", "both intervals are reported")
+	assert.Equal(t, MinReferenceRDAPInterval, cfg.RootRDAPInterval)
+	assert.Equal(t, "https://rdap.mirror.example", cfg.RootRDAPURL)
+}

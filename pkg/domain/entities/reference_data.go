@@ -27,7 +27,7 @@ const (
 // ReferenceSources lists every source this version knows, in the order a
 // refresh fetches them and a status reports them.
 func ReferenceSources() []string {
-	return []string{ReferenceSourceICANNGTLDs}
+	return []string{ReferenceSourceICANNGTLDs, ReferenceSourceIANATLDs, ReferenceSourceIANARDAPBootstrap, ReferenceSourceIANARDAP}
 }
 
 var (
@@ -221,6 +221,20 @@ type TLDReference struct {
 	GTLDContract *GTLDContract `json:"gtldContract"`
 	// ICANNGTLDs is the freshness of gtlds.json, nil when never fetched.
 	ICANNGTLDs *ReferenceSetStatus `json:"icannGtlds"`
+	// RootTLD is what IANA publishes about the TLD, nil when it is not in
+	// the root list. Its RDAP base URL and its record each come from their
+	// own source, below; the record also carries its own fetch time.
+	RootTLD *RootTLD `json:"rootTld"`
+	// IANATLDs is the freshness of the root list, nil when never fetched.
+	IANATLDs *ReferenceSetStatus `json:"ianaTlds"`
+	// IANARDAPBootstrap is the freshness of the RDAP bootstrap file.
+	IANARDAPBootstrap *ReferenceSetStatus `json:"ianaRdapBootstrap"`
+	// IANARDAP is the last walk of IANA's RDAP service: when it finished
+	// and how many TLDs have a record.
+	IANARDAP *ReferenceSetStatus `json:"ianaRdap"`
+	// SuggestedType is the TLD type the sources suggest (SuggestTLDType),
+	// empty when they suggest none. A suggestion: the administrator decides.
+	SuggestedType TLDType `json:"suggestedType,omitempty"`
 }
 
 // ReferenceOperator is a registry operator as the reference sources know

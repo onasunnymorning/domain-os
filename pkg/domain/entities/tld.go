@@ -21,6 +21,7 @@ var (
 	ErrUpdateHistoricPhase                   = errors.New("cannot update a historic phase")
 	ErrDeleteCurrentPhase                    = errors.New("cannot delete the current phase, set an end date instead")
 	ErrCannotSetEscrowImportWithActivePhases = errors.New("cannot set AllowEscrowImport to true with active phases")
+	ErrInvalidTLDType                        = errors.New("invalid TLD type")
 )
 
 // TLDType is a custom type describing the type of TLD
@@ -92,7 +93,8 @@ func (t *TLD) SetUname() {
 	}
 }
 
-// setTLDType Determines TLD type from the name. If the name is 2 characters long, it's a country-code TLD. If it contains a dot, it's a second-level TLD. Otherwise, it's a generic TLD.
+// setTLDType guesses the TLD type from the name; it is the fallback when the
+// caller names no type (SetType). If the name is 2 characters long, it's a country-code TLD. If it contains a dot, it's a second-level TLD. Otherwise, it's a generic TLD.
 func (t *TLD) setTLDType() {
 	if len(string(t.Name)) == 2 {
 		t.Type = TLDTypeCCTLD
@@ -101,6 +103,24 @@ func (t *TLD) setTLDType() {
 	} else {
 		t.Type = TLDTypeGTLD
 	}
+}
+
+// SetType sets the TLD's type to the one the caller chose instead of the one
+// guessed from the name, which cannot tell an IDN ccTLD (xn--p1ai) from a
+// gTLD. The type must be one this registry knows, and it must agree with the
+// name on the one thing the name does decide: a name with a dot is a
+// second-level TLD and a name without one is not.
+func (t *TLD) SetType(typ TLDType) error {
+	switch typ {
+	case TLDTypeGTLD, TLDTypeCCTLD, TLDTypeSLD:
+	default:
+		return fmt.Errorf("%w: %q is not one of %s, %s, %s", ErrInvalidTLDType, typ, TLDTypeGTLD, TLDTypeCCTLD, TLDTypeSLD)
+	}
+	if dotted := strings.Contains(string(t.Name), "."); dotted != (typ == TLDTypeSLD) {
+		return fmt.Errorf("%w: %s cannot be %s", ErrInvalidTLDType, t.Name, typ)
+	}
+	t.Type = typ
+	return nil
 }
 
 // checkPhaseNameExists is a helper function to determine if a phase name already exists in the TLD. Will return an error if the phase name already exists.
