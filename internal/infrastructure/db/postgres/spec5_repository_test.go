@@ -46,7 +46,7 @@ func (s *Spec5Suite) TestUpdateAll() {
 		},
 	}
 
-	err := repo.UpdateAll(context.Background(), labels)
+	err := repo.UpdateAll(context.Background(), labels, false)
 	require.NoError(s.T(), err)
 }
 
@@ -66,7 +66,7 @@ func (s *Spec5Suite) TestReadAll() {
 		},
 	}
 
-	err := repo.UpdateAll(context.Background(), labels)
+	err := repo.UpdateAll(context.Background(), labels, false)
 	require.NoError(s.T(), err)
 
 	readLabels, cursor, err := repo.List(context.Background(), queries.ListItemsQuery{

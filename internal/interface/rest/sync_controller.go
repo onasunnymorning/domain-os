@@ -1,8 +1,12 @@
 package rest
 
 import (
+	"errors"
+	"net/http"
+
 	"github.com/gin-gonic/gin"
 	"github.com/onasunnymorning/domain-os/internal/application/interfaces"
+	"github.com/onasunnymorning/domain-os/pkg/domain/entities"
 )
 
 // SyncController is the controller for Sync endpoints
@@ -33,6 +37,29 @@ func NewSyncController(e *gin.Engine, syncService interfaces.SyncService, handle
 	return controller
 }
 
+// forcedReplace reads force from the query. Forcing a replace overrides
+// the guard against a truncated list, so it is a platform action under
+// registry:policy:admin; ok is false when the request was refused.
+func forcedReplace(ctx *gin.Context) (force, ok bool) {
+	if ctx.Query("force") != "true" {
+		return false, true
+	}
+	if !requireAuthScope(ctx, ScopeRegistryPolicyAdmin) {
+		return false, false
+	}
+	return true, true
+}
+
+// syncError answers a failed sync: 409 when the fetched list was refused
+// and nothing changed, 500 otherwise.
+func syncError(ctx *gin.Context, err error) {
+	if errors.Is(err, entities.ErrReferenceShrunk) {
+		ctx.JSON(http.StatusConflict, gin.H{"error": err.Error(), "hint": "nothing was changed; repeat with force=true to replace the stored list with a shorter one"})
+		return
+	}
+	ctx.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+}
+
 // SyncSpec5 godoc
 // @Summary Sync Spec5 labels from ICANN XML and replace current entries with the new ones
 // @Description Reads in the spec5 labels from ICANN XML repository (https://www.icann.org/sites/default/files/packages/reserved-names/ReservedNames.xml) and refreshes the database.
@@ -42,12 +69,19 @@ func NewSyncController(e *gin.Engine, syncService interfaces.SyncService, handle
 // @Tags Sync
 // @Produce json
 // @Success 200 {object} SyncResult
+// @Description The replace is one transaction. A fetched list that is empty, or more than a tenth shorter than the stored one, is refused with 409 and nothing changes: it is far likelier a truncated file than a real change. force=true replaces with a shorter (never an empty) list, and needs the registry:policy:admin permission.
+// @Param force query bool false "Replace even when the fetched list is much shorter than the stored one"
+// @Failure 403
+// @Failure 409
 // @Failure 500
 // @Router /sync/icann-spec5 [put]
 func (ctrl *SyncController) SyncSpec5(ctx *gin.Context) {
-	err := ctrl.syncService.RefreshSpec5Labels(ctx.Request.Context())
-	if err != nil {
-		ctx.JSON(500, gin.H{"error": err.Error()})
+	force, ok := forcedReplace(ctx)
+	if !ok {
+		return
+	}
+	if err := ctrl.syncService.RefreshSpec5Labels(ctx.Request.Context(), force); err != nil {
+		syncError(ctx, err)
 		return
 	}
 
@@ -65,12 +99,19 @@ func (ctrl *SyncController) SyncSpec5(ctx *gin.Context) {
 // @Tags Sync
 // @Produce json
 // @Success 200 {object} SyncResult
+// @Description The replace is one transaction. A fetched list that is empty, or more than a tenth shorter than the stored one, is refused with 409 and nothing changes: it is far likelier a truncated file than a real change. force=true replaces with a shorter (never an empty) list, and needs the registry:policy:admin permission.
+// @Param force query bool false "Replace even when the fetched list is much shorter than the stored one"
+// @Failure 403
+// @Failure 409
 // @Failure 500
 // @Router /sync/iana-registrars [put]
 func (ctrl *SyncController) SyncRegistrars(ctx *gin.Context) {
-	err := ctrl.syncService.RefreshIANARegistrars(ctx.Request.Context())
-	if err != nil {
-		ctx.JSON(500, gin.H{"error": err.Error()})
+	force, ok := forcedReplace(ctx)
+	if !ok {
+		return
+	}
+	if err := ctrl.syncService.RefreshIANARegistrars(ctx.Request.Context(), force); err != nil {
+		syncError(ctx, err)
 		return
 	}
 

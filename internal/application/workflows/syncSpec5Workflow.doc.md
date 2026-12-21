@@ -43,14 +43,15 @@ Returns `error` only. Returns `nil` on success.
 - **Activity**: `activities.SyncSpec5`
 - **Timeout**: Start-to-close 10min
 - **Retry**: Max 3 attempts, initial interval 1s, backoff coefficient 2.0, max interval 10min
-- **Description**: Triggers a synchronization via the API by making a `PUT` request to `/sync/icann-spec5`. The API endpoint deletes all existing Spec5 labels and populates the database table `spec5_labels` with the latest records from ICANN and local static rules.
+- **Description**: Triggers a synchronization via the API by making a `PUT` request to `/sync/icann-spec5`. The API endpoint replaces the labels in `spec5_labels` with the latest records from ICANN and the local static lists, in one transaction. A fetched list that is empty or more than a tenth shorter than the stored one is refused (409) and the stored labels stay.
 
 ## Failure Modes
 
 | Failure | Cause | Workflow Behavior | Manual Recovery |
 |---------|-------|-------------------|-----------------|
 | XML Download Failure | ICANN site is down or URL changed | Activity retries, then workflow fails | Verify ICANN registry URL availability; trigger manual run when up |
-| DB Write Failure | DB transaction or network failure during update | Activity retries, then workflow fails | Check PostgreSQL health, reset/retry workflow |
+| DB Write Failure | DB transaction or network failure during update | Activity retries, then workflow fails; the stored labels are unchanged | Check PostgreSQL health, reset/retry workflow |
+| Fetched list refused | ICANN's file is empty, truncated or much shorter than the stored list | Activity retries, then workflow fails; the stored labels are unchanged | Look at the file at `ICANN_SPEC5_URL`. If the shorter list is right, `PUT /sync/icann-spec5?force=true` (needs `registry:policy:admin`) |
 
 ## Artifacts
 
@@ -63,7 +64,7 @@ Runs daily to pull updates from ICANN.
 
 ### Monitoring
 - Monitor for `SyncSpec5` activity failures in Temporal dashboards.
-- Monitor the `spec5_labels` table row count (expect ~200+ entries).
+- Monitor the `spec5_labels` table row count (expect about 8,000 entries).
 
 ### Manual Intervention
 - Trigger workflow execution via Temporal CLI/Web Console or `/sync/icann-spec5` API endpoint directly.

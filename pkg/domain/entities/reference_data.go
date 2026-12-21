@@ -48,7 +48,37 @@ var (
 	// ErrReferenceStale is a repository's answer that a fetched set does not
 	// supersede the stored one; only the fetch time was recorded.
 	ErrReferenceStale = errors.New("the reference data set does not supersede the one stored")
+	// ErrReferenceShrunk is a repository's refusal to replace a stored list
+	// with a fetched one that is empty or much shorter: nothing was
+	// written (INV-05).
+	ErrReferenceShrunk = errors.New("the fetched list is empty or much shorter than the one stored")
 )
+
+// ReferenceMaxShrinkPercent is how much shorter than the stored list a
+// fetched list may be and still replace it without being forced. The IANA
+// registrar list and the Spec 5 labels only grow or lose a handful of
+// entries between fetches; a list a tenth shorter is far likelier to be a
+// truncated or wrong file than a real change.
+const ReferenceMaxShrinkPercent = 10
+
+// CheckReferenceReplacement decides whether a fetched list of fetched
+// entries may replace a stored list of stored entries. An empty list never
+// may: it would replace everything with nothing. A first load (nothing
+// stored) always may. Otherwise a list more than ReferenceMaxShrinkPercent
+// shorter is refused unless allowShrink says an operator has looked at it.
+// A refusal is ErrReferenceShrunk.
+func CheckReferenceReplacement(stored, fetched int, allowShrink bool) error {
+	if fetched <= 0 {
+		return fmt.Errorf("%w: the fetched list is empty", ErrReferenceShrunk)
+	}
+	if stored <= 0 || allowShrink {
+		return nil
+	}
+	if fetched*100 < stored*(100-ReferenceMaxShrinkPercent) {
+		return fmt.Errorf("%w: %d entries fetched, %d stored", ErrReferenceShrunk, fetched, stored)
+	}
+	return nil
+}
 
 // ReferenceSetStatus is one source's freshness: when the publisher generated
 // what is stored, when this installation last fetched it, from where, and

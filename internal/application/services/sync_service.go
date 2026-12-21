@@ -56,14 +56,14 @@ func (s *SyncService) SetFXRatesSource(src FXRatesSource) {
 // RefreshSpec5Labels deletes and recreates all Spec5Labels using the ICANN XML registry as a source
 // This is only needed when ICANN updates their XML registry. This happens very infrequently.
 // Use this when the system is initialized, after that only when ICANN notifies you of an update to the XML registry
-func (s *SyncService) RefreshSpec5Labels(ctx context.Context) error {
+func (s *SyncService) RefreshSpec5Labels(ctx context.Context, allowShrink bool) error {
 	// Get the list of labels from the ICANN XML registry
 	labels, err := s.IcannRepository.ListSpec5Labels(ctx)
 	if err != nil {
 		return err
 	}
 	// Replace the existing list of labels in the database with the new list
-	err = s.Spec5Repository.UpdateAll(ctx, labels)
+	err = s.Spec5Repository.UpdateAll(ctx, labels, allowShrink)
 	if err != nil {
 		return err
 	}
@@ -74,7 +74,7 @@ func (s *SyncService) RefreshSpec5Labels(ctx context.Context) error {
 // This is only needed when IANA updates their XML registry. This happens not very frequently
 // Use this when the system is initialized, after that only when IANA or ICANN notifies you of an update to the XML registry
 // Or you receive a termination notice from ICANN for a registrar
-func (s *SyncService) RefreshIANARegistrars(ctx context.Context) error {
+func (s *SyncService) RefreshIANARegistrars(ctx context.Context, allowShrink bool) error {
 	// Get the list of registrars from the IANA XML registry
 	registrars, err := s.IanaRepository.ListRegistrars(ctx)
 	if err != nil {
@@ -82,7 +82,7 @@ func (s *SyncService) RefreshIANARegistrars(ctx context.Context) error {
 	}
 
 	// Replace the existing list of registrars in the database with the new list
-	err = s.registrarRepository.UpdateAll(ctx, registrars)
+	err = s.registrarRepository.UpdateAll(ctx, registrars, allowShrink)
 	if err != nil {
 		return err
 	}
