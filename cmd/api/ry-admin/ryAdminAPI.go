@@ -29,8 +29,6 @@ import (
 	"github.com/onasunnymorning/domain-os/internal/infrastructure/snowflakeidgenerator"
 	"github.com/onasunnymorning/domain-os/internal/infrastructure/storage"
 	"github.com/onasunnymorning/domain-os/internal/infrastructure/tmch"
-	"github.com/onasunnymorning/domain-os/internal/infrastructure/web/ianaregistrars"
-	"github.com/onasunnymorning/domain-os/internal/infrastructure/web/icannspec5"
 	"github.com/onasunnymorning/domain-os/internal/interface/rest"
 	"github.com/onasunnymorning/domain-os/pkg/domain/entities"
 	"go.uber.org/zap"
@@ -312,15 +310,16 @@ func main() {
 	if err != nil {
 		logger.Warn("Reference data configuration", zap.Error(err))
 	}
-	referenceService := appservices.NewReferenceService(postgres.NewReferenceRepository(gormDB), reference.NewSources(reference.Config{
+	referenceSources := reference.NewSources(reference.Config{
 		GTLDsURL: referenceCfg.GTLDsURL, RootTLDsURL: referenceCfg.RootTLDsURL, RDAPBootstrapURL: referenceCfg.RDAPBootstrapURL, RootRDAPURL: referenceCfg.RootRDAPURL,
-	}, nil))
-	// Sync
-	ianaRepo := ianaregistrars.NewIANARRepository()
-	icannRepo := icannspec5.NewICANNRepo()
+		RegistrarsURL: referenceCfg.IANARegistrarsURL, Spec5URL: referenceCfg.ICANNSpec5URL,
+	}, nil)
+	referenceService := appservices.NewReferenceService(postgres.NewReferenceRepository(gormDB), referenceSources)
+	// Sync: the IANA registrar list and the Spec 5 labels are fetched by
+	// the same bounded fetcher as the other reference sources.
 	spec5Repo := postgres.NewSpec5Repository(gormDB)
 	iregistrarRepo := postgres.NewIANARegistrarRepository(gormDB)
-	syncService := appservices.NewSyncService(iregistrarRepo, spec5Repo, icannRepo, ianaRepo, fxRepo)
+	syncService := appservices.NewSyncService(iregistrarRepo, spec5Repo, referenceSources, referenceSources, fxRepo)
 	// Spec5
 	spec5Service := appservices.NewSpec5Service(spec5Repo)
 	// IANA Registrars

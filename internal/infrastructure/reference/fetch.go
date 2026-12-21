@@ -29,6 +29,11 @@ type Config struct {
 	// RootRDAPURL is IANA's RDAP service for the root, without the
 	// /domain/<tld> a request adds.
 	RootRDAPURL string
+	// RegistrarsURL is IANA's registrar ID registry, registrar-ids.xml.
+	RegistrarsURL string
+	// Spec5URL is ICANN's reserved names of Specification 5,
+	// ReservedNames.xml.
+	Spec5URL string
 	// Timeout bounds one download; zero means DefaultTimeout.
 	Timeout time.Duration
 	// MaxBytes bounds one download; zero means DefaultMaxBytes.
