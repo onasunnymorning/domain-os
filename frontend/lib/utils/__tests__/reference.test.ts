@@ -9,7 +9,12 @@ import {
   tldTypeLabel,
   ianaRootUrl,
   icannAgreementUrl,
+  PUBLIC_SUFFIX_LIST_LABEL,
+  canLookUpReference,
   isReferenceLookupName,
+  isReferenceZoneName,
+  publicSuffixRuleMeaning,
+  splitZonesByRegistry,
   operatorNameCloseness,
   operatorNameTokens,
   rankByOperatorName,
@@ -49,6 +54,53 @@ describe('isReferenceLookupName', () => {
 
   it.each(['', 'a', 'co.uk', '-bad', 'bad-', 'with space', 'a'.repeat(64)])('does not look %s up', (name) => {
     expect(isReferenceLookupName(name)).toBe(false);
+  });
+});
+
+describe('isReferenceZoneName', () => {
+  it.each(['co.uk', ' COM.AU ', 'act.edu.au', 'xn--55qx5d.cn'])('takes %s for a zone below a TLD', (name) => {
+    expect(isReferenceZoneName(name)).toBe(true);
+    expect(canLookUpReference(name)).toBe(true);
+  });
+
+  it.each(['', 'uk', 'co..uk', '.uk', 'co.uk.', '-co.uk', 'co-.uk', 'two words.uk', `${'a'.repeat(64)}.uk`])(
+    'does not take %s for one',
+    (name) => {
+      expect(isReferenceZoneName(name)).toBe(false);
+    }
+  );
+
+  it('leaves a top-level name to isReferenceLookupName', () => {
+    expect(canLookUpReference('amsterdam')).toBe(true);
+    expect(canLookUpReference('a')).toBe(false);
+  });
+});
+
+describe('the Public Suffix List', () => {
+  const rule = (r: string, kind: 'normal' | 'wildcard' | 'exception' = 'normal') => {
+    const suffix = r.replace(/^(\*\.|!)/, '');
+    return { rule: r, suffix, tld: suffix.split('.').pop() as string, kind };
+  };
+
+  it('is named a community list wherever its source is shown, never by a publisher', () => {
+    expect(referenceSourceLabel('public-suffix-list')).toBe('Public Suffix List (community list)');
+    expect(PUBLIC_SUFFIX_LIST_LABEL).toBe('Public Suffix List (community list)');
+    expect(JSON.stringify(REFERENCE_SOURCES['public-suffix-list'])).not.toMatch(/authorit/i);
+  });
+
+  it('says what each kind of rule means for the name asked about', () => {
+    expect(publicSuffixRuleMeaning(rule('co.uk'), 'co.uk')).toBe('co.uk: listed by name');
+    expect(publicSuffixRuleMeaning(rule('*.ck', 'wildcard'), 'ck')).toBe('*.ck: every name directly under .ck is a suffix');
+    expect(publicSuffixRuleMeaning(rule('*.ck', 'wildcard'), 'co.ck')).toBe('*.ck: listed with every name directly under .ck');
+    expect(publicSuffixRuleMeaning(rule('!www.ck', 'exception'), 'www.ck')).toMatch(/not a suffix/);
+  });
+
+  it('splits zones into those the registry runs and those it does not', () => {
+    const zones = [rule('ac.uk'), rule('co.uk'), rule('org.uk')];
+    const { here, missing } = splitZonesByRegistry(zones, ['uk', ' CO.UK ', 'be']);
+    expect(here.map((z) => z.suffix)).toEqual(['co.uk']);
+    expect(missing.map((z) => z.suffix)).toEqual(['ac.uk', 'org.uk']);
+    expect(splitZonesByRegistry(null, undefined)).toEqual({ here: [], missing: [] });
   });
 });
 

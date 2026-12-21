@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { referenceApi, type ReferenceSetStatus, type TLDReference } from '@/lib/api/reference';
+import { referenceApi, type PublicSuffixRule, type ReferenceSetStatus, type TLDReference } from '@/lib/api/reference';
 import { registryOperatorsApi } from '@/lib/api/registry-operators';
 import { tldsApi } from '@/lib/api/tlds';
 import type { RegistryOperator } from '@/lib/api/types';
@@ -17,7 +17,7 @@ vi.mock('@/lib/api/registry-operators', () => ({
 }));
 vi.mock('@/lib/api/tlds', async (orig) => ({
   ...(await (orig() as Promise<Record<string, unknown>>)),
-  tldsApi: { create: vi.fn() },
+  tldsApi: { create: vi.fn(), list: vi.fn() },
 }));
 
 const lookupTLD = vi.mocked(referenceApi.lookupTLD);
@@ -25,6 +25,11 @@ const listOperators = vi.mocked(registryOperatorsApi.list);
 const getOperator = vi.mocked(registryOperatorsApi.getById);
 const createOperator = vi.mocked(registryOperatorsApi.create);
 const createTLD = vi.mocked(tldsApi.create);
+const listTLDs = vi.mocked(tldsApi.list);
+
+/** The registry's own TLDs, as the list API pages them. */
+const registryRuns = (...names: string[]) =>
+  listTLDs.mockResolvedValue({ Data: names.map((Name) => ({ Name })), Meta: {} } as Awaited<ReturnType<typeof tldsApi.list>>);
 
 const fetched: ReferenceSetStatus = {
   source: 'icann-gtlds',
@@ -33,6 +38,29 @@ const fetched: ReferenceSetStatus = {
   url: 'https://www.icann.org/resources/registries/gtlds/v2/gtlds.json',
   entries: 1276,
 };
+
+const suffixList: ReferenceSetStatus = {
+  ...fetched,
+  source: 'public-suffix-list',
+  url: 'https://publicsuffix.org/list/public_suffix_list.dat',
+  entries: 6953,
+};
+
+const zone = (suffix: string): PublicSuffixRule => ({ rule: suffix, suffix, tld: suffix.split('.').pop() as string, kind: 'normal' });
+
+/** The Public Suffix List's answer for .uk: listed, with four second-level zones. */
+const ukOnTheList = (): TLDReference => ({
+  name: 'uk',
+  gtldContract: null,
+  icannGtlds: fetched,
+  suggestedType: 'country-code',
+  publicSuffixList: suffixList,
+  publicSuffix: {
+    listed: true,
+    rules: [{ ...zone('uk'), comment: 'uk : https://www.iana.org/domains/root/db/uk.html' }],
+    zones: [zone('ac.uk'), zone('co.uk'), zone('gov.uk'), zone('org.uk')],
+  },
+});
 
 /** ICANN lists .amsterdam under "Gemeente Amsterdam"; `over` changes what the lookup answers. */
 const icannSays = (over: Partial<TLDReference> = {}) =>
@@ -84,6 +112,7 @@ beforeEach(() => {
   Element.prototype.scrollIntoView = vi.fn();
   Element.prototype.hasPointerCapture = vi.fn(() => false);
   createTLD.mockResolvedValue({});
+  registryRuns();
 });
 
 describe('TLDCreateDialog', () => {
@@ -365,15 +394,17 @@ describe('TLDCreateDialog', () => {
     expect(listOperators).not.toHaveBeenCalled();
   });
 
-  it('does not look up a name that cannot be a gTLD', async () => {
+  it('proposes no operator for a name that cannot be a gTLD', async () => {
     const user = userEvent.setup();
+    lookupTLD.mockResolvedValue({ name: 'co.uk', gtldContract: null, icannGtlds: fetched });
     registryHas(ACME);
     open();
 
     await nameIt(user, 'co.uk');
 
     expect(await screen.findByRole('combobox', { name: 'Registry operator' })).toBeInTheDocument();
-    expect(lookupTLD).not.toHaveBeenCalled();
+    expect(screen.queryByText(/Not in ICANN/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/ICANN names/)).not.toBeInTheDocument();
   });
 
   it('skips the operator step when the caller gives the operator, and still compares it with ICANN', async () => {
@@ -503,5 +534,111 @@ describe('TLDCreateDialog', () => {
     await waitFor(() =>
       expect(createOperator).toHaveBeenCalledWith({ RyID: 'GEM-AMS', Name: 'Gemeente Amsterdam', Email: 'tld@amsterdam.example' }),
     );
+  });
+});
+
+describe('TLDCreateDialog and the Public Suffix List', () => {
+  it('lists a ccTLD\'s known second-level zones as information, named as a community list, and creates only the ccTLD', async () => {
+    const user = userEvent.setup();
+    lookupTLD.mockResolvedValue(ukOnTheList());
+    registryHas(ACME);
+    registryRuns('co.uk');
+    open();
+
+    await user.type(await screen.findByPlaceholderText('best'), 'uk');
+    const zones = await screen.findByRole('list', { name: 'Second-level zones under .uk' });
+    expect(zones).toHaveTextContent('.ac.uk');
+    expect(zones).toHaveTextContent('.org.uk');
+    expect(screen.getByText(/The Public Suffix List \(community list\) knows 4 second-level zones under/)).toBeInTheDocument();
+    expect(screen.getByText(/creating \.uk creates none of them/)).toBeInTheDocument();
+    expect(screen.getByText(/Source: Public Suffix List \(community list\)/)).toBeInTheDocument();
+    expect(document.body.textContent).not.toMatch(/authoritative/i);
+    // The one the registry already runs is marked.
+    await waitFor(() => expect(zones.querySelectorAll('li')[1]).toHaveTextContent('.co.ukalready here'));
+    expect(zones.querySelectorAll('li')[0]).not.toHaveTextContent('already here');
+
+    await user.keyboard('{Enter}');
+    await pickFromList('ACME');
+    await user.click(screen.getByRole('button', { name: 'Next step' }));
+    await user.click(await screen.findByRole('button', { name: /Looks good, create \.uk/ }));
+    await createdWith('uk', 'ACME', 'country-code');
+    expect(createTLD).toHaveBeenCalledTimes(1);
+  });
+
+  it('offers the zones afterwards one at a time through the wizard, never the ones the registry has, and creates nothing unasked', async () => {
+    const user = userEvent.setup();
+    lookupTLD.mockImplementation(async (name: string) =>
+      name === 'uk'
+        ? ukOnTheList()
+        : { name, gtldContract: null, icannGtlds: fetched, publicSuffixList: suffixList, publicSuffix: { listed: true, rules: [zone(name)], zones: [] } },
+    );
+    registryHas(ACME);
+    registryRuns('co.uk', 'uk');
+    open();
+
+    await nameIt(user, 'uk');
+    await pickFromList('ACME');
+    await user.click(screen.getByRole('button', { name: 'Next step' }));
+    await user.click(await screen.findByRole('button', { name: /Looks good, create \.uk/ }));
+    await createdWith('uk', 'ACME', 'country-code');
+
+    expect(await screen.findByText(/If this registry runs any of them, create them one at a time/)).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Create .ac.uk' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Create .gov.uk' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Create .co.uk' })).not.toBeInTheDocument();
+    expect(screen.getByRole('list', { name: 'Zones already in this registry' })).toHaveTextContent('.co.ukalready here');
+    expect(createTLD).toHaveBeenCalledTimes(1);
+
+    // Choosing one opens the wizard at its first question, with the name filled in and nothing created.
+    await user.click(screen.getByRole('button', { name: 'Create .ac.uk' }));
+    const input = await screen.findByPlaceholderText('best');
+    expect(input).toHaveValue('ac.uk');
+    expect(screen.queryByText(/Which registry operator/)).not.toBeInTheDocument();
+    expect(createTLD).toHaveBeenCalledTimes(1);
+    expect(await screen.findByText(/is on the Public Suffix List \(community list\)/)).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Next step' }));
+    await pickFromList('ACME');
+    await user.click(screen.getByRole('button', { name: 'Next step' }));
+    await user.click(await screen.findByRole('button', { name: /Looks good, create \.ac\.uk/ }));
+    await createdWith('ac.uk', 'ACME', 'second-level');
+    expect(createTLD).toHaveBeenCalledTimes(2);
+  });
+
+  it('says so when a second-level zone is not on the list, and creates it all the same', async () => {
+    const user = userEvent.setup();
+    lookupTLD.mockResolvedValue({
+      name: 'shop.uk',
+      gtldContract: null,
+      icannGtlds: fetched,
+      publicSuffixList: suffixList,
+      publicSuffix: { listed: false, rules: [], zones: [] },
+    });
+    registryHas(ACME);
+    open();
+
+    await user.type(await screen.findByPlaceholderText('best'), 'shop.uk');
+    expect(await screen.findByText(/is not on the Public Suffix List \(community list\)\. You can still create it/)).toBeInTheDocument();
+    await user.keyboard('{Enter}');
+    await pickFromList('ACME');
+    await user.click(screen.getByRole('button', { name: 'Next step' }));
+    await user.click(await screen.findByRole('button', { name: /Looks good, create \.shop\.uk/ }));
+    await createdWith('shop.uk', 'ACME', 'second-level');
+  });
+
+  it('says nothing of the list when it was never fetched, and offers nothing afterwards', async () => {
+    const user = userEvent.setup();
+    lookupTLD.mockResolvedValue({ name: 'uk', gtldContract: null, icannGtlds: fetched, publicSuffixList: null, publicSuffix: null });
+    registryHas(ACME);
+    open();
+
+    await nameIt(user, 'uk');
+    await pickFromList('ACME');
+    await user.click(screen.getByRole('button', { name: 'Next step' }));
+    await user.click(await screen.findByRole('button', { name: /Looks good, create \.uk/ }));
+    await createdWith('uk', 'ACME', 'country-code');
+    expect(await screen.findByRole('button', { name: /Create another TLD/ })).toBeInTheDocument();
+    expect(screen.queryByText(/Public Suffix List/)).not.toBeInTheDocument();
+    expect(listTLDs).not.toHaveBeenCalled();
   });
 });

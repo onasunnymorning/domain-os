@@ -14,6 +14,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { EPPSectionHeader } from "@/components/epp/EPPSectionHeader";
 import { GTLDContractFacts, GTLDContractStateBadge } from "@/components/reference/GTLDContractFacts";
 import { GTLDApplicationsFacts } from "@/components/reference/GTLDApplicationsFacts";
+import { PublicSuffixFacts } from "@/components/reference/PublicSuffixFacts";
 import { RootTLDFacts } from "@/components/reference/RootTLDFacts";
 import { eppErrorMessage } from "@/lib/hooks/useEPP";
 import { useDebounce } from "@/lib/hooks/useDebounce";
@@ -33,8 +34,10 @@ import {
   GTLD_APPLICATIONS_MAX_BYTES,
   GTLD_APPLICATIONS_PAGE,
   GTLD_APPLICATIONS_SOURCE,
+  PUBLIC_SUFFIX_LIST_LABEL,
+  PUBLIC_SUFFIX_LIST_SOURCE,
   REFERENCE_SOURCES,
-  isReferenceLookupName,
+  canLookUpReference,
   uploadedFileName,
 } from "@/lib/utils/reference";
 
@@ -58,14 +61,27 @@ function describeRefresh(result: ReferenceRefreshResult): { failed: boolean; tex
     return { failed: true, text: `${REFERENCE_SOURCES[first.source]?.file ?? first.source} could not be refreshed: ${first.error ?? "unknown error"}` };
   }
   const refreshed = result.sources.filter((s) => s.outcome === "refreshed").length;
-  // A deferred source is never fetched on request and an uploaded one is never fetched at all, so neither is one
-  // that could have been updated.
+  // A deferred source is never fetched on request, an uploaded one is never fetched at all, and a skipped one was
+  // left alone because it was already asked for today: none is one that could have been updated.
   const considered = result.sources.filter(
-    (s) => s.outcome !== "disabled" && s.outcome !== "deferred" && s.outcome !== "uploaded",
+    (s) => s.outcome !== "disabled" && s.outcome !== "deferred" && s.outcome !== "uploaded" && s.outcome !== "skipped",
   ).length;
-  if (considered === 0) return { failed: false, text: "Every source is turned off for this installation; nothing was fetched." };
-  if (refreshed === 0) return { failed: false, text: "Nothing newer has been published. The stored data is current." };
-  return { failed: false, text: `${refreshed} of ${considered} ${considered === 1 ? "source" : "sources"} updated.` };
+  // Said plainly: the list was not asked, so "nothing newer" would claim more than is known.
+  // A request that failed today is not repeated either, and the source says so in its error.
+  const left = result.sources.find((s) => s.source === PUBLIC_SUFFIX_LIST_SOURCE && s.outcome === "skipped");
+  const skipped = !left
+    ? ""
+    : left.error
+      ? ` The ${PUBLIC_SUFFIX_LIST_LABEL} was asked for earlier today and that request failed; it is asked at most once a day, so it will be asked again tomorrow.`
+      : ` The ${PUBLIC_SUFFIX_LIST_LABEL} was already asked for today, so it was not asked again.`;
+  if (considered === 0) {
+    return {
+      failed: false,
+      text: skipped ? `Nothing was fetched.${skipped}` : "Every source is turned off for this installation; nothing was fetched.",
+    };
+  }
+  if (refreshed === 0) return { failed: false, text: `Nothing newer has been published. The stored data is current.${skipped}` };
+  return { failed: false, text: `${refreshed} of ${considered} ${considered === 1 ? "source" : "sources"} updated.${skipped}` };
 }
 
 function SourceRow({ s }: { s: ReferenceSourceStatus }) {
@@ -89,7 +105,9 @@ function SourceRow({ s }: { s: ReferenceSourceStatus }) {
         {s.uploaded ? (
           <Badge variant="secondary">Uploaded by an administrator</Badge>
         ) : s.enabled ? (
-          <Badge variant="secondary">Fetched on schedule</Badge>
+          <Badge variant="secondary">
+            {s.source === PUBLIC_SUFFIX_LIST_SOURCE ? "Fetched at most once a day" : "Fetched on schedule"}
+          </Badge>
         ) : (
           <Badge variant="outline">Turned off</Badge>
         )}
@@ -225,14 +243,15 @@ function GTLDApplicationsUpload({ status }: { status?: ReferenceSourceStatus }) 
 function TLDLookup() {
   const [input, setInput] = useState("");
   const name = useDebounce(input.trim().toLowerCase().replace(/^\.+|\.+$/g, ""), 300);
-  const lookable = isReferenceLookupName(name);
+  const lookable = canLookUpReference(name);
+  const below = name.includes(".");
   const q = useTLDReference(name, lookable);
 
   return (
     <Card>
       <EPPSectionHeader
         title="Look up a TLD"
-        description="What the stored sources say about a top-level domain, whether or not this registry runs it."
+        description="What the stored sources say about a top-level domain, whether or not this registry runs it. For a zone below one, such as co.uk, only the Public Suffix List (community list) has an answer."
       />
       <CardContent className="space-y-4">
         <div className="relative max-w-xs">
@@ -246,19 +265,33 @@ function TLDLookup() {
           />
         </div>
         {!name ? null : !lookable ? (
-          <p className="text-sm text-muted-foreground">Enter one label, such as amsterdam or xn--3ds443g.</p>
+          <p className="text-sm text-muted-foreground">Enter a name such as amsterdam, xn--3ds443g or co.uk.</p>
         ) : q.isLoading ? (
           <Skeleton className="h-16 w-full max-w-md" />
         ) : q.error ? (
           <p className="text-sm text-destructive">{eppErrorMessage(q.error, "The lookup failed.")}</p>
         ) : !q.data ? null : (
           <div className="max-w-md space-y-4">
-            <TLDLookupICANN data={q.data} name={name} />
-            <RootTLDFacts reference={q.data} />
-            {q.data.icannGtldApplications !== undefined && (
+            {below ? (
+              <p className="text-sm text-muted-foreground">
+                .{name} is a zone below a top-level domain. ICANN&apos;s and IANA&apos;s lists cover top-level domains only.
+              </p>
+            ) : (
+              <>
+                <TLDLookupICANN data={q.data} name={name} />
+                <RootTLDFacts reference={q.data} />
+                {q.data.icannGtldApplications !== undefined && (
+                  <div className="space-y-2.5 border-t pt-4">
+                    <h3 className="text-xs font-medium text-foreground">2026 round applications</h3>
+                    <GTLDApplicationsFacts reference={q.data} />
+                  </div>
+                )}
+              </>
+            )}
+            {q.data.publicSuffixList !== undefined && (
               <div className="space-y-2.5 border-t pt-4">
-                <h3 className="text-xs font-medium text-foreground">2026 round applications</h3>
-                <GTLDApplicationsFacts reference={q.data} />
+                <h3 className="text-xs font-medium text-foreground">{PUBLIC_SUFFIX_LIST_LABEL}</h3>
+                <PublicSuffixFacts reference={q.data} />
               </div>
             )}
           </div>
@@ -314,7 +347,8 @@ export default function ReferenceDataPage() {
             <h1 className="text-5xl font-bold tracking-tight">Reference Data</h1>
           </div>
           <p className="ml-[52px] max-w-prose text-sm text-muted-foreground">
-            What ICANN and IANA publish about TLDs and their operators, kept as a read-only copy. The registry uses it to
+            What ICANN and IANA publish about TLDs and their operators, and what the Public Suffix List, a community list
+            kept by volunteers, says of the zones below them, kept as a read-only copy. The registry uses it to
             suggest names and operators during setup and to show what the outside world says beside its own records. It
             never acts on it: nothing is applied unless an administrator accepts it.
           </p>
@@ -323,7 +357,7 @@ export default function ReferenceDataPage() {
         <Card>
           <EPPSectionHeader
             title="Sources"
-            description="Each source is fetched on a schedule and replaced whole when its publisher has a newer version, except the 2026 round applications, which are uploaded below. Fetching now needs the registry:policy:admin permission."
+            description="Each source is fetched on a schedule and replaced whole when its publisher has a newer version, except the 2026 round applications, which are uploaded below. The Public Suffix List is asked for at most once a day. Fetching now needs the registry:policy:admin permission."
             action={
               <Button size="sm" onClick={onRefresh} disabled={refresh.isPending}>
                 {refresh.isPending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <RefreshCw className="mr-2 h-4 w-4" />}

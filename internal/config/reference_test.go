@@ -121,3 +121,21 @@ func TestLoadReference_RegistrarsAndSpec5(t *testing.T) {
 	assert.Equal(t, "https://mirror.example/registrar-ids.xml", cfg.IANARegistrarsURL)
 	assert.Empty(t, cfg.ICANNSpec5URL, "each source is turned off on its own")
 }
+
+func TestLoadReference_PublicSuffixList(t *testing.T) {
+	t.Setenv("PUBLIC_SUFFIX_LIST_URL", "")
+	cfg, err := LoadReference()
+	require.NoError(t, err)
+	assert.Equal(t, "https://publicsuffix.org/list/public_suffix_list.dat", cfg.PublicSuffixListURL, "the one address its maintainers ask it be pulled from")
+
+	t.Setenv("PUBLIC_SUFFIX_LIST_URL", "OFF")
+	cfg, err = LoadReference()
+	require.NoError(t, err)
+	assert.Empty(t, cfg.PublicSuffixListURL, "off disables the source")
+	assert.Equal(t, DefaultICANNGTLDsURL, cfg.GTLDsURL, "and only that one")
+
+	t.Setenv("PUBLIC_SUFFIX_LIST_URL", "https://mirror.example/psl.dat")
+	cfg, err = LoadReference()
+	require.NoError(t, err)
+	assert.Equal(t, "https://mirror.example/psl.dat", cfg.PublicSuffixListURL)
+}

@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
+	"sync"
 	"time"
 
 	"github.com/onasunnymorning/domain-os/internal/application/interfaces"
@@ -30,6 +32,21 @@ type ReferenceService struct {
 	// parseApplications reads an uploaded export of the 2026 round
 	// applications; nil in a process that takes no uploads (the worker).
 	parseApplications interfaces.GTLDApplicationsParser
+	// failedToday remembers, for a source asked no more than once a day,
+	// the request this process made that failed: the stored fetch time only
+	// knows the requests that were answered.
+	mu          sync.Mutex
+	failedToday map[string]referenceFailure
+	// daily is held from the check that a once-a-day source was not asked
+	// today to the record of the request made, so that two refreshes in
+	// this process cannot both ask.
+	daily sync.Mutex
+}
+
+// referenceFailure is a request to a once-a-day source that failed.
+type referenceFailure struct {
+	at  time.Time
+	err error
 }
 
 const (
@@ -88,6 +105,7 @@ func NewReferenceService(repo repositories.ReferenceRepository, fetcher interfac
 	s := &ReferenceService{
 		repo: repo, fetcher: fetcher, now: func() time.Time { return time.Now().UTC() },
 		rdapInterval: DefaultRootRDAPInterval, rdapPace: RootRDAPPace, wait: waitFor,
+		failedToday: map[string]referenceFailure{},
 	}
 	for _, opt := range opts {
 		opt(s)
@@ -126,7 +144,11 @@ func (s *ReferenceService) Status(ctx context.Context) ([]entities.ReferenceSour
 // source that is walked (entities.ReferenceSourceWalked) is reported as
 // deferred, with what is stored of it, and left to RefreshRootRDAP; a
 // source that is uploaded (entities.ReferenceSourceUploaded) is reported as
-// uploaded and never fetched. The decision to store is the
+// uploaded and never fetched; a source asked no more than once a day
+// (entities.ReferenceSourceDaily) that was already asked today is reported
+// as skipped, and no request is made (when today's request failed, the
+// source's error says so and the run does not fail for it). The decision to
+// store is the
 // repository's, under the source's lock (entities.ErrReferenceStale means
 // "nothing newer": the fetch is recorded and the source reported
 // unchanged); the stored status read here only lets the publisher answer
@@ -169,6 +191,26 @@ func (s *ReferenceService) refreshSource(ctx context.Context, source string) (qu
 		r.Outcome = queries.ReferenceDeferred
 		return r, nil
 	}
+	if entities.ReferenceSourceDaily(source) {
+		// One refresh at a time from here to the record of its request: a
+		// second one waits, reads what the first stored and is skipped.
+		s.daily.Lock()
+		defer s.daily.Unlock()
+		if stored, err = s.repo.SourceStatus(ctx, source); err != nil {
+			return r, fmt.Errorf("read the stored status: %w", err)
+		}
+		r.Status = stored
+		if done, failed := s.askedToday(source, stored); done {
+			// Skipped either way. A request that failed today is said on
+			// the source and does not fail the run: failing it would fail
+			// every refresh until tomorrow, and every retry of the schedule.
+			r.Outcome = queries.ReferenceSkipped
+			if failed != nil {
+				r.Error = failed.Error()
+			}
+			return r, nil
+		}
+	}
 
 	var fetched entities.ReferenceSetStatus
 	switch source {
@@ -193,8 +235,18 @@ func (s *ReferenceService) refreshSource(ctx context.Context, source string) (qu
 			ferr = s.repo.ReplaceRDAPBootstrap(ctx, bootstrap)
 		}
 		err = ferr
+	case entities.ReferenceSourcePublicSuffixList:
+		set, ferr := s.fetcher.FetchPublicSuffixList(ctx, stored)
+		if ferr == nil {
+			fetched = set.Status()
+			ferr = s.repo.ReplacePublicSuffixes(ctx, set)
+		}
+		err = ferr
 	default:
 		err = fmt.Errorf("%w: %s", entities.ErrReferenceSourceUnknown, source)
+	}
+	if entities.ReferenceSourceDaily(source) {
+		s.noteAsked(ctx, source, err)
 	}
 
 	switch {
@@ -214,6 +266,44 @@ func (s *ReferenceService) refreshSource(ctx context.Context, source string) (qu
 		return r, err
 	}
 	return r, nil
+}
+
+// askedToday reports whether a once-a-day source was already asked today,
+// by anyone: the stored fetch time says so for a request that was answered
+// (by this process, the worker's or another node's), and this process
+// remembers its own request that failed. done is true when no request may be
+// made; err is then that failure (entities.ErrReferenceAskedToday), or nil
+// when today's request was answered.
+func (s *ReferenceService) askedToday(source string, stored *entities.ReferenceSetStatus) (done bool, err error) {
+	now := s.now()
+	if stored != nil && entities.ReferenceAskedOnDay(stored.FetchedAt, now) {
+		return true, nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if f, ok := s.failedToday[source]; ok && entities.ReferenceAskedOnDay(f.at, now) {
+		return true, fmt.Errorf("%w, and that request failed: %w", entities.ErrReferenceAskedToday, f.err)
+	}
+	return false, nil
+}
+
+// noteAsked records how today's request to a once-a-day source ended. An
+// answer (a new list, the same list, or "not modified") is in the stored
+// fetch time; a failure is kept here so a retry does not ask again today.
+// A refresh its caller gave up on (ctx cancelled or out of time) is not
+// kept: it says nothing about the publisher, and keeping it would shut the
+// source for the day because somebody closed a browser tab.
+func (s *ReferenceService) noteAsked(ctx context.Context, source string, err error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err == nil || errors.Is(err, entities.ErrReferenceNotModified) || errors.Is(err, entities.ErrReferenceStale) {
+		delete(s.failedToday, source)
+		return
+	}
+	if ctx.Err() != nil {
+		return
+	}
+	s.failedToday[source] = referenceFailure{at: s.now(), err: err}
 }
 
 // stored is a source's status as stored now, or fallback when it cannot be
@@ -326,10 +416,13 @@ func (s *ReferenceService) RefreshRootRDAP(ctx context.Context, after string, pr
 // LookupTLD returns what the sources say about a TLD, from what is stored:
 // it never asks a publisher.
 func (s *ReferenceService) LookupTLD(ctx context.Context, name string) (*entities.TLDReference, error) {
-	label, err := entities.NormalizeReferenceTLDName(name)
+	label, err := entities.NormalizeReferenceDomainName(name)
 	if err != nil {
 		return nil, err
 	}
+	// A name below a TLD (co.uk) is no TLD: ICANN and IANA say nothing about
+	// it, and only the Public Suffix List is asked.
+	topLevel := !strings.Contains(label, ".")
 	stored, err := s.repo.Status(ctx)
 	if err != nil {
 		return nil, err
@@ -347,7 +440,21 @@ func (s *ReferenceService) LookupTLD(ctx context.Context, name string) (*entitie
 			ref.IANARDAP = &stored[i]
 		case entities.ReferenceSourceICANNGTLDApplications:
 			ref.ICANNGTLDApplications = &stored[i]
+		case entities.ReferenceSourcePublicSuffixList:
+			ref.PublicSuffixList = &stored[i]
 		}
+	}
+	if ref.PublicSuffixList != nil {
+		if ref.PublicSuffix, err = s.publicSuffixFacts(ctx, label, topLevel); err != nil {
+			return nil, err
+		}
+	}
+	if !topLevel {
+		if ref.ICANNGTLDApplications != nil {
+			// Nobody applies for a name with a dot in it.
+			ref.GTLDApplications = []entities.GTLDApplication{}
+		}
+		return ref, nil
 	}
 	if ref.ICANNGTLDs != nil {
 		if ref.GTLDContract, err = s.repo.GetGTLDContract(ctx, label); err != nil {
@@ -366,6 +473,27 @@ func (s *ReferenceService) LookupTLD(ctx context.Context, name string) (*entitie
 	}
 	ref.SuggestedType = ref.SuggestTLDType()
 	return ref, nil
+}
+
+// publicSuffixFacts reads what the Public Suffix List says about a name: its
+// own rules, the wildcard of the name above it, and for a top-level domain
+// the second-level zones listed under it.
+func (s *ReferenceService) publicSuffixFacts(ctx context.Context, name string, topLevel bool) (*entities.PublicSuffixFacts, error) {
+	names := []string{name}
+	if dot := strings.Index(name, "."); dot >= 0 {
+		names = append(names, name[dot+1:])
+	}
+	rules, err := s.repo.ListPublicSuffixRules(ctx, names)
+	if err != nil {
+		return nil, err
+	}
+	var zones []entities.PublicSuffix
+	if topLevel {
+		if zones, err = s.repo.ListPublicSuffixZones(ctx, name); err != nil {
+			return nil, err
+		}
+	}
+	return entities.NewPublicSuffixFacts(name, rules, zones), nil
 }
 
 // SearchOperators returns one page of the organisations the sources know:
