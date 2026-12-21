@@ -39,6 +39,10 @@ func (g *RegistryReportFetchGate) Acquire(ctx context.Context) (func(), error) {
 		return nil, fmt.Errorf("registry report fetch gate: %w", err)
 	}
 	if _, err := conn.ExecContext(ctx, "SELECT pg_advisory_lock(hashtext($1))", registryReportFetchLock); err != nil {
+		// A caller who gave up just as the lock was granted may leave the
+		// session holding it. The connection is discarded, not pooled:
+		// ending the session gives back whatever it holds.
+		_ = conn.Raw(func(any) error { return driver.ErrBadConn })
 		_ = conn.Close()
 		return nil, fmt.Errorf("registry report fetch gate: %w", err)
 	}

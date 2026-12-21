@@ -16,7 +16,7 @@ The Refresh Registry Reports Workflow fetches **ICANN's monthly per-registrar tr
 
 It runs in two ways, with the same code:
 
-- **On its schedule**, with no parameters, it asks for what is **due**: for every TLD that already has a report stored, the months after the latest one stored, up to the last month that has ended. A TLD is followed once a backfill has stored a report for it. When a TLD's next month is not published yet, its later months are not asked for.
+- **On its schedule**, with no parameters, it asks for what is **due**: for every TLD that already has a report stored, the months after the latest one stored, up to the last month that has ended. A TLD is followed once a backfill has stored a report for it. When a month of a TLD is not stored (not published yet, failed or refused), its later months are not asked for: the next run asks only for the months after the latest one stored, so going on would leave that month behind.
 - **As a backfill**, launched with `tlds`, `from` and `to`, it asks for every month of the range for every TLD named: at most 500 reports a run.
 
 It is a **polite client**. ICANN's `robots.txt` sets `Crawl-delay: 10`, so requests are made one at a time and never less than ten seconds apart. The spacing is kept in the activity, not by a workflow timer: the fetcher holds the installation's turn to ask (a database lock shared by every worker) from before a request until the spacing after it has passed. Two runs at once, on one worker or several, are therefore spaced like one. `ICANN_REGISTRY_REPORTS_SPACING` can raise the spacing, up to five minutes, and never lower it.
@@ -31,7 +31,6 @@ Each file is read against the stored IANA registrar directory and stored through
 | `not_published` | ICANN answered 404: the month is not published yet | Nothing |
 | `refused` | What came back is not a report: over 8 MiB, the wrong header, a row that cannot be read. The published version stands | Nothing |
 | `failed` | The request failed, or the store did. The published version stands | Nothing |
-| `skipped` | Not asked for: an earlier month of the TLD is not published yet (scheduled run only) | Nothing |
 
 One report's outcome never stops the reports after it. The run **fails at the end** when any report was `refused` or `failed`, so that someone looks; `not_published` and `quarantined` do not fail it.
 
@@ -43,7 +42,7 @@ graph TD
     P --> O{"Source on?"}
     O -- No --> DONE0["✅ Nothing asked for"]
     O -- Yes --> L{"Next report"}
-    L -- "TLD's earlier month not published (scheduled)" --> SK["skipped"]
+    L -- "TLD's earlier month not stored (scheduled)" --> SK["left out, counted"]
     SK --> L
     L -- "ask" --> F["FetchRegistryReport activity"]
     F --> T["Wait for the installation's turn"]
@@ -88,7 +87,7 @@ type RefreshRegistryReportsResult struct {
     NotPublished int                             `json:"notPublished"`
     Refused      int                             `json:"refused"`
     Failed       int                             `json:"failed"`
-    Skipped      int                             `json:"skipped"`
+    Skipped      int                             `json:"skipped"` // months left out behind one that was not stored; counted, not listed
     Reports      []queries.RegistryReportRefresh `json:"reports"` // tld, month, outcome, error, fileId, version, state, reportedTotal, supersededVersion, problems
     Notes        []string                        `json:"notes"`
 }
@@ -106,7 +105,7 @@ The workflow exposes a `progress` query handler returning the current `RefreshRe
 - **Activity**: `PlanRegistryReports` (struct method on `RegistryReportActivities`, through `interfaces.RegistryReportService`)
 - **Timeout**: 2 minutes (start-to-close)
 - **Retry**: Max 3 attempts, initial interval 30s, backoff coefficient 2.0, max interval 10m. A selection that cannot be asked for is not retried.
-- **Description**: reads the database only. For a backfill it checks the selection (TLDs that are one DNS label, a month range that ends no later than the last month that has ended, at most 500 reports). For the scheduled run it lists what is due from the stored versions. It refuses to plan while the registrar directory is empty: every registrar would be unidentified and every report quarantined.
+- **Description**: reads the database only. For a backfill it checks the selection (TLDs that are one DNS label, a month range that ends no later than the last month that has ended, at most 500 reports). For the scheduled run it lists what is due from the stored versions, however many TLDs are followed. With reports to ask for it refuses to plan while the registrar directory is empty: every registrar would be unidentified and every report quarantined.
 
 ### 2. Fetch each report
 - **Activity**: `FetchRegistryReport` (struct method on `RegistryReportActivities`), once per report, one after the other
@@ -119,7 +118,7 @@ The workflow exposes a `progress` query handler returning the current `RefreshRe
 | Failure | Cause | Workflow Behavior | Manual Recovery |
 |---|---|---|---|
 | A month is `not_published` | ICANN publishes a month about three months later | Not a failure. Nothing is stored; the scheduled run asks again next time | None |
-| A request `failed` | ICANN down, address changed, egress blocked | The published version stands; the other reports are still asked for; the run fails at the end | Read the failure (it names the address and the HTTP status). Fix `ICANN_REGISTRY_REPORTS_URL` or the egress rule, or set it to `off`. Run the backfill for the months missed |
+| A request `failed` | ICANN down, address changed, egress blocked | The published version stands; the other reports are still asked for (on the schedule, not that TLD's later months); the run fails at the end | Read the failure (it names the address and the HTTP status). Fix `ICANN_REGISTRY_REPORTS_URL` or the egress rule, or set it to `off`. Run the backfill for the months missed |
 | A file is `refused` | Not a report: a download over 8 MiB, an error page served with 200, a changed format | No version is stored; the published version stands; the run fails at the end | If the format changed, the parser has to follow it: `internal/infrastructure/reference/registry_transactions.go` |
 | A file is `quarantined` | Rows do not add up, or domains under an ID that is not a registrar | The version is stored with its problems and never shown; the published version stands. The run does not fail | Look at the version's problems. If the directory was behind, refresh it; the same bytes are not read again (ADR 0029, Open) |
 | `unchanged`, in a state other than published | ICANN still serves bytes of a version that was withdrawn, superseded or quarantined | Nothing is written; a note names the version and its state | None, unless the note is a surprise |

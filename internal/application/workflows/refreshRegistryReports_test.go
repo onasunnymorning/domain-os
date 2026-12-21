@@ -83,7 +83,7 @@ func (s *RefreshRegistryReportsWorkflowTestSuite) Test_Backfill_PassesTheSelecti
 	s.Equal(4, result.Published)
 	s.Equal([]string{"accountant 2026-07", "accountant 2026-08", "accountants 2026-07", "accountants 2026-08"}, s.asked, "one at a time, in the plan's order")
 	s.Require().Len(result.Reports, 4)
-	s.Equal([]string{"4 reports asked for of 4: 4 published, 0 quarantined, 0 unchanged, 0 not published yet, 0 refused, 0 failed; 0 left out behind a month that is not published"}, result.Notes)
+	s.Equal([]string{"4 reports asked for of 4: 4 published, 0 quarantined, 0 unchanged, 0 not published yet, 0 refused, 0 failed; 0 left out behind a month that was not stored"}, result.Notes)
 	s.env.AssertExpectations(s.T())
 }
 
@@ -177,9 +177,33 @@ func (s *RefreshRegistryReportsWorkflowTestSuite) Test_Scheduled_StopsATLDAtItsF
 	s.Equal(2, result.NotPublished)
 	s.Equal(2, result.Skipped)
 	s.Equal(1, result.Published)
-	s.Require().Len(result.Reports, 5)
-	s.Equal(queries.RegistryReportSkipped, result.Reports[1].Outcome)
+	s.Require().Len(result.Reports, 3, "the months left out are counted, not listed")
 	s.env.AssertExpectations(s.T())
+}
+
+// A month of a scheduled run that failed or was refused stops its TLD too.
+// The next run asks only for the months after the latest one stored, so
+// storing October past a September that failed would leave September
+// behind for good.
+func (s *RefreshRegistryReportsWorkflowTestSuite) Test_Scheduled_DoesNotGoPastAMonthThatFailed() {
+	october := entities.ReportMonth{Year: 2026, Month: time.October}
+	plan := queries.RegistryReportPlan{Enabled: true, StopAtUnpublished: true, Reports: []entities.RegistryReportRef{
+		{TLD: "accountant", Month: reportsSept}, {TLD: "accountant", Month: october},
+		{TLD: "accountants", Month: reportsSept}, {TLD: "accountants", Month: october},
+		{TLD: "gym", Month: reportsSept}, {TLD: "gym", Month: october},
+	}}
+	s.env.OnActivity("PlanRegistryReports", mock.Anything, mock.Anything, mock.Anything).Return(plan, nil)
+	s.fetches(map[string]queries.RegistryReportRefresh{
+		"accountant 2026-09":  {Outcome: queries.RegistryReportFailed, Error: "reference data fetch failed: 503 Service Unavailable"},
+		"accountants 2026-09": {Outcome: queries.RegistryReportRefused, Error: "the registry report does not have the expected header"},
+		// A quarantined month was received and stored: the next is due.
+		"gym 2026-09": {Outcome: queries.RegistryReportQuarantined, Version: 1, State: entities.RegistryReportFileQuarantined, Problems: []string{"does not add up"}},
+	}, nil)
+
+	s.env.ExecuteWorkflow(RefreshRegistryReports, RefreshRegistryReportsParams{})
+	s.Require().True(s.env.IsWorkflowCompleted())
+	s.Require().Error(s.env.GetWorkflowError())
+	s.Equal([]string{"accountant 2026-09", "accountants 2026-09", "gym 2026-09", "gym 2026-10"}, s.asked)
 }
 
 func (s *RefreshRegistryReportsWorkflowTestSuite) Test_SourceOff_AsksForNothing() {

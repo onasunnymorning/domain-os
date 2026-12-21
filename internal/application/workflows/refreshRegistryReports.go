@@ -46,9 +46,11 @@ type RefreshRegistryReportsResult struct {
 	NotPublished int `json:"notPublished"`
 	Refused      int `json:"refused"`
 	Failed       int `json:"failed"`
-	// Skipped counts the months not asked for because an earlier month of
-	// the TLD is not published yet.
-	Skipped int                             `json:"skipped"`
+	// Skipped counts the months of a scheduled run that were not asked
+	// for because an earlier month of the TLD was not stored: not
+	// published yet, failed or refused. They are counted and not listed.
+	Skipped int `json:"skipped"`
+	// Reports are the reports asked for, in order.
 	Reports []queries.RegistryReportRefresh `json:"reports"`
 	Notes   []string                        `json:"notes"`
 }
@@ -122,9 +124,11 @@ func RefreshRegistryReports(ctx workflow.Context, params RefreshRegistryReportsP
 		},
 	})
 
-	// unpublished holds the TLDs of a scheduled run whose next month ICANN
-	// does not have yet: their later months are not asked for.
-	unpublished := map[string]bool{}
+	// stopped holds the TLDs of a scheduled run for which a month was not
+	// stored: their later months are not asked for. The next run asks only
+	// for the months after the latest one stored, so going on past a month
+	// that failed would leave it behind for good.
+	stopped := map[string]bool{}
 	var problems []string
 	// broken counts the activities in a row that ended in an error, which
 	// is the database being out of reach and not the publisher: the run
@@ -135,9 +139,8 @@ func RefreshRegistryReports(ctx workflow.Context, params RefreshRegistryReportsP
 			problems = append(problems, fmt.Sprintf("stopped before %s %s: %d reports in a row could not be dealt with", ref.TLD, ref.Month, broken))
 			break
 		}
-		if plan.StopAtUnpublished && unpublished[ref.TLD] {
+		if plan.StopAtUnpublished && stopped[ref.TLD] {
 			result.Skipped++
-			result.Reports = append(result.Reports, queries.RegistryReportRefresh{TLD: ref.TLD, Month: ref.Month, Outcome: queries.RegistryReportSkipped})
 			continue
 		}
 		var fetched queries.RegistryReportRefresh
@@ -170,27 +173,29 @@ func RefreshRegistryReports(ctx workflow.Context, params RefreshRegistryReportsP
 			}
 		case queries.RegistryReportNotPublished:
 			result.NotPublished++
-			unpublished[ref.TLD] = true
+			stopped[ref.TLD] = true
 		case queries.RegistryReportRefused:
 			result.Refused++
+			stopped[ref.TLD] = true
 			problems = append(problems, fmt.Sprintf("%s %s refused: %s", ref.TLD, ref.Month, fetched.Error))
 		default:
 			result.Failed++
+			stopped[ref.TLD] = true
 			problems = append(problems, fmt.Sprintf("%s %s failed: %s", ref.TLD, ref.Month, fetched.Error))
 		}
 	}
 
 	result.CompletedAt = workflow.Now(ctx)
 	result.Notes = append(result.Notes, problems...)
-	result.Notes = append(result.Notes, fmt.Sprintf("%d reports asked for of %d: %d published, %d quarantined, %d unchanged, %d not published yet, %d refused, %d failed; %d left out behind a month that is not published",
-		len(result.Reports)-result.Skipped, len(plan.Reports), result.Published, result.Quarantined, result.Unchanged, result.NotPublished, result.Refused, result.Failed, result.Skipped))
+	result.Notes = append(result.Notes, fmt.Sprintf("%d reports asked for of %d: %d published, %d quarantined, %d unchanged, %d not published yet, %d refused, %d failed; %d left out behind a month that was not stored",
+		len(result.Reports), len(plan.Reports), result.Published, result.Quarantined, result.Unchanged, result.NotPublished, result.Refused, result.Failed, result.Skipped))
 	if len(problems) > 0 {
 		shown := problems
 		if len(shown) > 5 {
 			shown = shown[:5]
 		}
 		return result, temporal.NewApplicationError(
-			fmt.Sprintf("%d registry reports failed or were refused, of %d asked for; what was published stands: %s", result.Failed+result.Refused, len(result.Reports)-result.Skipped, strings.Join(shown, " | ")),
+			fmt.Sprintf("%d registry reports failed or were refused, of %d asked for; what was published stands: %s", result.Failed+result.Refused, len(result.Reports), strings.Join(shown, " | ")),
 			RegistryReportsIncompleteErrorType)
 	}
 	return result, nil

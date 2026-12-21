@@ -271,4 +271,12 @@ func TestRegistryReportService_Plan(t *testing.T) {
 	empty := NewRegistryReportService(repo, fakeReportDirectory{}, on, WithRegistryReportClock(reportServiceClock))
 	_, err = empty.Plan(ctx, queries.RegistryReportSelection{})
 	assert.ErrorIs(t, err, entities.ErrRegistryReportDirectoryEmpty)
+
+	// With nothing to ask for the directory is not looked at: the schedule
+	// runs on installations that follow no TLD and have no directory.
+	idle := NewRegistryReportService(&fakeReportRepository{}, fakeReportDirectory{err: errors.New("not asked")}, on, WithRegistryReportClock(reportServiceClock))
+	plan, err = idle.Plan(ctx, queries.RegistryReportSelection{})
+	require.NoError(t, err)
+	assert.True(t, plan.Enabled)
+	assert.Empty(t, plan.Reports)
 }

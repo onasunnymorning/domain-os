@@ -1,6 +1,7 @@
 package entities
 
 import (
+	"fmt"
 	"testing"
 	"time"
 
@@ -94,6 +95,16 @@ func TestRegistryReportsDue(t *testing.T) {
 		want = append(want, "old "+m.String())
 	}
 	assert.Equal(t, want, got)
+
+	// The list has no limit of its own: with more TLDs than one backfill
+	// may ask for, the last by name are still on it.
+	var many []RegistryReportCoverage
+	for i := range RegistryReportSelectionMax {
+		many = append(many, RegistryReportCoverage{TLD: fmt.Sprintf("tld%04d", i), Month: ReportMonth{2026, time.August}, Kind: RegistryReportKindTransactions, Versions: version(RegistryReportFilePublished)})
+	}
+	all := RegistryReportsDue(many, now)
+	require.Len(t, all, 3*RegistryReportSelectionMax)
+	assert.Equal(t, fmt.Sprintf("tld%04d", RegistryReportSelectionMax-1), all[len(all)-1].TLD)
 
 	assert.Empty(t, RegistryReportsDue(nil, now), "nothing stored, nothing followed")
 	assert.NotNil(t, RegistryReportsDue(nil, now))

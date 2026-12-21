@@ -27,9 +27,6 @@ const (
 	// RegistryReportFailed: the request or the store failed. The
 	// published version stands.
 	RegistryReportFailed = "failed"
-	// RegistryReportSkipped: not asked for, because an earlier month of
-	// the same TLD is not published yet.
-	RegistryReportSkipped = "skipped"
 )
 
 // RegistryReportSelection says which reports a run asks for. With no TLD
@@ -55,8 +52,9 @@ type RegistryReportPlan struct {
 	// Enabled is false when the installation turned the source off; the
 	// run then asks for nothing.
 	Enabled bool `json:"enabled"`
-	// StopAtUnpublished is set for a scheduled run: once a TLD's month is
-	// not published, its later months are not asked for.
+	// StopAtUnpublished is set for a scheduled run: once a month of a TLD
+	// is not stored (not published yet, failed or refused), its later
+	// months are not asked for.
 	StopAtUnpublished bool                         `json:"stopAtUnpublished"`
 	Reports           []entities.RegistryReportRef `json:"reports"`
 }

@@ -72,13 +72,6 @@ func (s *RegistryReportService) Plan(ctx context.Context, selection queries.Regi
 		return plan, nil
 	}
 	plan.Enabled = true
-	known, err := s.directory.Count(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("count the registrar directory: %w", err)
-	}
-	if known == 0 {
-		return nil, entities.ErrRegistryReportDirectoryEmpty
-	}
 	if selection.Scheduled() {
 		coverage, err := s.repo.Coverage(ctx, nil)
 		if err != nil {
@@ -86,6 +79,19 @@ func (s *RegistryReportService) Plan(ctx context.Context, selection queries.Regi
 		}
 		plan.Reports = entities.RegistryReportsDue(coverage, now)
 		plan.StopAtUnpublished = true
+	}
+	if len(plan.Reports) == 0 {
+		// Nothing to ask for, so nothing to read against the directory:
+		// the schedule exists on installations that follow no TLD, and
+		// has to end well there whatever their directory holds.
+		return plan, nil
+	}
+	known, err := s.directory.Count(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("count the registrar directory: %w", err)
+	}
+	if known == 0 {
+		return nil, entities.ErrRegistryReportDirectoryEmpty
 	}
 	return plan, nil
 }

@@ -129,8 +129,10 @@ func NewRegistryReportRefs(tlds []string, from, to ReportMonth, now time.Time) (
 //
 // The latest month counts whatever state its versions are in: a month that
 // was received and quarantined or withdrawn was still published by ICANN,
-// and the next one is due. At most a year of months is asked for per TLD,
-// and the list is cut at RegistryReportSelectionMax.
+// and the next one is due. At most a year of months is listed per TLD. The
+// list as a whole has no limit: a run that stops each TLD at its first
+// month that is not there makes about one request per TLD, and a limit on
+// the list would leave the same TLDs, the last by name, out of every run.
 func RegistryReportsDue(coverage []RegistryReportCoverage, now time.Time) []RegistryReportRef {
 	latest := map[string]ReportMonth{}
 	for _, c := range coverage {
@@ -151,9 +153,6 @@ func RegistryReportsDue(coverage []RegistryReportCoverage, now time.Time) []Regi
 	for _, name := range names {
 		asked := 0
 		for m := latest[name].Next(); !last.Before(m) && asked < registryReportsDueMax; m = m.Next() {
-			if len(refs) == RegistryReportSelectionMax {
-				return refs
-			}
 			refs = append(refs, RegistryReportRef{TLD: name, Month: m})
 			asked++
 		}
