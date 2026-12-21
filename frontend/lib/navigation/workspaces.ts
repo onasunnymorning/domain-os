@@ -32,6 +32,7 @@ import {
   Plug,
   Server,
   ServerOff,
+  Settings,
   Users,
   Zap,
 } from 'lucide-react';
@@ -98,6 +99,7 @@ export const WORKSPACES: Workspace[] = [
       { name: 'EPP', href: '/epp', icon: Plug },
       { name: 'Lifecycle Policies', href: '/lifecycle-policies', icon: Clock },
       { name: 'Reference Data', href: '/reference', icon: Library },
+      { name: 'Platform Settings', href: '/settings', icon: Settings },
       { name: 'Blocking', href: '/nndns', icon: ServerOff },
       { name: 'Workflows', href: '/workflows', icon: Zap },
       { name: 'Escrow Runs', href: '/escrow/validations', icon: FileSearch },
