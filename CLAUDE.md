@@ -37,9 +37,10 @@ CI runs the full suite on every push to a PR (about six minutes) and cancels the
 
 1. **Before every push**, run `make ci-arch ci-lint` (and `make secrets` if gitleaks is installed; `ci-lint-go` alone if the worktree has no `node_modules`). `make hooks` installs a pre-push hook that does this for you, once per clone, and covers every worktree. `make ci-local` is for when you want the whole pipeline locally; it is not required before a push.
 2. **Open the PR as a draft** (`gh pr create --draft`). CI runs on drafts; Copilot review does not. Iterate on the draft until CI is green.
-3. **Mark it ready** (`gh pr ready`) when the work is complete. That is what requests the review.
-4. **Batch review fixes** into one push rather than one commit per comment. Every push is a CI run and a fresh review pass.
-5. **Merge only when green.** The `main` ruleset requires every CI job to pass and the branch to be up to date, so the merge button enforces this; `gh pr merge --auto` merges the moment it is.
+3. **Review your own change before asking anyone else to.** Once the draft is complete and green, review the whole branch diff against `main` (agent sessions: run `/code-review`; do not wait to be asked) for correctness bugs and broken invariants, citing `INV-nn` where one applies. Fix what it finds, or say in the PR description why a finding stands, and push the fixes as one commit. This is part of finishing the work, not an optional extra: a session that skips it reports the work as unreviewed, not as done.
+4. **Mark it ready** (`gh pr ready`) when the work is complete and self-reviewed. That is what requests the review.
+5. **Batch review fixes** into one push rather than one commit per comment. Every push is a CI run and a fresh review pass.
+6. **Merge only when green.** The `main` ruleset requires every CI job to pass and the branch to be up to date, so the merge button enforces this; `gh pr merge --auto` merges the moment it is.
 
 ## Other project docs
 
