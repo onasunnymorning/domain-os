@@ -23,9 +23,11 @@ type ReferenceRepository interface {
 	// GetGTLDContract returns the entry for a TLD by its A-label, nil when
 	// the TLD is not listed.
 	GetGTLDContract(ctx context.Context, name string) (*entities.GTLDContract, error)
-	// ListGTLDOperators returns the operators holding an agreement in
-	// force, by name, with their TLDs. It pages by cursor (INV-11): the
-	// cursor is the last name of the page before.
+	// ListGTLDOperators returns the organisations holding an agreement in
+	// force and those with an active application of the 2026 round, by
+	// name, each with its TLDs and its active applications. One holding no
+	// agreement is returned as not contracted. It pages by cursor (INV-11):
+	// the cursor is the last name of the page before.
 	ListGTLDOperators(ctx context.Context, query queries.ListReferenceOperatorsQuery) ([]entities.ReferenceOperator, error)
 
 	// ReplaceRootTLDList stores IANA's list of delegated TLDs in place of
@@ -51,6 +53,15 @@ type ReferenceRepository interface {
 	// delegated TLDs that have a record. rejected is how many TLDs the walk
 	// asked for and got no usable record of.
 	RecordRootRDAPWalk(ctx context.Context, url string, endedAt time.Time, rejected int) (*entities.ReferenceSetStatus, error)
+
+	// ReplaceGTLDApplications stores an uploaded export of the 2026 round
+	// applications in place of the one stored. An upload is always the
+	// latest word: its age is the upload time.
+	ReplaceGTLDApplications(ctx context.Context, set *entities.GTLDApplicationSet) error
+	// ListGTLDApplications returns every application for a string, by its
+	// A-label, whatever its status: active ones first, then by applicant.
+	// Empty when nobody applied for it.
+	ListGTLDApplications(ctx context.Context, name string) ([]entities.GTLDApplication, error)
 
 	// MarkFetched records that a source was fetched at fetchedAt and found
 	// unchanged; nothing else changes. A source never stored is left alone.

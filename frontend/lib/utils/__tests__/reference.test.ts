@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
+  activeGTLDApplications,
+  isApplicantOnly,
+  uploadedFileName,
   gtldContractState,
   guessTLDType,
   REFERENCE_SOURCES,
@@ -174,5 +177,45 @@ describe('IANA sources and TLD types', () => {
     expect(tldTypeLabel('country-code')).toBe('ccTLD');
     expect(tldTypeLabel('second-level')).toBe('SLD');
     expect(tldTypeLabel(null)).toBe('');
+  });
+});
+
+describe('2026 round applications', () => {
+  const application = (applicant: string, status: string) => ({
+    applicationId: `${applicant}-${status}`,
+    name: 'mcp',
+    variants: [],
+    brand: false,
+    community: false,
+    geoSelfDesignated: false,
+    geoConfirmed: false,
+    idn: false,
+    applicant,
+    status,
+    labels: [],
+  });
+
+  it('keeps only the applications still in the round', () => {
+    const apps = [application('A', 'Active'), application('B', 'Withdrawn'), application('C', 'Deactivated'), application('D', 'active')];
+    expect(activeGTLDApplications(apps).map((a) => a.applicant)).toEqual(['A']);
+    expect(activeGTLDApplications(null)).toEqual([]);
+    expect(activeGTLDApplications(undefined)).toEqual([]);
+  });
+
+  it('takes an organisation for an applicant only when the API says it holds no agreement', () => {
+    expect(isApplicantOnly({ name: 'Abion AB', contracted: false, tlds: [], applications: [] })).toBe(true);
+    expect(isApplicantOnly({ name: 'VeriSign, Inc.', contracted: true, tlds: [] })).toBe(false);
+    expect(isApplicantOnly({ name: 'VeriSign, Inc.', tlds: [] })).toBe(false);
+  });
+
+  it('reads the uploaded file name out of the status URL', () => {
+    expect(uploadedFileName('upload:gtld-applications-2026-12-20.csv')).toBe('gtld-applications-2026-12-20.csv');
+    expect(uploadedFileName('https://www.icann.org/gtlds.json')).toBe('');
+    expect(uploadedFileName(undefined)).toBe('');
+  });
+
+  it('names the source as ICANN\'s', () => {
+    expect(referenceSourceLabel('icann-gtld-applications')).toBe('ICANN applications CSV');
+    expect(REFERENCE_SOURCES['icann-gtld-applications'].about).toMatch(/Uploaded by an administrator/);
   });
 });

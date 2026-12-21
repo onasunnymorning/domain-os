@@ -27,7 +27,7 @@ const (
 // ReferenceSources lists every source this version knows, in the order a
 // refresh fetches them and a status reports them.
 func ReferenceSources() []string {
-	return []string{ReferenceSourceICANNGTLDs, ReferenceSourceIANATLDs, ReferenceSourceIANARDAPBootstrap, ReferenceSourceIANARDAP}
+	return []string{ReferenceSourceICANNGTLDs, ReferenceSourceIANATLDs, ReferenceSourceIANARDAPBootstrap, ReferenceSourceIANARDAP, ReferenceSourceICANNGTLDApplications}
 }
 
 var (
@@ -76,11 +76,14 @@ func (s ReferenceSetStatus) Supersedes(stored *ReferenceSetStatus) bool {
 
 // ReferenceSourceStatus is a source with what is stored of it; Stored is nil
 // for a source never fetched. Enabled is false when the installation turned
-// the source off (ADR 0027 decision 6).
+// the source off (ADR 0027 decision 6). Uploaded is true for a source an
+// administrator uploads instead of the registry fetching it (decision 7);
+// such a source is always enabled, and its stored times are the upload's.
 type ReferenceSourceStatus struct {
-	Source  string              `json:"source"`
-	Enabled bool                `json:"enabled"`
-	Stored  *ReferenceSetStatus `json:"stored"`
+	Source   string              `json:"source"`
+	Enabled  bool                `json:"enabled"`
+	Uploaded bool                `json:"uploaded,omitempty"`
+	Stored   *ReferenceSetStatus `json:"stored"`
 }
 
 // GTLDContract is one entry of ICANN's gtlds.json: a gTLD and the Registry
@@ -236,16 +239,34 @@ type TLDReference struct {
 	// IANARDAP is the last walk of IANA's RDAP service: when it finished
 	// and how many TLDs have a record.
 	IANARDAP *ReferenceSetStatus `json:"ianaRdap"`
+	// GTLDApplications are the 2026 round applications for the string,
+	// whatever their status (each carries its own): withdrawn and
+	// deactivated ones are history, and only an active one may feed a
+	// suggestion. Nil when the applications were never uploaded, empty when
+	// nobody applied for the string.
+	GTLDApplications []GTLDApplication `json:"gtldApplications"`
+	// ICANNGTLDApplications is the freshness of the uploaded applications,
+	// nil when never uploaded. Its times are the upload's.
+	ICANNGTLDApplications *ReferenceSetStatus `json:"icannGtldApplications"`
 	// SuggestedType is the TLD type the sources suggest (SuggestTLDType),
 	// empty when they suggest none. A suggestion: the administrator decides.
 	SuggestedType TLDType `json:"suggestedType,omitempty"`
 }
 
-// ReferenceOperator is a registry operator as the reference sources know
-// it: the contracted party's name and the gTLDs it holds an agreement for
-// that is in force, delegated yet or not.
+// ReferenceOperator is an organisation the reference sources know as an
+// operator of TLDs, or as one that has applied to become one. Contracted
+// says which: true for a party holding a Registry Agreement in force
+// (ICANN's gtlds.json), false for one known only as an applicant of the
+// 2026 round, which operates nothing yet.
 type ReferenceOperator struct {
 	Name string `json:"name"`
+	// Contracted is true when the organisation holds a Registry Agreement
+	// in force; an applicant that holds none is not a contracted operator.
+	Contracted bool `json:"contracted"`
 	// TLDs are the operator's contracted gTLDs, by name.
 	TLDs []GTLDContract `json:"tlds"`
+	// Applications are the organisation's active applications of the 2026
+	// round, by string. Applications that were withdrawn or deactivated are
+	// not counted here.
+	Applications []ReferenceOperatorApplication `json:"applications"`
 }

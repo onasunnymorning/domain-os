@@ -27,6 +27,9 @@ type ReferenceService struct {
 	// wait pauses the walk between two requests; it returns early, with the
 	// context's error, when the context ends.
 	wait func(ctx context.Context, d time.Duration) error
+	// parseApplications reads an uploaded export of the 2026 round
+	// applications; nil in a process that takes no uploads (the worker).
+	parseApplications interfaces.GTLDApplicationsParser
 }
 
 const (
@@ -59,6 +62,12 @@ func WithRootRDAPInterval(d time.Duration) ReferenceOption {
 	}
 }
 
+// WithGTLDApplicationsParser lets the service take uploads of the 2026 round
+// applications, read by parse.
+func WithGTLDApplicationsParser(parse interfaces.GTLDApplicationsParser) ReferenceOption {
+	return func(s *ReferenceService) { s.parseApplications = parse }
+}
+
 func waitFor(ctx context.Context, d time.Duration) error {
 	t := time.NewTimer(d)
 	defer t.Stop()
@@ -86,7 +95,12 @@ func NewReferenceService(repo repositories.ReferenceRepository, fetcher interfac
 	return s
 }
 
+// enabled reports whether a source is in use. An uploaded source is always:
+// it makes no outbound request, so there is nothing to turn off.
 func (s *ReferenceService) enabled(source string) bool {
+	if entities.ReferenceSourceUploaded(source) {
+		return true
+	}
 	return s.fetcher != nil && s.fetcher.Enabled(source)
 }
 
@@ -103,14 +117,16 @@ func (s *ReferenceService) Status(ctx context.Context) ([]entities.ReferenceSour
 	sources := entities.ReferenceSources()
 	out := make([]entities.ReferenceSourceStatus, 0, len(sources))
 	for _, source := range sources {
-		out = append(out, entities.ReferenceSourceStatus{Source: source, Enabled: s.enabled(source), Stored: bySource[source]})
+		out = append(out, entities.ReferenceSourceStatus{Source: source, Enabled: s.enabled(source), Uploaded: entities.ReferenceSourceUploaded(source), Stored: bySource[source]})
 	}
 	return out, nil
 }
 
 // Refresh fetches every enabled source that is published as a file; a
 // source that is walked (entities.ReferenceSourceWalked) is reported as
-// deferred, with what is stored of it, and left to RefreshRootRDAP. The decision to store is the
+// deferred, with what is stored of it, and left to RefreshRootRDAP; a
+// source that is uploaded (entities.ReferenceSourceUploaded) is reported as
+// uploaded and never fetched. The decision to store is the
 // repository's, under the source's lock (entities.ErrReferenceStale means
 // "nothing newer": the fetch is recorded and the source reported
 // unchanged); the stored status read here only lets the publisher answer
@@ -140,6 +156,11 @@ func (s *ReferenceService) refreshSource(ctx context.Context, source string) (qu
 		return r, fmt.Errorf("read the stored status: %w", err)
 	}
 	r.Status = stored
+	if entities.ReferenceSourceUploaded(source) {
+		// Nothing fetches it: an administrator uploads it.
+		r.Outcome = queries.ReferenceUploaded
+		return r, nil
+	}
 	if !s.enabled(source) {
 		r.Outcome = queries.ReferenceDisabled
 		return r, nil
@@ -324,6 +345,8 @@ func (s *ReferenceService) LookupTLD(ctx context.Context, name string) (*entitie
 			ref.IANARDAPBootstrap = &stored[i]
 		case entities.ReferenceSourceIANARDAP:
 			ref.IANARDAP = &stored[i]
+		case entities.ReferenceSourceICANNGTLDApplications:
+			ref.ICANNGTLDApplications = &stored[i]
 		}
 	}
 	if ref.ICANNGTLDs != nil {
@@ -336,11 +359,45 @@ func (s *ReferenceService) LookupTLD(ctx context.Context, name string) (*entitie
 			return nil, err
 		}
 	}
+	if ref.ICANNGTLDApplications != nil {
+		if ref.GTLDApplications, err = s.repo.ListGTLDApplications(ctx, label); err != nil {
+			return nil, err
+		}
+	}
 	ref.SuggestedType = ref.SuggestTLDType()
 	return ref, nil
 }
 
-// SearchOperators returns one page of the operators the sources know.
+// SearchOperators returns one page of the organisations the sources know:
+// contracted operators, and applicants of the 2026 round marked as not
+// contracted.
 func (s *ReferenceService) SearchOperators(ctx context.Context, query queries.ListReferenceOperatorsQuery) ([]entities.ReferenceOperator, error) {
 	return s.repo.ListGTLDOperators(ctx, query)
+}
+
+// UploadGTLDApplications reads an uploaded export of the 2026 round
+// applications and stores it in place of the set stored. Everything that
+// can refuse the file does so before anything is written, so a file that is
+// too large, malformed or empty leaves what is stored as it was.
+func (s *ReferenceService) UploadGTLDApplications(ctx context.Context, file string, body []byte) (*queries.ReferenceUploadResult, error) {
+	const source = entities.ReferenceSourceICANNGTLDApplications
+	if s.parseApplications == nil {
+		return nil, fmt.Errorf("%w: %s takes no upload in this process", entities.ErrReferenceSourceDisabled, source)
+	}
+	if len(body) > entities.GTLDApplicationsUploadMax {
+		return nil, fmt.Errorf("%w: %d bytes, the limit is %d", entities.ErrReferenceUploadLarge, len(body), entities.GTLDApplicationsUploadMax)
+	}
+	set, err := s.parseApplications(body, file, s.now())
+	if err != nil {
+		return nil, err
+	}
+	if err := s.repo.ReplaceGTLDApplications(ctx, set); err != nil {
+		return nil, err
+	}
+	status := set.Status()
+	problems := set.Problems
+	if problems == nil {
+		problems = []string{}
+	}
+	return &queries.ReferenceUploadResult{Source: source, Stored: len(set.Applications), Rejected: set.Rejected, Problems: problems, Status: &status}, nil
 }
