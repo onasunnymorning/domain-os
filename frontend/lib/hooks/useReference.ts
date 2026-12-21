@@ -49,3 +49,17 @@ export function useRefreshReference() {
     },
   });
 }
+
+/**
+ * Upload ICANN's export of the 2026 round applications. Everything read from
+ * the reference data is refetched afterwards, whether or not it was stored.
+ */
+export function useUploadGTLDApplications() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (file: File) => referenceApi.uploadGTLDApplications(file),
+    onSettled: () => {
+      queryClient.invalidateQueries({ queryKey: ['reference'] });
+    },
+  });
+}

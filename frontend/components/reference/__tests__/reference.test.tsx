@@ -163,8 +163,8 @@ describe('TLDReferenceHint', () => {
     expect(container).toBeEmptyDOMElement();
   });
 
-  it('does not look up a second-level zone', () => {
-    const { container } = show(<TLDReferenceHint name="co.uk" />);
+  it('does not look up a name that is not a domain name', () => {
+    const { container } = show(<TLDReferenceHint name="co..uk" />);
     expect(lookupTLD).not.toHaveBeenCalled();
     expect(container).toBeEmptyDOMElement();
   });
@@ -250,10 +250,13 @@ describe('TLDEcosystemCard', () => {
     expect(await screen.findByRole('link', { name: 'Reference Data' })).toHaveAttribute('href', '/reference');
   });
 
-  it('does not look up a zone below a TLD', () => {
+  it('says ICANN and IANA cover top-level domains only for a zone below one, and asks them nothing more', async () => {
+    lookupTLD.mockResolvedValue({ name: 'co.uk', gtldContract: null, icannGtlds: fetched });
     show(<TLDEcosystemCard tld="co.uk" />);
-    expect(lookupTLD).not.toHaveBeenCalled();
     expect(screen.getByText(/zone below a top-level domain/)).toBeInTheDocument();
+    await waitFor(() => expect(lookupTLD).toHaveBeenCalledWith('co.uk'));
+    expect(screen.queryByText(/Not in ICANN/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /Root zone record at IANA/ })).not.toBeInTheDocument();
   });
 
   it('shows IANA\'s record of a TLD ICANN does not list, with each source and its age', async () => {

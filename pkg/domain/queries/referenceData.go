@@ -34,6 +34,14 @@ const (
 	// worker's walk (entities.ReferenceSourceWalked): a refresh on request
 	// leaves it to the worker, and reports what is stored.
 	ReferenceDeferred = "deferred"
+	// ReferenceUploaded is a source an administrator uploads
+	// (entities.ReferenceSourceUploaded): no refresh fetches it, and it
+	// reports what is stored.
+	ReferenceUploaded = "uploaded"
+	// ReferenceSkipped is a source asked no more than once a day
+	// (entities.ReferenceSourceDaily) that was already asked today: no
+	// request was made, and it reports what is stored.
+	ReferenceSkipped = "skipped"
 )
 
 // ReferenceSourceRefresh is one source's outcome in a refresh run.
@@ -70,4 +78,17 @@ func (r ReferenceRefreshResult) count(outcome string) int {
 		}
 	}
 	return n
+}
+
+// ReferenceUploadResult is what an upload of a reference source stored:
+// how many entries were kept, how many rows of the file were left out and
+// why for the first few, and the source's status now.
+type ReferenceUploadResult struct {
+	Source   string `json:"source"`
+	Stored   int    `json:"stored"`
+	Rejected int    `json:"rejected"`
+	// Problems describes the first rejected rows, each with its line in
+	// the file; empty when none was rejected.
+	Problems []string                     `json:"problems"`
+	Status   *entities.ReferenceSetStatus `json:"status"`
 }

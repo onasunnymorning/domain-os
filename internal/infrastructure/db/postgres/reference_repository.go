@@ -31,6 +31,9 @@ type ReferenceSetRecord struct {
 	URL         string    `gorm:"size:512;column:url"`
 	Entries     int
 	Rejected    int
+	// ETag is the publisher's validator for what is stored, for the sources
+	// fetched with one; empty for the others.
+	ETag string `gorm:"size:255;column:etag"`
 }
 
 func (ReferenceSetRecord) TableName() string { return "reference_sets" }
@@ -97,11 +100,11 @@ type ReferenceRepository struct{ db *gorm.DB }
 func NewReferenceRepository(db *gorm.DB) *ReferenceRepository { return &ReferenceRepository{db: db} }
 
 func referenceSetRecord(s entities.ReferenceSetStatus) ReferenceSetRecord {
-	return ReferenceSetRecord{Source: s.Source, GeneratedAt: s.GeneratedAt.UTC(), FetchedAt: s.FetchedAt.UTC(), URL: s.URL, Entries: s.Entries, Rejected: s.Rejected}
+	return ReferenceSetRecord{Source: s.Source, GeneratedAt: s.GeneratedAt.UTC(), FetchedAt: s.FetchedAt.UTC(), URL: s.URL, Entries: s.Entries, Rejected: s.Rejected, ETag: s.ETag}
 }
 
 func (r ReferenceSetRecord) toStatus() *entities.ReferenceSetStatus {
-	return &entities.ReferenceSetStatus{Source: r.Source, GeneratedAt: r.GeneratedAt.UTC(), FetchedAt: r.FetchedAt.UTC(), URL: r.URL, Entries: r.Entries, Rejected: r.Rejected}
+	return &entities.ReferenceSetStatus{Source: r.Source, GeneratedAt: r.GeneratedAt.UTC(), FetchedAt: r.FetchedAt.UTC(), URL: r.URL, Entries: r.Entries, Rejected: r.Rejected, ETag: r.ETag}
 }
 
 // replace runs fn in a transaction that holds the source's advisory lock,
@@ -109,6 +112,12 @@ func (r ReferenceSetRecord) toStatus() *entities.ReferenceSetStatus {
 // fetched set that does not supersede it only has its fetch time recorded,
 // and entities.ErrReferenceStale is returned with nothing else written.
 func (r *ReferenceRepository) replace(ctx context.Context, set ReferenceSetRecord, fn func(tx *gorm.DB) error) error {
+	return r.store(ctx, set, false, fn)
+}
+
+// store is replace, or with always the same without the check: an uploaded
+// set has no generation to compare, and is stored whatever is there.
+func (r *ReferenceRepository) store(ctx context.Context, set ReferenceSetRecord, always bool, fn func(tx *gorm.DB) error) error {
 	// stale is decided inside the transaction and reported after it: the
 	// fetch time it records has to commit, which an error returned from the
 	// callback would roll back.
@@ -125,7 +134,7 @@ func (r *ReferenceRepository) replace(ctx context.Context, set ReferenceSetRecor
 		case errors.Is(err, gorm.ErrRecordNotFound):
 		case err != nil:
 			return fmt.Errorf("read reference source %s: %w", set.Source, err)
-		case !set.toStatus().Supersedes(stored.toStatus()):
+		case !always && !set.toStatus().Supersedes(stored.toStatus()):
 			stale = true
 			if err := tx.Model(&ReferenceSetRecord{}).Where("source = ?", set.Source).Update("fetched_at", set.FetchedAt).Error; err != nil {
 				return fmt.Errorf("mark reference source %s fetched: %w", set.Source, err)
@@ -211,24 +220,31 @@ func inForce(db *gorm.DB) *gorm.DB {
 // escapeLike escapes what LIKE treats as a pattern in a search string.
 var escapeLike = strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
 
-// ListGTLDOperators returns one page of operators holding an agreement in
-// force, by name, each with its TLDs. It reads one row past the page size
-// so the caller can tell whether there is a next page.
+// ListGTLDOperators returns one page of the organisations holding an
+// agreement in force or an active application of the 2026 round, by name,
+// each with its TLDs and its active applications. The two tables stay two
+// tables: a name is matched between them only as the same text, and an
+// organisation with no agreement is returned as not contracted. It reads
+// one row past the page size so the caller can tell whether there is a
+// next page.
 func (r *ReferenceRepository) ListGTLDOperators(ctx context.Context, query queries.ListReferenceOperatorsQuery) ([]entities.ReferenceOperator, error) {
 	db := dbFrom(ctx, r.db)
-	names := inForce(db.Model(&ReferenceGTLDContractRecord{})).Distinct("registry_operator")
+	contracted := inForce(db.Model(&ReferenceGTLDContractRecord{})).Select("registry_operator AS name")
+	applicants := activeApplications(db.Model(&ReferenceGTLDApplicationRecord{})).Select("applicant AS name")
+	// UNION lists a name once, whichever table it is in.
+	names := db.Table("(? UNION ?) AS organisations", contracted, applicants)
 	if search := strings.TrimSpace(query.Search); search != "" {
-		names = names.Where("LOWER(registry_operator) LIKE ? ESCAPE '\\'", "%"+escapeLike.Replace(strings.ToLower(search))+"%")
+		names = names.Where("LOWER(name) LIKE ? ESCAPE '\\'", "%"+escapeLike.Replace(strings.ToLower(search))+"%")
 	}
 	if query.PageCursor != "" {
-		names = names.Where("registry_operator > ?", query.PageCursor)
+		names = names.Where("name > ?", query.PageCursor)
 	}
-	names = names.Order("registry_operator")
+	names = names.Order("name")
 	if query.PageSize > 0 {
 		names = names.Limit(query.PageSize + 1)
 	}
 	var page []string
-	if err := names.Pluck("registry_operator", &page).Error; err != nil {
+	if err := names.Pluck("name", &page).Error; err != nil {
 		return nil, fmt.Errorf("list reference operators: %w", err)
 	}
 	if len(page) == 0 {
@@ -238,15 +254,25 @@ func (r *ReferenceRepository) ListGTLDOperators(ctx context.Context, query queri
 	if err := inForce(db).Where("registry_operator IN ?", page).Order("registry_operator, name").Find(&records).Error; err != nil {
 		return nil, fmt.Errorf("list reference operators' tlds: %w", err)
 	}
+	var applications []ReferenceGTLDApplicationRecord
+	if err := activeApplications(db).Where("applicant IN ?", page).Order("applicant, name, application_id").Find(&applications).Error; err != nil {
+		return nil, fmt.Errorf("list reference operators' applications: %w", err)
+	}
 	operators := make([]entities.ReferenceOperator, 0, len(page))
 	index := make(map[string]int, len(page))
 	for _, name := range page {
 		index[name] = len(operators)
-		operators = append(operators, entities.ReferenceOperator{Name: name, TLDs: []entities.GTLDContract{}})
+		operators = append(operators, entities.ReferenceOperator{Name: name, TLDs: []entities.GTLDContract{}, Applications: []entities.ReferenceOperatorApplication{}})
 	}
 	for _, rec := range records {
 		if i, ok := index[rec.RegistryOperator]; ok {
+			operators[i].Contracted = true
 			operators[i].TLDs = append(operators[i].TLDs, rec.toEntity())
+		}
+	}
+	for _, rec := range applications {
+		if i, ok := index[rec.Applicant]; ok {
+			operators[i].Applications = append(operators[i].Applications, entities.ReferenceOperatorApplication{ApplicationID: rec.ApplicationID, Name: rec.Name, ULabel: rec.ULabel})
 		}
 	}
 	return operators, nil

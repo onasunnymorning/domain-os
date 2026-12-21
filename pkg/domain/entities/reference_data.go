@@ -27,7 +27,7 @@ const (
 // ReferenceSources lists every source this version knows, in the order a
 // refresh fetches them and a status reports them.
 func ReferenceSources() []string {
-	return []string{ReferenceSourceICANNGTLDs, ReferenceSourceIANATLDs, ReferenceSourceIANARDAPBootstrap, ReferenceSourceIANARDAP}
+	return []string{ReferenceSourceICANNGTLDs, ReferenceSourceIANATLDs, ReferenceSourceIANARDAPBootstrap, ReferenceSourceIANARDAP, ReferenceSourceICANNGTLDApplications, ReferenceSourcePublicSuffixList}
 }
 
 var (
@@ -48,7 +48,37 @@ var (
 	// ErrReferenceStale is a repository's answer that a fetched set does not
 	// supersede the stored one; only the fetch time was recorded.
 	ErrReferenceStale = errors.New("the reference data set does not supersede the one stored")
+	// ErrReferenceShrunk is a repository's refusal to replace a stored list
+	// with a fetched one that is empty or much shorter: nothing was
+	// written (INV-05).
+	ErrReferenceShrunk = errors.New("the fetched list is empty or much shorter than the one stored")
 )
+
+// ReferenceMaxShrinkPercent is how much shorter than the stored list a
+// fetched list may be and still replace it without being forced. The IANA
+// registrar list and the Spec 5 labels only grow or lose a handful of
+// entries between fetches; a list a tenth shorter is far likelier to be a
+// truncated or wrong file than a real change.
+const ReferenceMaxShrinkPercent = 10
+
+// CheckReferenceReplacement decides whether a fetched list of fetched
+// entries may replace a stored list of stored entries. An empty list never
+// may: it would replace everything with nothing. A first load (nothing
+// stored) always may. Otherwise a list more than ReferenceMaxShrinkPercent
+// shorter is refused unless allowShrink says an operator has looked at it.
+// A refusal is ErrReferenceShrunk.
+func CheckReferenceReplacement(stored, fetched int, allowShrink bool) error {
+	if fetched <= 0 {
+		return fmt.Errorf("%w: the fetched list is empty", ErrReferenceShrunk)
+	}
+	if stored <= 0 || allowShrink {
+		return nil
+	}
+	if fetched*100 < stored*(100-ReferenceMaxShrinkPercent) {
+		return fmt.Errorf("%w: %d entries fetched, %d stored", ErrReferenceShrunk, fetched, stored)
+	}
+	return nil
+}
 
 // ReferenceSetStatus is one source's freshness: when the publisher generated
 // what is stored, when this installation last fetched it, from where, and
@@ -64,6 +94,10 @@ type ReferenceSetStatus struct {
 	// Rejected counts the entries of the fetched file left out of the
 	// stored set.
 	Rejected int `json:"rejected,omitempty"`
+	// ETag is the validator the publisher's server gave with what is stored,
+	// for the sources fetched with one. It is sent back to that server and
+	// to nobody else.
+	ETag string `json:"-"`
 }
 
 // Supersedes reports whether a fetched set should replace the stored one:
@@ -76,11 +110,14 @@ func (s ReferenceSetStatus) Supersedes(stored *ReferenceSetStatus) bool {
 
 // ReferenceSourceStatus is a source with what is stored of it; Stored is nil
 // for a source never fetched. Enabled is false when the installation turned
-// the source off (ADR 0027 decision 6).
+// the source off (ADR 0027 decision 6). Uploaded is true for a source an
+// administrator uploads instead of the registry fetching it (decision 7);
+// such a source is always enabled, and its stored times are the upload's.
 type ReferenceSourceStatus struct {
-	Source  string              `json:"source"`
-	Enabled bool                `json:"enabled"`
-	Stored  *ReferenceSetStatus `json:"stored"`
+	Source   string              `json:"source"`
+	Enabled  bool                `json:"enabled"`
+	Uploaded bool                `json:"uploaded,omitempty"`
+	Stored   *ReferenceSetStatus `json:"stored"`
 }
 
 // GTLDContract is one entry of ICANN's gtlds.json: a gTLD and the Registry
@@ -218,7 +255,8 @@ func (s *GTLDContractSet) Status() ReferenceSetStatus {
 // never fetched leaves its status nil too, which is how a caller tells "not
 // a contracted gTLD" from "not known yet".
 type TLDReference struct {
-	// Name is the TLD as an A-label.
+	// Name is the name looked up, as an A-label: a TLD, or a zone below one
+	// (co.uk), about which only the Public Suffix List says anything.
 	Name string `json:"name"`
 	// GTLDContract is the entry of ICANN's gtlds.json, nil when the TLD is
 	// not listed there.
@@ -236,16 +274,44 @@ type TLDReference struct {
 	// IANARDAP is the last walk of IANA's RDAP service: when it finished
 	// and how many TLDs have a record.
 	IANARDAP *ReferenceSetStatus `json:"ianaRdap"`
+	// GTLDApplications are the 2026 round applications for the string,
+	// whatever their status (each carries its own): withdrawn and
+	// deactivated ones are history, and only an active one may feed a
+	// suggestion. Nil when the applications were never uploaded, empty when
+	// nobody applied for the string.
+	GTLDApplications []GTLDApplication `json:"gtldApplications"`
+	// ICANNGTLDApplications is the freshness of the uploaded applications,
+	// nil when never uploaded. Its times are the upload's.
+	ICANNGTLDApplications *ReferenceSetStatus `json:"icannGtldApplications"`
+	// PublicSuffix is what the Public Suffix List says about the name:
+	// whether it is listed, by which rule, and for a top-level domain the
+	// second-level zones listed under it. Nil when the list was never
+	// fetched. The list is a community list, not an authority (ADR 0027
+	// decision 9), and it is the one source that also answers for a name
+	// that is not top-level, such as co.uk.
+	PublicSuffix *PublicSuffixFacts `json:"publicSuffix"`
+	// PublicSuffixList is the freshness of the Public Suffix List, nil when
+	// never fetched.
+	PublicSuffixList *ReferenceSetStatus `json:"publicSuffixList"`
 	// SuggestedType is the TLD type the sources suggest (SuggestTLDType),
 	// empty when they suggest none. A suggestion: the administrator decides.
 	SuggestedType TLDType `json:"suggestedType,omitempty"`
 }
 
-// ReferenceOperator is a registry operator as the reference sources know
-// it: the contracted party's name and the gTLDs it holds an agreement for
-// that is in force, delegated yet or not.
+// ReferenceOperator is an organisation the reference sources know as an
+// operator of TLDs, or as one that has applied to become one. Contracted
+// says which: true for a party holding a Registry Agreement in force
+// (ICANN's gtlds.json), false for one known only as an applicant of the
+// 2026 round, which operates nothing yet.
 type ReferenceOperator struct {
 	Name string `json:"name"`
+	// Contracted is true when the organisation holds a Registry Agreement
+	// in force; an applicant that holds none is not a contracted operator.
+	Contracted bool `json:"contracted"`
 	// TLDs are the operator's contracted gTLDs, by name.
 	TLDs []GTLDContract `json:"tlds"`
+	// Applications are the organisation's active applications of the 2026
+	// round, by string. Applications that were withdrawn or deactivated are
+	// not counted here.
+	Applications []ReferenceOperatorApplication `json:"applications"`
 }

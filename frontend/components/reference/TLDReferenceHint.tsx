@@ -3,8 +3,11 @@
 import { useEffect, useRef } from 'react';
 import { AlertTriangle, BookOpen } from 'lucide-react';
 import { useTLDReference } from '@/lib/hooks/useReference';
-import { isReferenceLookupName, gtldContractState, sameOperatorName } from '@/lib/utils/reference';
+import { useAllTLDNames } from '@/lib/hooks/useTLDs';
+import { canLookUpReference, gtldContractState, sameOperatorName } from '@/lib/utils/reference';
+import { GTLDApplicationsHint } from './GTLDApplicationsFacts';
 import { GTLDContractFacts, GTLDContractStateBadge, ReferenceSourceLine } from './GTLDContractFacts';
+import { PublicSuffixHint } from './PublicSuffixFacts';
 
 interface TLDReferenceHintProps {
   /** The TLD name as typed, without a dot. */
@@ -24,9 +27,18 @@ interface TLDReferenceHintProps {
  * informs and never blocks: the registry's own data decides, and a name ICANN
  * does not list, or lists under someone else, can still be created.
  *
- * Renders nothing while loading, when the lookup fails, and when the list was
- * never fetched: a missing suggestion is not an error the administrator has to
- * read.
+ * For a name with no Registry Agreement it also says who applied for it in
+ * the 2026 round, from the applications that are still active; with several
+ * active applicants it names them and proposes none.
+ *
+ * From the Public Suffix List, a community list, it adds the second-level
+ * zones known under a top-level name, and for a second-level zone (co.uk)
+ * whether the list has it. That is the only thing said about a name with a
+ * dot in it: ICANN and IANA publish nothing about one.
+ *
+ * Renders nothing while loading, when the lookup fails, and when no source
+ * was ever stored: a missing suggestion is not an error the administrator has
+ * to read.
  *
  * A warning is only worth having if it is seen, and the wizards show this in a
  * short scrolling area, so the card brings itself into view whenever it has
@@ -34,9 +46,19 @@ interface TLDReferenceHintProps {
  */
 export function TLDReferenceHint({ name, operatorName, onWarning }: TLDReferenceHintProps) {
   const lookup = name.trim().toLowerCase();
-  const { data } = useTLDReference(lookup, isReferenceLookupName(lookup));
+  const below = lookup.includes('.');
+  const { data } = useTLDReference(lookup, canLookUpReference(lookup));
 
-  const source = data && data.name === lookup ? data.icannGtlds : null;
+  const answered = data && data.name === lookup ? data : null;
+  const source = below ? null : answered?.icannGtlds ?? null;
+  const applied = below ? null : answered?.icannGtldApplications ?? null;
+  // The Public Suffix List has something to tell about a zone below a TLD
+  // (listed or not) and about a TLD with zones listed under it.
+  const zones = answered?.publicSuffix?.zones ?? [];
+  const tellsSuffixes = !!answered?.publicSuffixList && !!answered.publicSuffix && (below || zones.length > 0);
+  const { data: registryTlds } = useAllTLDNames(tellsSuffixes && zones.length > 0);
+  const suffixes = tellsSuffixes && answered ? <PublicSuffixHint reference={answered} registryTlds={registryTlds} /> : null;
+  const applications = applied ? answered?.gtldApplications ?? [] : [];
   const contract = source ? data?.gtldContract ?? null : null;
   const state = contract ? gtldContractState(contract) : null;
   const ended = state === 'terminated' || state === 'removed';
@@ -52,17 +74,20 @@ export function TLDReferenceHint({ name, operatorName, onWarning }: TLDReference
     else cardRef.current?.scrollIntoView?.({ block: 'nearest' });
   }, [warning, onWarning]);
 
-  if (!source) return null;
+  if (!source && !applied && !suffixes) return null;
 
   if (!contract) {
     return (
-      <p className="text-[11px] text-muted-foreground animate-in fade-in duration-200">
-        Not in ICANN&apos;s list of contracted gTLDs.
-      </p>
+      <div className="space-y-1.5 animate-in fade-in duration-200">
+        {source && <p className="text-[11px] text-muted-foreground">Not in ICANN&apos;s list of contracted gTLDs.</p>}
+        {applied && <GTLDApplicationsHint applications={applications} source={applied} />}
+        {suffixes}
+      </div>
     );
   }
 
   return (
+    <>
     <div
       ref={cardRef}
       className="rounded-lg border border-border/60 bg-muted/30 p-3 space-y-2.5 animate-in fade-in duration-200"
@@ -85,8 +110,10 @@ export function TLDReferenceHint({ name, operatorName, onWarning }: TLDReference
           <span className="font-medium">{operatorName}</span>. Check the operator before you continue.
         </Warning>
       )}
-      <ReferenceSourceLine status={source} />
+      {source && <ReferenceSourceLine status={source} />}
     </div>
+    {suffixes}
+    </>
   );
 }
 

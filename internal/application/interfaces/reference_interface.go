@@ -2,6 +2,7 @@ package interfaces
 
 import (
 	"context"
+	"time"
 
 	"github.com/onasunnymorning/domain-os/pkg/domain/entities"
 	"github.com/onasunnymorning/domain-os/pkg/domain/queries"
@@ -22,6 +23,12 @@ type ReferenceFetcher interface {
 	// FetchRDAPBootstrap downloads IANA's RDAP bootstrap file for domains,
 	// as conditionally as FetchGTLDContracts.
 	FetchRDAPBootstrap(ctx context.Context, stored *entities.ReferenceSetStatus) (*entities.RDAPBootstrap, error)
+	// FetchPublicSuffixList downloads the Public Suffix List and keeps its
+	// ICANN section. stored is what the installation holds of it: with it
+	// the request carries the validator the server gave last time, and an
+	// unchanged list is entities.ErrReferenceNotModified. One request: the
+	// caller keeps the list's once-a-day rule.
+	FetchPublicSuffixList(ctx context.Context, stored *entities.ReferenceSetStatus) (*entities.PublicSuffixSet, error)
 	// FetchRootTLDRecord asks IANA's RDAP service for one TLD's record: one
 	// request, which the caller paces.
 	FetchRootTLDRecord(ctx context.Context, name string) (*entities.RootTLDRecord, error)
@@ -37,7 +44,10 @@ type ReferenceService interface {
 	// stored of it.
 	Status(ctx context.Context) ([]entities.ReferenceSourceStatus, error)
 	// Refresh fetches every enabled source and stores each one its
-	// publisher has regenerated since it was last stored. One source
+	// publisher has regenerated since it was last stored. A source its
+	// publisher asks to be fetched no more than once a day
+	// (entities.ReferenceSourceDaily) is left alone when it was already
+	// asked today, and reported as skipped. One source
 	// failing does not stop the others; the result says what each did, and
 	// the error joins the failures.
 	Refresh(ctx context.Context) (*queries.ReferenceRefreshResult, error)
@@ -52,10 +62,24 @@ type ReferenceService interface {
 	RefreshRootRDAP(ctx context.Context, after string, progress func(name string)) (*queries.ReferenceSourceRefresh, error)
 	// LookupTLD returns what the sources say about a TLD, given as an
 	// A-label or in Unicode. A TLD no source lists is not an error: its
-	// facts are nil. entities.ErrReferenceEntryInvalid when name is not a
-	// top-level domain.
+	// facts are nil. The name may also be a zone below a TLD (co.uk): the
+	// Public Suffix List is then the only source that answers.
+	// entities.ErrReferenceEntryInvalid when name is not a domain name.
 	LookupTLD(ctx context.Context, name string) (*entities.TLDReference, error)
-	// SearchOperators returns one page of the operators the sources know,
-	// by name, with one item past the page size when there is a next page.
+	// SearchOperators returns one page of the organisations the sources
+	// know, by name, with one item past the page size when there is a next
+	// page: contracted operators, and applicants of the 2026 round marked
+	// as not contracted.
 	SearchOperators(ctx context.Context, query queries.ListReferenceOperatorsQuery) ([]entities.ReferenceOperator, error)
+	// UploadGTLDApplications stores the 2026 round applications from the
+	// CSV that ICANN's site exports, in place of the set stored. file is
+	// the uploaded file's name. A file that is too large, is not the
+	// export or holds no usable rows is refused with the sentinel that says
+	// which, and what is stored stands.
+	UploadGTLDApplications(ctx context.Context, file string, body []byte) (*queries.ReferenceUploadResult, error)
 }
+
+// GTLDApplicationsParser reads an uploaded export of the 2026 round
+// applications. reference.ParseGTLDApplicationsCSV satisfies it. A fetcher
+// can replace the upload later by producing the same set.
+type GTLDApplicationsParser func(body []byte, file string, now time.Time) (*entities.GTLDApplicationSet, error)

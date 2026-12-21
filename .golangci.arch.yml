@@ -163,10 +163,6 @@ linters:
       - linters: [errorlint]
         path: internal/application/commands/registrar_commands\.go      # 4
       - linters: [errorlint]
-        path: internal/infrastructure/web/ianaregistrars/iana_repository\.go     # 3
-      - linters: [errorlint]
-        path: internal/infrastructure/web/icannspec5/icann_repository\.go        # 2
-      - linters: [errorlint]
         path: internal/infrastructure/web/icannregistrars/readFile\.go   # 2
       - linters: [errorlint]
         path: cmd/cli/registrars/dbimporter/importRegistrarsDB\.go       # 2

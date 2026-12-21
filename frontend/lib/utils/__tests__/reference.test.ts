@@ -1,12 +1,20 @@
 import { describe, expect, it } from 'vitest';
 import {
+  activeGTLDApplications,
+  isApplicantOnly,
+  uploadedFileName,
   gtldContractState,
   guessTLDType,
   REFERENCE_SOURCES,
   tldTypeLabel,
   ianaRootUrl,
   icannAgreementUrl,
+  PUBLIC_SUFFIX_LIST_LABEL,
+  canLookUpReference,
   isReferenceLookupName,
+  isReferenceZoneName,
+  publicSuffixRuleMeaning,
+  splitZonesByRegistry,
   operatorNameCloseness,
   operatorNameTokens,
   rankByOperatorName,
@@ -46,6 +54,53 @@ describe('isReferenceLookupName', () => {
 
   it.each(['', 'a', 'co.uk', '-bad', 'bad-', 'with space', 'a'.repeat(64)])('does not look %s up', (name) => {
     expect(isReferenceLookupName(name)).toBe(false);
+  });
+});
+
+describe('isReferenceZoneName', () => {
+  it.each(['co.uk', ' COM.AU ', 'act.edu.au', 'xn--55qx5d.cn'])('takes %s for a zone below a TLD', (name) => {
+    expect(isReferenceZoneName(name)).toBe(true);
+    expect(canLookUpReference(name)).toBe(true);
+  });
+
+  it.each(['', 'uk', 'co..uk', '.uk', 'co.uk.', '-co.uk', 'co-.uk', 'two words.uk', `${'a'.repeat(64)}.uk`])(
+    'does not take %s for one',
+    (name) => {
+      expect(isReferenceZoneName(name)).toBe(false);
+    }
+  );
+
+  it('leaves a top-level name to isReferenceLookupName', () => {
+    expect(canLookUpReference('amsterdam')).toBe(true);
+    expect(canLookUpReference('a')).toBe(false);
+  });
+});
+
+describe('the Public Suffix List', () => {
+  const rule = (r: string, kind: 'normal' | 'wildcard' | 'exception' = 'normal') => {
+    const suffix = r.replace(/^(\*\.|!)/, '');
+    return { rule: r, suffix, tld: suffix.split('.').pop() as string, kind };
+  };
+
+  it('is named a community list wherever its source is shown, never by a publisher', () => {
+    expect(referenceSourceLabel('public-suffix-list')).toBe('Public Suffix List (community list)');
+    expect(PUBLIC_SUFFIX_LIST_LABEL).toBe('Public Suffix List (community list)');
+    expect(JSON.stringify(REFERENCE_SOURCES['public-suffix-list'])).not.toMatch(/authorit/i);
+  });
+
+  it('says what each kind of rule means for the name asked about', () => {
+    expect(publicSuffixRuleMeaning(rule('co.uk'), 'co.uk')).toBe('co.uk: listed by name');
+    expect(publicSuffixRuleMeaning(rule('*.ck', 'wildcard'), 'ck')).toBe('*.ck: every name directly under .ck is a suffix');
+    expect(publicSuffixRuleMeaning(rule('*.ck', 'wildcard'), 'co.ck')).toBe('*.ck: listed with every name directly under .ck');
+    expect(publicSuffixRuleMeaning(rule('!www.ck', 'exception'), 'www.ck')).toMatch(/not a suffix/);
+  });
+
+  it('splits zones into those the registry runs and those it does not', () => {
+    const zones = [rule('ac.uk'), rule('co.uk'), rule('org.uk')];
+    const { here, missing } = splitZonesByRegistry(zones, ['uk', ' CO.UK ', 'be']);
+    expect(here.map((z) => z.suffix)).toEqual(['co.uk']);
+    expect(missing.map((z) => z.suffix)).toEqual(['ac.uk', 'org.uk']);
+    expect(splitZonesByRegistry(null, undefined)).toEqual({ here: [], missing: [] });
   });
 });
 
@@ -174,5 +229,45 @@ describe('IANA sources and TLD types', () => {
     expect(tldTypeLabel('country-code')).toBe('ccTLD');
     expect(tldTypeLabel('second-level')).toBe('SLD');
     expect(tldTypeLabel(null)).toBe('');
+  });
+});
+
+describe('2026 round applications', () => {
+  const application = (applicant: string, status: string) => ({
+    applicationId: `${applicant}-${status}`,
+    name: 'mcp',
+    variants: [],
+    brand: false,
+    community: false,
+    geoSelfDesignated: false,
+    geoConfirmed: false,
+    idn: false,
+    applicant,
+    status,
+    labels: [],
+  });
+
+  it('keeps only the applications still in the round', () => {
+    const apps = [application('A', 'Active'), application('B', 'Withdrawn'), application('C', 'Deactivated'), application('D', 'active')];
+    expect(activeGTLDApplications(apps).map((a) => a.applicant)).toEqual(['A']);
+    expect(activeGTLDApplications(null)).toEqual([]);
+    expect(activeGTLDApplications(undefined)).toEqual([]);
+  });
+
+  it('takes an organisation for an applicant only when the API says it holds no agreement', () => {
+    expect(isApplicantOnly({ name: 'Abion AB', contracted: false, tlds: [], applications: [] })).toBe(true);
+    expect(isApplicantOnly({ name: 'VeriSign, Inc.', contracted: true, tlds: [] })).toBe(false);
+    expect(isApplicantOnly({ name: 'VeriSign, Inc.', tlds: [] })).toBe(false);
+  });
+
+  it('reads the uploaded file name out of the status URL', () => {
+    expect(uploadedFileName('upload:gtld-applications-2026-12-20.csv')).toBe('gtld-applications-2026-12-20.csv');
+    expect(uploadedFileName('https://www.icann.org/gtlds.json')).toBe('');
+    expect(uploadedFileName(undefined)).toBe('');
+  });
+
+  it('names the source as ICANN\'s', () => {
+    expect(referenceSourceLabel('icann-gtld-applications')).toBe('ICANN applications CSV');
+    expect(REFERENCE_SOURCES['icann-gtld-applications'].about).toMatch(/Uploaded by an administrator/);
   });
 });

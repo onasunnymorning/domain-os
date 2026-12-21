@@ -2,6 +2,7 @@ package postgres
 
 import (
 	"context"
+	"fmt"
 	"strconv"
 	"time"
 
@@ -34,17 +35,29 @@ func NewIANARegistrarRepository(db *gorm.DB) *IANARegistrarRepository {
 	}
 }
 
-// UpdateAll updates all IANARegistrars in the database
-func (r *IANARegistrarRepository) UpdateAll(ctx context.Context, registrars []*entities.IANARegistrar) error {
-	// Drop all records from the iana_registrars table
-	err := r.db.WithContext(ctx).Exec("DELETE FROM iana_registrars").Error
-	if err != nil {
-		return err
-	}
-
-	// Insert all records into the iana_registrars table
-	return r.db.WithContext(ctx).Create(&registrars).Error
+// UpdateAll replaces the stored IANA registrars with registrars in one
+// transaction, so a failed insert leaves the stored list as it was. The
+// decision whether the fetched list may replace the stored one is taken
+// inside the transaction, on the count it replaces.
+func (r *IANARegistrarRepository) UpdateAll(ctx context.Context, registrars []*entities.IANARegistrar, allowShrink bool) error {
+	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var stored int64
+		if err := tx.Model(&IANARegistrar{}).Count(&stored).Error; err != nil {
+			return err
+		}
+		if err := entities.CheckReferenceReplacement(int(stored), len(registrars), allowShrink); err != nil {
+			return fmt.Errorf("IANA registrars: %w", err)
+		}
+		if err := tx.Exec("DELETE FROM iana_registrars").Error; err != nil {
+			return err
+		}
+		return tx.CreateInBatches(&registrars, replaceBatchSize).Error
+	})
 }
+
+// replaceBatchSize is how many rows one INSERT of a whole-list replace
+// carries, well under PostgreSQL's limit of 65,535 parameters a statement.
+const replaceBatchSize = 1000
 
 // ListAll returns all IANARegistrars in the database
 func (r *IANARegistrarRepository) List(ctx context.Context, pageSize int, pageCursor, nameSearchString, status string) ([]*entities.IANARegistrar, error) {

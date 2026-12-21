@@ -10,7 +10,7 @@ import (
 )
 
 func TestReferenceSources_IncludeIANA(t *testing.T) {
-	assert.Equal(t, []string{ReferenceSourceICANNGTLDs, ReferenceSourceIANATLDs, ReferenceSourceIANARDAPBootstrap, ReferenceSourceIANARDAP}, ReferenceSources())
+	assert.Equal(t, []string{ReferenceSourceICANNGTLDs, ReferenceSourceIANATLDs, ReferenceSourceIANARDAPBootstrap, ReferenceSourceIANARDAP, ReferenceSourceICANNGTLDApplications, ReferenceSourcePublicSuffixList}, ReferenceSources())
 	for _, source := range ReferenceSources() {
 		assert.LessOrEqual(t, len(source), 32, "reference_sets keys a source in 32 characters")
 		assert.Equal(t, source == ReferenceSourceIANARDAP, ReferenceSourceWalked(source))
