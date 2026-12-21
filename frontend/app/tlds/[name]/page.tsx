@@ -4,6 +4,8 @@ import { use, useEffect, useMemo, useState } from 'react';
 import { useSearchParams, useRouter, usePathname } from 'next/navigation';
 import { DashboardLayout } from '@/components/layout/DashboardLayout';
 import { useTLD } from '@/lib/hooks/useTLDs';
+import { useRegistryOperator } from '@/lib/hooks/useRegistryOperators';
+import { TLDEcosystemCard } from '@/components/reference/TLDEcosystemCard';
 import { useAccreditForTLD, useDeaccreditForTLD } from '@/lib/hooks/useAccreditations';
 import { useRegistrars } from '@/lib/hooks/useRegistrars';
 import { Button } from '@/components/ui/button';
@@ -55,6 +57,8 @@ export default function TLDDetailPage({ params }: Props) {
   };
   const queryClient = useQueryClient();
   const { data: tld, isLoading, error } = useTLD(decodeURIComponent(name));
+  // The operator's name, to set beside the one ICANN publishes (Details tab).
+  const { data: tldOperator } = useRegistryOperator(tld?.RyID ?? '');
   const tldName = decodeURIComponent(name);
   const [cursor, setCursor] = useState<string | undefined>(undefined);
   const [cursorStack, setCursorStack] = useState<string[]>([]);
@@ -566,6 +570,11 @@ export default function TLDDetailPage({ params }: Props) {
                   )}
                 </CardContent>
               </Card>
+              {activeTab === 'details' && tld && (
+                <div className="mt-6">
+                  <TLDEcosystemCard tld={tld.Name} operatorName={tldOperator?.Name} />
+                </div>
+              )}
               </div>
             </TabsContent>
           </Tabs>

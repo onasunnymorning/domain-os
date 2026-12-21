@@ -1,0 +1,150 @@
+import { describe, expect, it } from 'vitest';
+import {
+  gtldContractState,
+  ianaRootUrl,
+  icannAgreementUrl,
+  isReferenceLookupName,
+  operatorNameCloseness,
+  operatorNameTokens,
+  rankByOperatorName,
+  referenceDate,
+  referenceSourceLabel,
+  sameOperatorName,
+} from '../reference';
+
+describe('gtldContractState', () => {
+  it('reads the state from the flags and dates ICANN publishes', () => {
+    expect(gtldContractState({ name: 'com', contractTerminated: false, delegatedOn: '1985-01-01T00:00:00Z' })).toBe('delegated');
+    expect(gtldContractState({ name: 'hotel', contractTerminated: false })).toBe('contracted');
+    expect(
+      gtldContractState({ name: 'goo', contractTerminated: false, delegatedOn: '2014-01-01T00:00:00Z', removedOn: '2020-01-01T00:00:00Z' })
+    ).toBe('removed');
+  });
+
+  it('puts termination first: a terminated agreement is over whatever the dates say', () => {
+    expect(
+      gtldContractState({ name: 'abarth', contractTerminated: true, delegatedOn: '2016-08-04T00:00:00Z', removedOn: '2023-06-05T00:00:00Z' })
+    ).toBe('terminated');
+  });
+});
+
+describe('referenceDate', () => {
+  it('keeps the calendar date as published, whatever the browser zone', () => {
+    expect(referenceDate('2014-12-25T00:00:00Z')).toBe('2014-12-25');
+    expect(referenceDate(undefined)).toBe('');
+    expect(referenceDate(null)).toBe('');
+  });
+});
+
+describe('isReferenceLookupName', () => {
+  it.each(['amsterdam', 'be', 'xn--3ds443g', ' COM '])('looks %s up', (name) => {
+    expect(isReferenceLookupName(name)).toBe(true);
+  });
+
+  it.each(['', 'a', 'co.uk', '-bad', 'bad-', 'with space', 'a'.repeat(64)])('does not look %s up', (name) => {
+    expect(isReferenceLookupName(name)).toBe(false);
+  });
+});
+
+describe('sameOperatorName', () => {
+  it('ignores case, punctuation, spacing and accents', () => {
+    expect(sameOperatorName('VeriSign, Inc.', 'verisign inc')).toBe(true);
+    expect(sameOperatorName('HOTEL Top-Level-Domain S.a.r.l', 'Hotel Top Level Domain SARL')).toBe(true);
+    expect(sameOperatorName('Société Example', 'Societe Example')).toBe(true);
+  });
+
+  it('does not guess beyond that', () => {
+    expect(sameOperatorName('Gemeente Amsterdam', 'City of Amsterdam')).toBe(false);
+    expect(sameOperatorName('VeriSign, Inc.', 'VeriSign Sarl')).toBe(false);
+  });
+
+  it('never matches a missing name', () => {
+    expect(sameOperatorName('', '')).toBe(false);
+    expect(sameOperatorName(undefined, 'Acme')).toBe(false);
+    expect(sameOperatorName('...', '---')).toBe(false);
+  });
+});
+
+describe('links and labels', () => {
+  it('names a known source by publisher and file, and an unknown one by its key', () => {
+    expect(referenceSourceLabel('icann-gtlds')).toBe('ICANN gtlds.json');
+    expect(referenceSourceLabel('something-new')).toBe('something-new');
+  });
+
+  it('builds the public pages for a TLD', () => {
+    expect(icannAgreementUrl('amsterdam')).toBe('https://www.icann.org/en/registry-agreements/details/amsterdam');
+    expect(ianaRootUrl('xn--3ds443g')).toBe('https://www.iana.org/domains/root/db/xn--3ds443g.html');
+  });
+});
+
+describe('operatorNameTokens', () => {
+  it('keeps the words that identify the company and drops its legal form', () => {
+    expect(operatorNameTokens('Acme Registry, Inc.')).toEqual(['acme', 'registry']);
+    expect(operatorNameTokens('Acme Registry B.V.')).toEqual(['acme', 'registry']);
+    expect(operatorNameTokens('Acme Registry GmbH')).toEqual(['acme', 'registry']);
+    expect(operatorNameTokens('Acme Registry S.a.r.l')).toEqual(['acme', 'registry']);
+    expect(operatorNameTokens('Acme Registry S.à r.l.')).toEqual(['acme', 'registry']);
+    expect(operatorNameTokens('ACME REGISTRY LLC')).toEqual(['acme', 'registry']);
+  });
+
+  it('folds accents without splitting the word', () => {
+    expect(operatorNameTokens('Société Française du Nom Ltd')).toEqual(['societe', 'francaise', 'du', 'nom']);
+  });
+
+  it('keeps a name that is nothing but legal forms', () => {
+    expect(operatorNameTokens('Co. Ltd')).toEqual(['co', 'ltd']);
+  });
+});
+
+describe('operatorNameCloseness', () => {
+  it('is 1 for the same company under another legal form, and 0 with no word in common', () => {
+    expect(operatorNameCloseness('Acme Registry Inc.', 'Acme Registry B.V.')).toBe(1);
+    expect(operatorNameCloseness('Acme Registry Inc.', 'Globex GmbH')).toBe(0);
+    expect(operatorNameCloseness('', 'Acme')).toBe(0);
+  });
+
+  it('does not count a shared legal form as closeness', () => {
+    expect(operatorNameCloseness('Acme Inc.', 'Globex Inc.')).toBe(0);
+  });
+
+  it('is the share of distinct words both names have', () => {
+    expect(operatorNameCloseness('Acme Registry', 'Acme Registry Services')).toBeCloseTo(2 / 3);
+    expect(operatorNameCloseness('Acme Registry', 'Globex Registry')).toBeCloseTo(1 / 3);
+  });
+});
+
+describe('rankByOperatorName', () => {
+  const ops = [
+    { RyID: 'GLOBEX', Name: 'Globex Registry Ltd' },
+    { RyID: 'ACME-SVC', Name: 'Acme Registry Services LLC' },
+    { RyID: 'ACME-BV', Name: 'Acme Registry B.V.' },
+    { RyID: 'ACME-HOLD', Name: 'Acme Registry Holdings Europe' },
+    { RyID: 'OTHER', Name: 'Other Names Inc' },
+  ];
+  const rank = (target: string, opts?: { limit?: number; min?: number }) =>
+    rankByOperatorName(target, ops, (o) => o.Name, opts).map((o) => o.RyID);
+
+  it('offers the closest operators, best first, and no more than two', () => {
+    expect(rank('Acme Registry Inc.')).toEqual(['ACME-BV', 'ACME-SVC']);
+  });
+
+  it('leaves out an operator that only shares a common word', () => {
+    expect(rank('Acme Registry Inc.', { limit: 10 })).not.toContain('GLOBEX');
+    expect(rank('Initech Registry')).toEqual([]);
+  });
+
+  it('keeps the given order between equally close operators', () => {
+    expect(rank('Registry', { limit: 10 })).toEqual(['GLOBEX', 'ACME-BV']);
+    const twins = [{ Name: 'Acme Ltd' }, { Name: 'Acme Inc' }];
+    expect(rankByOperatorName('Acme GmbH', twins, (o) => o.Name)).toEqual(twins);
+  });
+
+  it('takes a limit and a threshold', () => {
+    expect(rank('Acme Registry Inc.', { limit: 1 })).toEqual(['ACME-BV']);
+    expect(rank('Acme Registry Inc.', { limit: 10, min: 0.3 })).toEqual(['ACME-BV', 'ACME-SVC', 'ACME-HOLD', 'GLOBEX']);
+  });
+
+  it('returns nothing when there is nothing to rank', () => {
+    expect(rankByOperatorName('Acme', [], (o: { Name: string }) => o.Name)).toEqual([]);
+  });
+});

@@ -59,6 +59,7 @@ describe('WORKSPACES', () => {
       '/domains',
       '/epp',
       '/lifecycle-policies',
+      '/reference',
       '/nndns',
       '/workflows',
       '/escrow/validations',

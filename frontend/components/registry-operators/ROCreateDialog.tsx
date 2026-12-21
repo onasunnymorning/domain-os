@@ -2,10 +2,14 @@
 
 import { useReducer, useRef, useEffect, useState, useCallback } from 'react';
 import { useCreateRegistryOperator } from '@/lib/hooks/useRegistryOperators';
+import { useAllTLDNames } from '@/lib/hooks/useTLDs';
 import { generateRyId } from '@/lib/utils/generateRyId';
+import { validateOperatorEmail, validateOperatorName, validateRyId } from '@/lib/utils/registryOperatorValidation';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription, SheetFooter } from '@/components/ui/sheet';
 import { TLDCreateDialog } from '@/components/tlds/TLDCreateDialog';
+import { ReferenceOperatorSuggestions } from '@/components/reference/ReferenceOperatorSuggestions';
+import type { ReferenceOperator } from '@/lib/api/reference';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -23,7 +27,11 @@ import {
   ListPlus,
   Globe,
   RotateCcw,
+  BookOpen,
 } from 'lucide-react';
+
+/** How many of an operator's ICANN-listed gTLDs are offered as buttons. */
+const MAX_SUGGESTED_TLDS = 12;
 
 // ---------------------------------------------------------------------------
 // State machine
@@ -97,33 +105,6 @@ function reducer(state: WizardState, action: WizardAction): WizardState {
     default:
       return state;
   }
-}
-
-// ---------------------------------------------------------------------------
-// Validation helpers
-// ---------------------------------------------------------------------------
-
-function validateName(name: string): string | null {
-  const trimmed = name.trim();
-  if (trimmed.length < 3) return 'Name must be at least 3 characters';
-  return null;
-}
-
-function validateRyId(ryid: string): string | null {
-  const trimmed = ryid.trim();
-  if (trimmed.length < 3) return 'RyID must be at least 3 characters';
-  if (trimmed.length > 16) return 'RyID must not exceed 16 characters';
-  if (!/^[\x20-\x7E]+$/.test(trimmed)) return 'RyID must contain only ASCII characters';
-  if (trimmed !== ryid) return 'RyID cannot start or end with whitespace';
-  return null;
-}
-
-function validateEmail(email: string): string | null {
-  const trimmed = email.trim();
-  if (!trimmed) return 'Email is required';
-  // Simple email regex — server validates further
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed)) return 'Invalid email address';
-  return null;
 }
 
 // ---------------------------------------------------------------------------
@@ -235,6 +216,44 @@ interface ROCreateDialogProps {
   onOpenChange: (open: boolean) => void;
 }
 
+/**
+ * The gTLDs ICANN lists for the operator, one button each. A TLD the registry
+ * already has, including one just created from here, is shown as done instead
+ * of offered again: creating it twice only ends in the API's refusal.
+ */
+function SuggestedTLDButtons({
+  tlds,
+  onPick,
+}: {
+  tlds: ReferenceOperator['tlds'];
+  onPick: (name: string) => void;
+}) {
+  const { data: existing } = useAllTLDNames();
+  const have = new Set((existing ?? []).map((n) => n.toLowerCase()));
+
+  return (
+    <div className="flex flex-wrap gap-1.5">
+      {tlds.map((tld) => {
+        const exists = have.has(tld.name.toLowerCase());
+        return (
+          <Button
+            key={tld.name}
+            size="sm"
+            variant="outline"
+            className="h-7 px-2 gap-1 font-mono text-xs"
+            disabled={exists}
+            title={exists ? 'Already in this registry' : tld.uLabel ? `.${tld.uLabel}` : undefined}
+            onClick={() => onPick(tld.name)}
+          >
+            {exists && <CheckCircle2 className="h-3 w-3 text-success" />}
+            .{tld.name}
+          </Button>
+        );
+      })}
+    </div>
+  );
+}
+
 export function ROCreateDialog({ open, onOpenChange }: ROCreateDialogProps) {
   const [state, dispatch] = useReducer(reducer, initialState);
   const { mutate, isPending } = useCreateRegistryOperator();
@@ -242,6 +261,11 @@ export function ROCreateDialog({ open, onOpenChange }: ROCreateDialogProps) {
   // TLD create dialog chaining
   const [tldCreateOpen, setTldCreateOpen] = useState(false);
   const [tldDefaultRyId, setTldDefaultRyId] = useState<string | undefined>();
+  const [tldDefaultName, setTldDefaultName] = useState<string | undefined>();
+
+  // The operator as ICANN lists it, when the name was picked from the
+  // suggestions (ADR 0027). Its gTLDs are offered once the operator exists.
+  const [referenceOperator, setReferenceOperator] = useState<ReferenceOperator | null>(null);
 
   // Per-step input values (local to the current step, committed on Enter)
   const [inputValue, setInputValue] = useState('');
@@ -269,6 +293,7 @@ export function ROCreateDialog({ open, onOpenChange }: ROCreateDialogProps) {
       dispatch({ type: 'RESET' });
       setInputValue('');
       setInputError(null);
+      setReferenceOperator(null);
       setSheetOpen(false);
       setOptUrl('');
       setOptVoice('');
@@ -316,8 +341,10 @@ export function ROCreateDialog({ open, onOpenChange }: ROCreateDialogProps) {
 
     switch (state.step) {
       case 'name': {
-        const err = validateName(value);
+        const err = validateOperatorName(value);
         if (err) { setInputError(err); return; }
+        // A typed name is the administrator's own: no ICANN operator goes with it.
+        setReferenceOperator(null);
         dispatch({ type: 'SET_NAME', name: value });
         break;
       }
@@ -328,13 +355,19 @@ export function ROCreateDialog({ open, onOpenChange }: ROCreateDialogProps) {
         break;
       }
       case 'email': {
-        const err = validateEmail(value);
+        const err = validateOperatorEmail(value);
         if (err) { setInputError(err); return; }
         dispatch({ type: 'SET_EMAIL', email: value });
         break;
       }
     }
   }, [inputValue, state.step]);
+
+  const handlePickReferenceOperator = useCallback((operator: ReferenceOperator) => {
+    setReferenceOperator(operator);
+    setInputError(null);
+    dispatch({ type: 'SET_NAME', name: operator.name });
+  }, []);
 
   const handleSheetSubmit = useCallback(() => {
     dispatch({ type: 'SET_OPTIONAL', url: optUrl, voice: optVoice, fax: optFax });
@@ -396,17 +429,25 @@ export function ROCreateDialog({ open, onOpenChange }: ROCreateDialogProps) {
             </SystemBubble>
 
             {pastStep('name') && (
-              <UserBubble>{state.name}</UserBubble>
+              <UserBubble>
+                {state.name}
+                {referenceOperator && (
+                  <span className="text-xs text-muted-foreground ml-2">(as ICANN lists it)</span>
+                )}
+              </UserBubble>
             )}
 
             {state.step === 'name' && (
-              <StepInput
-                value={inputValue}
-                onChange={(v) => { setInputValue(v); setInputError(null); }}
-                onSubmit={handleStepSubmit}
-                placeholder="Acme Registry Inc."
-                error={inputError}
-              />
+              <>
+                <StepInput
+                  value={inputValue}
+                  onChange={(v) => { setInputValue(v); setInputError(null); }}
+                  onSubmit={handleStepSubmit}
+                  placeholder="Acme Registry Inc."
+                  error={inputError}
+                />
+                <ReferenceOperatorSuggestions search={inputValue} onPick={handlePickReferenceOperator} />
+              </>
             )}
 
             {/* Step 2: RyID */}
@@ -548,12 +589,36 @@ export function ROCreateDialog({ open, onOpenChange }: ROCreateDialogProps) {
                   What&apos;s next?
                 </SystemBubble>
 
+                {referenceOperator && referenceOperator.tlds.length > 0 && (
+                  <div className="rounded-lg border border-border/60 bg-muted/30 p-3 space-y-2 animate-in fade-in slide-in-from-bottom-2 duration-300">
+                    <p className="flex items-center gap-1.5 text-xs text-foreground/80">
+                      <BookOpen className="h-3.5 w-3.5 text-primary" />
+                      ICANN lists {referenceOperator.tlds.length}{' '}
+                      {referenceOperator.tlds.length === 1 ? 'gTLD' : 'gTLDs'} for this operator. Pick one to set it up:
+                    </p>
+                    <SuggestedTLDButtons
+                      tlds={referenceOperator.tlds.slice(0, MAX_SUGGESTED_TLDS)}
+                      onPick={(name) => {
+                        setTldDefaultRyId(state.createdRyId!);
+                        setTldDefaultName(name);
+                        setTldCreateOpen(true);
+                      }}
+                    />
+                    {referenceOperator.tlds.length > MAX_SUGGESTED_TLDS && (
+                      <p className="text-[11px] text-muted-foreground">
+                        And {referenceOperator.tlds.length - MAX_SUGGESTED_TLDS} more. Add those by name.
+                      </p>
+                    )}
+                  </div>
+                )}
+
                 <div className="flex flex-wrap gap-2 animate-in fade-in slide-in-from-bottom-2 duration-300 delay-150">
                   <Button
                     size="sm"
                     variant="outline"
                     onClick={() => {
                       setTldDefaultRyId(state.createdRyId!);
+                      setTldDefaultName(undefined);
                       setTldCreateOpen(true);
                     }}
                     className="gap-1.5"
@@ -568,6 +633,7 @@ export function ROCreateDialog({ open, onOpenChange }: ROCreateDialogProps) {
                       dispatch({ type: 'RESET' });
                       setInputValue('');
                       setInputError(null);
+                      setReferenceOperator(null);
                     }}
                     className="gap-1.5"
                   >
@@ -668,9 +734,13 @@ export function ROCreateDialog({ open, onOpenChange }: ROCreateDialogProps) {
         open={tldCreateOpen}
         onOpenChange={(v) => {
           setTldCreateOpen(v);
-          if (!v) setTldDefaultRyId(undefined);
+          if (!v) {
+            setTldDefaultRyId(undefined);
+            setTldDefaultName(undefined);
+          }
         }}
         defaultRyId={tldDefaultRyId}
+        defaultName={tldDefaultName}
       />
     </>
   );

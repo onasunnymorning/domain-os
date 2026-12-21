@@ -3,12 +3,14 @@
 import { useReducer, useRef, useEffect, useState, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import { useCreateTLD } from '@/lib/hooks/useTLDs';
-import { useRegistryOperators } from '@/lib/hooks/useRegistryOperators';
+import { useAllRegistryOperators, useRegistryOperator } from '@/lib/hooks/useRegistryOperators';
+import { useDebounce } from '@/lib/hooks/useDebounce';
+import { TLDReferenceHint } from '@/components/reference/TLDReferenceHint';
+import { TLDOperatorStep } from './TLDOperatorStep';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Label } from '@/components/ui/label';
 import { cn } from '@/lib/utils';
@@ -30,12 +32,15 @@ import {
 // State machine
 // ---------------------------------------------------------------------------
 
-type Step = 'operator' | 'name' | 'defaults' | 'confirm' | 'submitting' | 'done';
+// The name comes first: it is what ICANN's list is looked up by, and the
+// answer lets the operator step propose an operator instead of asking cold.
+type Step = 'name' | 'operator' | 'defaults' | 'confirm' | 'submitting' | 'done';
 
 interface WizardState {
   step: Step;
   ryid: string;
   ryidLabel: string; // "ACME - Acme Registry Inc." for display
+  operatorName: string; // compared with the operator ICANN names
   name: string;
   tldType: string | null;
   createOperatorRegistrars: boolean;
@@ -45,8 +50,8 @@ interface WizardState {
 }
 
 type WizardAction =
-  | { type: 'SET_OPERATOR'; ryid: string; label: string }
   | { type: 'SET_NAME'; name: string; tldType: string | null }
+  | { type: 'SET_OPERATOR'; ryid: string; label: string; operatorName: string }
   | { type: 'SET_DEFAULTS'; createOperatorRegistrars: boolean; allowEscrowImport: boolean }
   | { type: 'SUBMIT' }
   | { type: 'SUBMIT_SUCCESS'; name: string }
@@ -54,9 +59,10 @@ type WizardAction =
   | { type: 'RESET' };
 
 const initialState: WizardState = {
-  step: 'operator',
+  step: 'name',
   ryid: '',
   ryidLabel: '',
+  operatorName: '',
   name: '',
   tldType: null,
   createOperatorRegistrars: true,
@@ -67,10 +73,17 @@ const initialState: WizardState = {
 
 function reducer(state: WizardState, action: WizardAction): WizardState {
   switch (action.type) {
-    case 'SET_OPERATOR':
-      return { ...state, step: 'name', ryid: action.ryid, ryidLabel: action.label, error: null };
     case 'SET_NAME':
-      return { ...state, step: 'defaults', name: action.name, tldType: action.tldType, error: null };
+      return { ...state, step: 'operator', name: action.name, tldType: action.tldType, error: null };
+    case 'SET_OPERATOR':
+      return {
+        ...state,
+        step: 'defaults',
+        ryid: action.ryid,
+        ryidLabel: action.label,
+        operatorName: action.operatorName,
+        error: null,
+      };
     case 'SET_DEFAULTS':
       return {
         ...state,
@@ -172,79 +185,95 @@ function UserBubble({ children, className }: {
 interface TLDCreateDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  /** Pre-select a registry operator (e.g., from the RO create dialog) */
+  /** The operator the TLD is for (e.g., from the RO create dialog). The operator step is skipped. */
   defaultRyId?: string;
+  /** Pre-fill the TLD name (e.g., a gTLD ICANN lists for the operator); the user still confirms it */
+  defaultName?: string;
 }
 
-export function TLDCreateDialog({ open, onOpenChange, defaultRyId }: TLDCreateDialogProps) {
+export function TLDCreateDialog({ open, onOpenChange, defaultRyId, defaultName }: TLDCreateDialogProps) {
   const [state, dispatch] = useReducer(reducer, initialState);
   const { mutate } = useCreateTLD();
   const router = useRouter();
 
-  // Load operators for the select dropdown
-  const { data: operatorsData, isLoading: isLoadingOperators } = useRegistryOperators({ pagesize: 100 });
-  const operators = operatorsData?.Data ?? [];
+  // An operator given by the caller is not asked for again. Its name is read
+  // for the label and for comparing with ICANN's; the wizard does not wait for
+  // it. Only an operator the API says does not exist (deleted since the caller
+  // learned of it) is not taken on trust: the wizard then asks, as it would
+  // with no operator given.
+  const {
+    data: presetOperator,
+    error: presetError,
+    failureReason: presetFailure,
+  } = useRegistryOperator(defaultRyId ?? '');
+  const presetStatus = ((presetError ?? presetFailure) as { response?: { status?: number } } | null)?.response?.status;
+  const presetMissing = !!defaultRyId && !presetOperator && presetStatus === 404;
+  const presetRyId = defaultRyId && !presetMissing ? defaultRyId : undefined;
+  const presetName = (presetOperator?.RyID === presetRyId ? presetOperator?.Name : undefined) ?? '';
+  const presetLabel = presetRyId ? (presetName ? `${presetRyId} — ${presetName}` : presetRyId) : '';
+
+  // The registry's own operators, for the operator step: all of them, so the
+  // step never says ICANN's operator is missing when it is only on a later page.
+  const {
+    data: operatorsData,
+    isLoading: isLoadingOperators,
+    isError: operatorsFailed,
+    refetch: refetchOperators,
+  } = useAllRegistryOperators(open && !presetRyId);
+  const operators = operatorsData?.operators ?? [];
 
   // Per-step local input
   const [nameInput, setNameInput] = useState('');
   const [nameError, setNameError] = useState<string | null>(null);
-  const [selectedRyId, setSelectedRyId] = useState('');
 
   // Defaults toggle state
   const [createRegistrars, setCreateRegistrars] = useState(true);
   const [allowEscrow, setAllowEscrow] = useState(true);
 
+  // What ICANN knows about the name (ADR 0027): looked up as it is typed,
+  // shown beside the form, never applied.
+  const typedName = useDebounce(nameInput.trim().toLowerCase(), 300);
+  const referenceName = state.step === 'name' ? typedName : state.name;
+  const chosenOperatorName = state.operatorName || presetName || undefined;
+
   // Scroll container ref
   const scrollRef = useRef<HTMLDivElement>(null);
 
-  // Auto-scroll on step change
-  useEffect(() => {
+  const scrollToBottom = useCallback(() => {
     if (scrollRef.current) {
       scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
     }
-  }, [state.step, nameError]);
+  }, []);
+
+  // Auto-scroll on step change
+  useEffect(() => {
+    scrollToBottom();
+  }, [state.step, nameError, scrollToBottom]);
 
   // Reset when dialog opens
   useEffect(() => {
     if (open) {
       dispatch({ type: 'RESET' });
-      setNameInput('');
+      setNameInput(defaultName ?? '');
       setNameError(null);
       setCreateRegistrars(true);
       setAllowEscrow(true);
-
-      // If a default RyID is provided, pre-select and auto-advance
-      if (defaultRyId) {
-        setSelectedRyId(defaultRyId);
-      } else {
-        setSelectedRyId('');
-      }
     }
-  }, [open, defaultRyId]);
-
-  // Auto-advance when operator is pre-selected and list loads
-  useEffect(() => {
-    if (open && defaultRyId && operators.length > 0 && state.step === 'operator') {
-      const op = operators.find((o) => o.RyID === defaultRyId);
-      if (op) {
-        dispatch({ type: 'SET_OPERATOR', ryid: op.RyID, label: `${op.RyID} — ${op.Name}` });
-      }
-    }
-  }, [open, defaultRyId, operators, state.step]);
-
-  const handleSelectOperator = useCallback(() => {
-    if (!selectedRyId) return;
-    const op = operators.find((o) => o.RyID === selectedRyId);
-    const label = op ? `${op.RyID} — ${op.Name}` : selectedRyId;
-    dispatch({ type: 'SET_OPERATOR', ryid: selectedRyId, label });
-  }, [selectedRyId, operators]);
+  }, [open, defaultRyId, defaultName]);
 
   const handleNameSubmit = useCallback(() => {
     const name = nameInput.trim().toLowerCase();
     const err = validateName(name);
     if (err) { setNameError(err); return; }
     dispatch({ type: 'SET_NAME', name, tldType: detectTLDType(name) });
-  }, [nameInput]);
+    if (presetRyId) {
+      dispatch({ type: 'SET_OPERATOR', ryid: presetRyId, label: presetLabel, operatorName: presetName });
+    }
+  }, [nameInput, presetRyId, presetLabel, presetName]);
+
+  const handleOperatorChosen = useCallback(({ ryid, name }: { ryid: string; name: string }) => {
+    dispatch({ type: 'SET_OPERATOR', ryid, label: `${ryid} — ${name}`, operatorName: name });
+  }, []);
 
   const handleDefaultsConfirm = useCallback(() => {
     dispatch({ type: 'SET_DEFAULTS', createOperatorRegistrars: createRegistrars, allowEscrowImport: allowEscrow });
@@ -279,7 +308,8 @@ export function TLDCreateDialog({ open, onOpenChange, defaultRyId }: TLDCreateDi
     }
   }, [state.step, state.error, handleSubmit]);
 
-  const stepOrder: Step[] = ['operator', 'name', 'defaults', 'confirm', 'submitting', 'done'];
+  const stepOrder: Step[] = ['name', 'operator', 'defaults', 'confirm', 'submitting', 'done'];
+  const progressSteps: Step[] = presetRyId ? ['name', 'defaults'] : ['name', 'operator', 'defaults'];
   const currentIndex = stepOrder.indexOf(state.step);
   const pastStep = (s: Step) => stepOrder.indexOf(s) < currentIndex;
 
@@ -315,57 +345,26 @@ export function TLDCreateDialog({ open, onOpenChange, defaultRyId }: TLDCreateDi
           ref={scrollRef}
           className="px-6 py-5 space-y-4 max-h-[420px] overflow-y-auto scroll-smooth"
         >
-          {/* Step 1: Registry Operator */}
-          <SystemBubble icon={Building2}>
-            Which registry operator will manage this TLD?
-          </SystemBubble>
-
-          {pastStep('operator') && (
-            <UserBubble>{state.ryidLabel}</UserBubble>
-          )}
-
-          {state.step === 'operator' && (
-            <div className="animate-in fade-in slide-in-from-bottom-2 duration-300 space-y-2">
-              <div className="flex gap-2">
-                <Select value={selectedRyId} onValueChange={setSelectedRyId}>
-                  <SelectTrigger className="flex-1">
-                    <SelectValue placeholder="Select operator" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {isLoadingOperators ? (
-                      <SelectItem value="loading" disabled>Loading…</SelectItem>
-                    ) : operators.length === 0 ? (
-                      <SelectItem value="none" disabled>No operators found</SelectItem>
-                    ) : (
-                      operators.map((op) => (
-                        <SelectItem key={op.RyID} value={op.RyID}>
-                          {op.RyID} — {op.Name}
-                        </SelectItem>
-                      ))
-                    )}
-                  </SelectContent>
-                </Select>
-                <Button
-                  size="icon"
-                  onClick={handleSelectOperator}
-                  disabled={!selectedRyId}
-                  aria-label="Next step"
-                >
-                  <ArrowRight className="h-4 w-4" />
-                </Button>
-              </div>
-            </div>
-          )}
-
-          {/* Step 2: TLD Name */}
-          {(pastStep('name') || state.step === 'name') && (
-            <SystemBubble icon={Globe}>
-              What&apos;s the TLD name?
-              <p className="text-xs text-muted-foreground mt-1">
-                e.g., best, radio, co.uk — without the leading dot
-              </p>
+          {/* The operator the caller chose, when there is one */}
+          {presetRyId && (
+            <SystemBubble icon={Building2}>
+              Adding a TLD for <span className="font-medium text-foreground">{presetLabel}</span>.
             </SystemBubble>
           )}
+          {presetMissing && (
+            <SystemBubble icon={AlertTriangle}>
+              Registry operator <span className="font-mono">{defaultRyId}</span> no longer exists. You can pick
+              another after the name.
+            </SystemBubble>
+          )}
+
+          {/* Step 1: TLD Name */}
+          <SystemBubble icon={Globe}>
+            What&apos;s the TLD name?
+            <p className="text-xs text-muted-foreground mt-1">
+              e.g., best, radio, co.uk — without the leading dot
+            </p>
+          </SystemBubble>
 
           {pastStep('name') && (
             <UserBubble>
@@ -408,6 +407,34 @@ export function TLDCreateDialog({ open, onOpenChange, defaultRyId }: TLDCreateDi
                 </p>
               )}
             </div>
+          )}
+
+          {state.step === 'name' && referenceName && (
+            <TLDReferenceHint name={referenceName} operatorName={chosenOperatorName} />
+          )}
+
+          {/* Step 2: Registry Operator, proposed from what ICANN says about the name */}
+          {!presetRyId && (pastStep('operator') || state.step === 'operator') && (
+            <SystemBubble icon={Building2}>
+              Which registry operator will manage <span className="font-mono">.{state.name}</span>?
+            </SystemBubble>
+          )}
+
+          {!presetRyId && pastStep('operator') && (
+            <UserBubble>{state.ryidLabel}</UserBubble>
+          )}
+
+          {state.step === 'operator' && (
+            <TLDOperatorStep
+              tldName={state.name}
+              operators={operators}
+              operatorsComplete={operatorsData?.complete ?? true}
+              isLoadingOperators={isLoadingOperators}
+              operatorsFailed={operatorsFailed}
+              onRetryOperators={refetchOperators}
+              onChosen={handleOperatorChosen}
+              onLayoutChange={scrollToBottom}
+            />
           )}
 
           {/* Step 3: Defaults */}
@@ -453,6 +480,15 @@ export function TLDCreateDialog({ open, onOpenChange, defaultRyId }: TLDCreateDi
             </SystemBubble>
           )}
 
+          {/* Directly above the button that creates the TLD, and the last thing
+              but that button, so scrolling to the bottom shows a warning from
+              ICANN's data together with the button it is about. The wizard does
+              that scrolling: left to itself the card would stop with its own
+              edge in view and the button below it. */}
+          {state.step === 'defaults' && referenceName && (
+            <TLDReferenceHint name={referenceName} operatorName={chosenOperatorName} onWarning={scrollToBottom} />
+          )}
+
           {state.step === 'defaults' && (
             <div className="flex gap-2 animate-in fade-in slide-in-from-bottom-2 duration-300">
               <Button
@@ -461,7 +497,7 @@ export function TLDCreateDialog({ open, onOpenChange, defaultRyId }: TLDCreateDi
                 className="gap-1.5"
               >
                 <CheckCircle2 className="h-3.5 w-3.5" />
-                Looks good, create .{nameInput.trim().toLowerCase() || state.name}
+                Looks good, create .{state.name}
               </Button>
             </div>
           )}
@@ -537,7 +573,6 @@ export function TLDCreateDialog({ open, onOpenChange, defaultRyId }: TLDCreateDi
                       dispatch({ type: 'RESET' });
                       setNameInput('');
                       setNameError(null);
-                      setSelectedRyId('');
                       setCreateRegistrars(true);
                       setAllowEscrow(true);
                     }}
@@ -573,14 +608,14 @@ export function TLDCreateDialog({ open, onOpenChange, defaultRyId }: TLDCreateDi
         {/* Progress indicator */}
         <div className="px-6 py-3 border-t border-border/50 bg-muted/20">
           <div className="flex gap-1.5">
-            {['operator', 'name', 'defaults'].map((s) => (
+            {progressSteps.map((s) => (
               <div
                 key={s}
                 className={cn(
                   'h-1 flex-1 rounded-full transition-colors duration-300',
-                  stepOrder.indexOf(s as Step) < currentIndex
+                  stepOrder.indexOf(s) < currentIndex
                     ? 'bg-primary'
-                    : stepOrder.indexOf(s as Step) === currentIndex
+                    : stepOrder.indexOf(s) === currentIndex
                       ? 'bg-primary/50'
                       : 'bg-muted',
                 )}
