@@ -330,7 +330,7 @@ func main() {
 	// the same bounded fetcher as the other reference sources.
 	spec5Repo := postgres.NewSpec5Repository(gormDB)
 	iregistrarRepo := postgres.NewIANARegistrarRepository(gormDB)
-	syncService := appservices.NewSyncService(iregistrarRepo, spec5Repo, referenceSources, referenceSources, fxRepo)
+	syncService := appservices.NewSyncService(fxRepo)
 	// Spec5
 	spec5Service := appservices.NewSpec5Service(spec5Repo)
 	// IANA Registrars
@@ -454,7 +454,7 @@ func main() {
 	// The termination cases the reconcile job opens (ADR 0028). The API
 	// only reads them; the job runs on the worker.
 	rest.NewRegistrarTerminationController(r, appservices.NewRegistrarReconcileService(
-		referenceSources, iregistrarRepo, postgres.NewRegistrarReconcileRepository(gormDB), postgres.NewTransactor(gormDB), eventPublisher, "domain-os/api"), authMiddleware)
+		referenceService, iregistrarRepo, postgres.NewRegistrarReconcileRepository(gormDB), postgres.NewTransactor(gormDB), eventPublisher, "domain-os/api"), authMiddleware)
 	rest.NewRegistrarController(r, registrarService, ianaRegistrarService, authMiddleware)
 	rest.NewUnconnectedRegistrarController(r, unconnectedService, authMiddleware)
 	// EPP credentials (ADR 0014): the EPP server reads what this writes.

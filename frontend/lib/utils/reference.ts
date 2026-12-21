@@ -104,6 +104,18 @@ export const REFERENCE_SOURCES: Record<string, { label: string; publisher: strin
     about:
       'The names under which the public can register, second-level zones such as co.uk included. Kept up by volunteers, not by ICANN or IANA: a zone is on it because somebody asked. Only its ICANN section is stored. Asked for at most once a day, so Fetch now leaves it as it is when it was already asked today.',
   },
+  'iana-registrars': {
+    label: 'Registrar directory',
+    publisher: 'IANA',
+    file: 'registrar-ids.xml',
+    about: 'Every registrar ID IANA has assigned, with its accreditation status. The registrars on the platform are reconciled against it daily.',
+  },
+  'icann-spec5': {
+    label: 'Specification 5 reserved labels',
+    publisher: 'ICANN',
+    file: 'ReservedNames.xml',
+    about: 'The labels a gTLD must reserve under Specification 5, with the lists of it that ICANN does not publish as a file. Registration reads them.',
+  },
 };
 
 /** The key of the one source that is not an authority's. */
@@ -303,4 +315,26 @@ export function rankByOperatorName<T>(
     .sort((x, y) => y.score - x.score || x.index - y.index)
     .slice(0, limit)
     .map((r) => r.candidate);
+}
+
+/** The directory of IANA registrars as a reference source. */
+export const IANA_REGISTRARS_SOURCE = 'iana-registrars';
+
+/**
+ * Whether a failed refresh was the guard refusing a list that is empty or
+ * much shorter than the stored one (409): nothing was changed, and an
+ * operator who has looked at the list may replace it all the same.
+ */
+export function isShrunkListRefusal(err: unknown): boolean {
+  return (err as { response?: { status?: number } } | undefined)?.response?.status === 409;
+}
+
+/** The API's own message for a failed refresh, or the fallback. */
+export function referenceErrorMessage(err: unknown, fallback: string): string {
+  const e = err as { response?: { status?: number; data?: { error?: string } } } | undefined;
+  const msg = e?.response?.data?.error;
+  if (e?.response?.status === 403) {
+    return 'Refreshing a reference source needs the registry:policy:admin permission.';
+  }
+  return msg || fallback;
 }

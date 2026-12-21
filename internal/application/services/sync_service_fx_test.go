@@ -25,7 +25,7 @@ func (m *mockFXRatesSource) GetLatestRates(ctx context.Context, base string, quo
 }
 
 func newFXTestSyncService(fxRepo *mockFXRepository, rates *mockFXRatesSource) *SyncService {
-	svc := NewSyncService(nil, nil, nil, nil, fxRepo)
+	svc := NewSyncService(fxRepo)
 	svc.SetFXRatesSource(rates)
 	return svc
 }

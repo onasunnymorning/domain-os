@@ -12,8 +12,8 @@ import (
 	"github.com/onasunnymorning/domain-os/internal/application/services"
 	postgres "github.com/onasunnymorning/domain-os/internal/infrastructure/db/postgres"
 	"github.com/onasunnymorning/domain-os/internal/infrastructure/reference"
+	"github.com/onasunnymorning/domain-os/pkg/domain/entities"
 	"github.com/onasunnymorning/domain-os/pkg/domain/queries"
-	"github.com/onasunnymorning/domain-os/pkg/domain/repositories"
 )
 
 // DirectoryActivities keep the two lists the registry reads from ICANN and
@@ -25,29 +25,30 @@ type DirectoryActivities struct {
 	spec5     Spec5Refresher
 }
 
-// Spec5Refresher replaces the stored Specification 5 labels with ICANN's.
+// Spec5Refresher fetches a reference source and stores it with its
+// freshness (interfaces.ReferenceService); the activity asks it for the
+// Specification 5 labels, never forced.
 type Spec5Refresher interface {
-	RefreshSpec5Labels(ctx context.Context, allowShrink bool) error
+	RefreshSource(ctx context.Context, source string, force bool) (*queries.ReferenceSourceRefresh, error)
 }
 
 // NewDirectoryActivities wires the activities to the worker's database and
 // the sources described by cfg (read at the composition root, INV-17).
+// Both lists are fetched and stored through the reference service, so
+// their freshness is recorded with them (ADR 0027).
 func NewDirectoryActivities(gormDB *gorm.DB, cfg reference.Config) *DirectoryActivities {
 	logger, _ := zap.NewProduction()
-	sources := reference.NewSources(cfg, nil)
+	lists := services.NewReferenceService(postgres.NewReferenceRepository(gormDB), reference.NewSources(cfg, nil))
 	directory := postgres.NewIANARegistrarRepository(gormDB)
 	events := postgres.NewPostgresEventPublisher(gormDB, logger, false)
 	reconcile := services.NewRegistrarReconcileService(
-		sources, directory, postgres.NewRegistrarReconcileRepository(gormDB), postgres.NewTransactor(gormDB),
+		lists, directory, postgres.NewRegistrarReconcileRepository(gormDB), postgres.NewTransactor(gormDB),
 		events, "domain-os/worker")
 	// The daily run also warns about the poll queues of registrars that
 	// are not connected (ADR 0028, decision 5).
 	reconcile.SetPollQueueWarner(services.NewUnconnectedRegistrarService(
 		postgres.NewUnconnectedRegistrarRepository(gormDB), postgres.NewTransactor(gormDB), events, "domain-os/worker"))
-	return &DirectoryActivities{
-		reconcile: reconcile,
-		spec5:     spec5Refresher{source: sources, labels: postgres.NewSpec5Repository(gormDB)},
-	}
+	return &DirectoryActivities{reconcile: reconcile, spec5: lists}
 }
 
 // NewDirectoryActivitiesWithServices builds the activities on services
@@ -77,31 +78,22 @@ func (a *DirectoryActivities) ReconcileRegistrars(ctx context.Context, correlati
 }
 
 // RefreshSpec5Labels replaces the stored Specification 5 labels with the
-// list ICANN publishes, in one transaction and guarded against an empty or
-// shrunken file: a refused file keeps what was stored and fails the
-// activity.
+// list ICANN publishes when ICANN has changed it, in one transaction and
+// guarded against an empty or shrunken file: a refused file keeps what was
+// stored and fails the activity. A source the installation turned off is
+// no failure.
 func (a *DirectoryActivities) RefreshSpec5Labels(ctx context.Context, correlationID string) error {
 	if activity.IsActivity(ctx) {
 		activity.GetLogger(ctx).Info("Refreshing Specification 5 labels", "correlationID", correlationID)
 		stop := heartbeat(ctx, tmchHeartbeatEvery, "refreshing Specification 5 labels")
 		defer stop()
 	}
-	if err := a.spec5.RefreshSpec5Labels(ctx, false); err != nil {
+	refresh, err := a.spec5.RefreshSource(ctx, entities.ReferenceSourceICANNSpec5, false)
+	if err != nil {
 		return fmt.Errorf("refresh Specification 5 labels: %w", err)
 	}
-	return nil
-}
-
-// spec5Refresher fetches ICANN's labels and replaces the stored ones.
-type spec5Refresher struct {
-	source repositories.ICANNRepository
-	labels repositories.Spec5LabelRepository
-}
-
-func (r spec5Refresher) RefreshSpec5Labels(ctx context.Context, allowShrink bool) error {
-	labels, err := r.source.ListSpec5Labels(ctx)
-	if err != nil {
-		return err
+	if activity.IsActivity(ctx) {
+		activity.GetLogger(ctx).Info("Specification 5 labels", "outcome", refresh.Outcome)
 	}
-	return r.labels.UpdateAll(ctx, labels, allowShrink)
+	return nil
 }

@@ -38,6 +38,7 @@ func NewReferenceController(e *gin.Engine, svc interfaces.ReferenceService, hand
 		g.GET("/tlds/:name", ctrl.LookupTLD)
 		g.GET("/operators", ctrl.SearchOperators)
 		g.POST("/refresh", permitted, ctrl.Refresh)
+		g.POST("/refresh/:source", permitted, ctrl.RefreshSource)
 		g.POST("/gtld-applications", permitted, ctrl.UploadGTLDApplications)
 	}
 	return ctrl
@@ -50,7 +51,7 @@ type referenceStatusResponse struct {
 
 // Status godoc
 // @Summary The freshness of the reference sources
-// @Description Every reference source this version knows (ADR 0027: icann-gtlds, iana-tlds, iana-rdap-bootstrap, iana-rdap, icann-gtld-applications, public-suffix-list): whether the installation fetches it, when its publisher generated what is stored, when this registry last fetched it, from where, and how many entries it holds. A source never fetched has a null stored status. icann-gtld-applications is uploaded by an administrator, not fetched (uploaded is true): both its times are the upload time and its url names the uploaded file. public-suffix-list is the Public Suffix List, a community list maintained by volunteers at publicsuffix.org and not an authority: only its ICANN section is stored, and it is asked at most once a day.
+// @Description Every reference source this version knows (ADR 0027: icann-gtlds, iana-tlds, iana-rdap-bootstrap, iana-rdap, icann-gtld-applications, public-suffix-list, iana-registrars, icann-spec5): whether the installation fetches it, when its publisher generated what is stored, when this registry last fetched it, from where, and how many entries it holds. A source never fetched has a null stored status. icann-gtld-applications is uploaded by an administrator, not fetched (uploaded is true): both its times are the upload time and its url names the uploaded file. public-suffix-list is the Public Suffix List, a community list maintained by volunteers at publicsuffix.org and not an authority: only its ICANN section is stored, and it is asked at most once a day.
 // @Tags Reference
 // @Produce json
 // @Success 200 {object} referenceStatusResponse
@@ -144,6 +145,41 @@ func (ctrl *ReferenceController) Refresh(ctx *gin.Context) {
 		return
 	}
 	ctx.JSON(http.StatusOK, result)
+}
+
+// RefreshSource godoc
+// @Summary Refresh one reference source now
+// @Description Fetches one source and stores it when its publisher has changed it, as the refresh of all sources does for each, and answers with what it did and the status now stored. For the two lists the registry acts on, iana-registrars (the directory of IANA registrars, ADR 0028) and icann-spec5 (the reserved labels of Specification 5), the replace is one transaction with the list's freshness, and a fetched list that is empty or more than a tenth shorter than the stored one is refused with 409 and nothing changes: it is far likelier a truncated file than a real change. force=true asks the publisher unconditionally and replaces with a shorter (never an empty) list; it is accepted for those two sources only. Refreshing the directory changes no registrar: the reconcile-registrars job compares the registrars against it. Needs the registry:policy:admin permission.
+// @Tags Reference
+// @Produce json
+// @Param source path string true "The source, as GET /reference names it"
+// @Param force query bool false "Replace even when the fetched list is much shorter than the stored one (iana-registrars and icann-spec5 only)"
+// @Success 200 {object} queries.ReferenceSourceRefresh
+// @Failure 400 {object} map[string]string
+// @Failure 403 {object} map[string]string
+// @Failure 404 {object} map[string]string
+// @Failure 409 {object} map[string]interface{}
+// @Failure 502 {object} map[string]interface{}
+// @Router /reference/refresh/{source} [post]
+func (ctrl *ReferenceController) RefreshSource(ctx *gin.Context) {
+	source := ctx.Param("source")
+	force := ctx.Query("force") == "true"
+	if force && !entities.ReferenceSourceGuarded(source) {
+		ctx.JSON(http.StatusBadRequest, gin.H{"error": "force is for " + entities.ReferenceSourceIANARegistrars + " and " + entities.ReferenceSourceICANNSpec5 + " only"})
+		return
+	}
+	result, err := ctrl.svc.RefreshSource(ctx.Request.Context(), source, force)
+	switch {
+	case errors.Is(err, entities.ErrReferenceSourceUnknown):
+		ctx.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
+	case errors.Is(err, entities.ErrReferenceShrunk):
+		ctx.JSON(http.StatusConflict, gin.H{"error": err.Error(), "result": result,
+			"hint": "nothing was changed; repeat with force=true to replace the stored list with a shorter one"})
+	case err != nil:
+		ctx.JSON(http.StatusBadGateway, gin.H{"error": err.Error(), "result": result})
+	default:
+		ctx.JSON(http.StatusOK, result)
+	}
 }
 
 // uploadEnvelope is what a multipart request adds around the file: the

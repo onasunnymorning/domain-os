@@ -34,7 +34,6 @@ func (s *IANARarSuite) SetupSuite() {
 func (s *IANARarSuite) TestUpdateAll() {
 	tx := s.db.Begin()
 	defer tx.Rollback()
-	repo := NewIANARegistrarRepository(tx)
 
 	rars := []*entities.IANARegistrar{
 		{
@@ -51,7 +50,7 @@ func (s *IANARarSuite) TestUpdateAll() {
 		},
 	}
 
-	err := repo.UpdateAll(context.Background(), rars, false)
+	err := replaceIANARars(tx, rars, false)
 	require.Nil(s.T(), err)
 }
 
@@ -75,7 +74,7 @@ func (s *IANARarSuite) TestList() {
 		},
 	}
 
-	err := repo.UpdateAll(context.Background(), rars, false)
+	err := replaceIANARars(tx, rars, false)
 	require.Nil(s.T(), err)
 
 	list, err := repo.List(context.Background(), 25, "", "", "")
@@ -116,7 +115,7 @@ func (s *IANARarSuite) TestGetByGurID() {
 		},
 	}
 
-	err := repo.UpdateAll(context.Background(), rars, false)
+	err := replaceIANARars(tx, rars, false)
 	require.Nil(s.T(), err)
 
 	rar, err := repo.GetByGurID(context.Background(), 1234)

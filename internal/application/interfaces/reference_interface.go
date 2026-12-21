@@ -29,6 +29,13 @@ type ReferenceFetcher interface {
 	// unchanged list is entities.ErrReferenceNotModified. One request: the
 	// caller keeps the list's once-a-day rule.
 	FetchPublicSuffixList(ctx context.Context, stored *entities.ReferenceSetStatus) (*entities.PublicSuffixSet, error)
+	// FetchIANARegistrars downloads IANA's registrar ID registry, as
+	// conditionally as FetchGTLDContracts.
+	FetchIANARegistrars(ctx context.Context, stored *entities.ReferenceSetStatus) (*entities.IANARegistrarSet, error)
+	// FetchSpec5Labels downloads ICANN's reserved names of Specification 5
+	// and adds the lists ICANN does not publish as a file, as conditionally
+	// as FetchGTLDContracts.
+	FetchSpec5Labels(ctx context.Context, stored *entities.ReferenceSetStatus) (*entities.Spec5LabelSet, error)
 	// FetchRootTLDRecord asks IANA's RDAP service for one TLD's record: one
 	// request, which the caller paces.
 	FetchRootTLDRecord(ctx context.Context, name string) (*entities.RootTLDRecord, error)
@@ -51,6 +58,14 @@ type ReferenceService interface {
 	// failing does not stop the others; the result says what each did, and
 	// the error joins the failures.
 	Refresh(ctx context.Context) (*queries.ReferenceRefreshResult, error)
+	// RefreshSource refreshes one source now and reports what it did, as
+	// Refresh does for each. entities.ErrReferenceSourceUnknown when this
+	// version does not know the source. force is for a guarded list
+	// (entities.ReferenceSourceGuarded) only: it asks the publisher
+	// unconditionally and lets a list much shorter than the stored one
+	// replace it (never an empty one). Without it such a list is refused
+	// with entities.ErrReferenceShrunk and what is stored stands.
+	RefreshSource(ctx context.Context, source string, force bool) (*queries.ReferenceSourceRefresh, error)
 	// RefreshRootRDAP walks IANA's RDAP service: it fetches the record of
 	// every delegated TLD whose stored record is missing or older than the
 	// walk interval, one request at a time and no more than one a second,

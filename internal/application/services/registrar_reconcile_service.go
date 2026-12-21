@@ -20,7 +20,7 @@ import (
 // registrar and never changes a registrar's Status, so a wrong or
 // truncated file cannot change what a registrar may do.
 type RegistrarReconcileService struct {
-	source    repositories.IANARepository
+	refresher DirectoryRefresher
 	directory repositories.IANARegistrarRepository
 	repo      repositories.RegistrarReconcileRepository
 	tx        repositories.Transactor
@@ -31,6 +31,14 @@ type RegistrarReconcileService struct {
 	// pollQueues is optional (SetPollQueueWarner): the daily check of the
 	// poll queues of registrars that are not connected.
 	pollQueues PollQueueWarner
+}
+
+// DirectoryRefresher fetches a reference source and stores it with its
+// freshness (interfaces.ReferenceService). The job asks it for the
+// directory of IANA registrars, never forced: a list the guard refuses
+// stays refused until an operator has looked at it.
+type DirectoryRefresher interface {
+	RefreshSource(ctx context.Context, source string, force bool) (*queries.ReferenceSourceRefresh, error)
 }
 
 // PollQueueWarner reports the registrars that are not connected and whose
@@ -44,10 +52,12 @@ func (s *RegistrarReconcileService) SetPollQueueWarner(w PollQueueWarner) {
 	s.pollQueues = w
 }
 
-// NewRegistrarReconcileService wires the service. source fetches IANA's
-// list, directory stores it, repo reads and writes the registrars' side.
+// NewRegistrarReconcileService wires the service. refresher fetches and
+// stores IANA's list, directory reads it, repo reads and writes the
+// registrars' side. refresher may be nil in a process that only reads the
+// cases: a run then compares against the stored directory.
 func NewRegistrarReconcileService(
-	source repositories.IANARepository,
+	refresher DirectoryRefresher,
 	directory repositories.IANARegistrarRepository,
 	repo repositories.RegistrarReconcileRepository,
 	tx repositories.Transactor,
@@ -55,7 +65,7 @@ func NewRegistrarReconcileService(
 	eventSource string,
 ) *RegistrarReconcileService {
 	return &RegistrarReconcileService{
-		source: source, directory: directory, repo: repo, tx: tx, events: events,
+		refresher: refresher, directory: directory, repo: repo, tx: tx, events: events,
 		eventSource: eventSource, now: time.Now,
 	}
 }
@@ -119,26 +129,30 @@ func (s *RegistrarReconcileService) Reconcile(ctx context.Context) (*queries.Reg
 	return result, nil
 }
 
-// refreshDirectory replaces the stored directory with IANA's list. A source
-// the installation turned off is noted and is no failure. Anything else,
-// a list the guard refuses included, is returned for the caller to report
-// once the comparison has run, so the run fails where an operator sees it.
+// refreshDirectory replaces the stored directory with IANA's list when
+// IANA has changed it. A source the installation turned off, and a list
+// that has not changed, are noted and are no failure. Anything else, a list
+// the guard refuses included, is returned for the caller to report once the
+// comparison has run, so the run fails where an operator sees it.
 func (s *RegistrarReconcileService) refreshDirectory(ctx context.Context, result *queries.RegistrarReconcileResult) error {
-	listed, err := s.source.ListRegistrars(ctx)
-	if err == nil {
-		err = s.directory.UpdateAll(ctx, listed, false)
+	if s.refresher == nil {
+		result.DirectoryNote = "this process does not fetch the IANA registrar list; compared against the stored directory"
+		return nil
 	}
-	switch {
-	case err == nil:
-		result.DirectoryRefreshed = true
-		return nil
-	case errors.Is(err, entities.ErrReferenceSourceDisabled):
-		result.DirectoryNote = "the IANA registrar source is turned off; compared against the stored directory"
-		return nil
-	default:
+	refresh, err := s.refresher.RefreshSource(ctx, entities.ReferenceSourceIANARegistrars, false)
+	if err != nil {
 		result.DirectoryNote = "the directory was not refreshed: " + err.Error()
 		return fmt.Errorf("refresh the directory of IANA registrars: %w", err)
 	}
+	switch refresh.Outcome {
+	case queries.ReferenceRefreshed:
+		result.DirectoryRefreshed = true
+	case queries.ReferenceDisabled:
+		result.DirectoryNote = "the IANA registrar source is turned off; compared against the stored directory"
+	default:
+		result.DirectoryNote = "IANA's registrar list has not changed since it was last stored; compared against the stored directory"
+	}
+	return nil
 }
 
 // reconcileOne compares one registrar with its entry and records what

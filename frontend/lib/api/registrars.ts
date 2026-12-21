@@ -54,14 +54,15 @@ export async function getIANARegistrarCount(): Promise<IANARegistrarCountRespons
 }
 
 /**
- * Sync IANA Registrars from IANA XML repository
- * PUT /sync/iana-registrars
- * 
- * Note: This is a slow operation that downloads and parses XML data
+ * Refresh the directory of IANA registrars from IANA's registry now.
+ * POST /reference/refresh/iana-registrars (needs registry:policy:admin)
+ *
+ * The directory is a reference source: the answer says whether IANA's list
+ * had changed, and a list much shorter than the stored one is refused with
+ * 409 unless force is set. It changes no registrar on the platform.
  */
-export async function syncIANARegistrars(): Promise<SyncResult> {
-  const { data } = await apiClient.put('/sync/iana-registrars');
-  return data;
+export async function syncIANARegistrars(force: boolean = false): Promise<ReferenceSourceRefresh> {
+  return referenceApi.refreshSource('iana-registrars', force);
 }
 
 // =============================================================================
