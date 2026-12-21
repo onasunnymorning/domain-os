@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/onasunnymorning/domain-os/pkg/domain/entities"
+	"github.com/onasunnymorning/domain-os/pkg/domain/queries"
 	"github.com/onasunnymorning/domain-os/pkg/domain/repositories"
 )
 
@@ -240,4 +241,40 @@ func TestRegistrarReconcileService_RegistrarFails(t *testing.T) {
 	assert.Len(t, result.NameProposals, 1)
 	assert.Empty(t, repo.cases)
 	assert.Empty(t, pub.types)
+}
+
+// pollWarner is the daily poll-queue check as the job sees it.
+type pollWarner struct {
+	deep []queries.RegistrarPollQueueDepth
+	err  error
+}
+
+func (p pollWarner) WarnPollQueues(context.Context) ([]queries.RegistrarPollQueueDepth, error) {
+	return p.deep, p.err
+}
+
+// The daily run also checks the poll queues of registrars that are not
+// connected (ADR 0028, decision 5). A check that fails fails the run, after
+// the reconciliation has been reported.
+func TestRegistrarReconcileService_PollQueueWarnings(t *testing.T) {
+	ctx := context.Background()
+	_, _, _, _, svc := reconcileFixture()
+
+	result, err := svc.Reconcile(ctx)
+	require.NoError(t, err)
+	assert.NotNil(t, result.PollQueueWarnings, "an empty list, not null, without the check")
+	assert.Empty(t, result.PollQueueWarnings)
+
+	deep := []queries.RegistrarPollQueueDepth{{ClID: "1234-rar", Connection: "provisioned", Depth: 1500}}
+	svc.SetPollQueueWarner(pollWarner{deep: deep})
+	result, err = svc.Reconcile(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, deep, result.PollQueueWarnings)
+
+	svc.SetPollQueueWarner(pollWarner{deep: deep, err: errors.New("outbox down")})
+	result, err = svc.Reconcile(ctx)
+	require.ErrorContains(t, err, "outbox down")
+	require.NotNil(t, result)
+	assert.Equal(t, deep, result.PollQueueWarnings, "what was found is still reported")
+	assert.Positive(t, result.Registrars, "the reconciliation ran")
 }

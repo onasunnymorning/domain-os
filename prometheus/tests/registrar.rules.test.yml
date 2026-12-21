@@ -1,0 +1,67 @@
+# promtool unit tests for registrar.rules.yml: `make alerts-check`.
+rule_files:
+  - ../rules/registrar.rules.yml
+
+evaluation_interval: 1m
+
+tests:
+  # 1234-rar is held from the start. Its poll queue grows by 10 a minute
+  # from 900 and reaches the threshold of 1000 at 10m; 5678-rar stays at 5.
+  - interval: 1m
+    input_series:
+      - series: 'registrar_auto_renew_held{instance="api-1", clid="1234-rar"}'
+        values: '1+0x120'
+      - series: 'registrar_unconnected_poll_queue_warning_threshold{instance="api-1"}'
+        values: '1000+0x120'
+      - series: 'registrar_unconnected_poll_queue_depth{instance="api-1", clid="1234-rar"}'
+        values: '900+10x120'
+      - series: 'registrar_unconnected_poll_queue_depth{instance="api-1", clid="5678-rar"}'
+        values: '5+0x120'
+      - series: 'registrar_unconnected_read_errors_total{instance="api-1"}'
+        values: '0+0x120'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: RegistrarAutoRenewHeld
+        exp_alerts: []
+      - eval_time: 16m
+        alertname: RegistrarAutoRenewHeld
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              instance: api-1
+              clid: 1234-rar
+            exp_annotations:
+              summary: "Auto-renew is held for registrar 1234-rar: its domains are neither renewed nor expired"
+              runbook: "docs/epp/RUNBOOK.md#auto-renew-is-held-for-a-registrar"
+      - eval_time: 30m
+        alertname: RegistrarPollQueueDeep
+        exp_alerts: []
+      - eval_time: 41m
+        alertname: RegistrarPollQueueDeep
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              instance: api-1
+              clid: 1234-rar
+            exp_annotations:
+              summary: "Registrar 1234-rar is not connected and has 1310 poll messages waiting"
+              runbook: "docs/epp/RUNBOOK.md#an-unconnected-registrars-poll-queue-is-deep"
+      - eval_time: 60m
+        alertname: RegistrarUnconnectedStateUnreadable
+        exp_alerts: []
+
+  # Every scrape fails to read the state.
+  - interval: 1m
+    input_series:
+      - series: 'registrar_unconnected_read_errors_total{instance="api-1"}'
+        values: '0+1x60'
+    alert_rule_test:
+      - eval_time: 40m
+        alertname: RegistrarUnconnectedStateUnreadable
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              instance: api-1
+            exp_annotations:
+              summary: "The admin API cannot read where registrars that are not connected stand"
+              runbook: "docs/epp/RUNBOOK.md#auto-renew-is-held-for-a-registrar"

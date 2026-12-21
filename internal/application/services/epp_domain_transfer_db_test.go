@@ -304,6 +304,39 @@ func TestTransferAutoApprovalOverPostgres(t *testing.T) {
 		require.NoError(t, err)
 		assert.NotContains(t, dueNames(listed), due)
 	})
+
+	// A registrar that is not connected cannot answer a transfer request,
+	// so every request for one of its domains is approved by the registry
+	// when the pending period ends. That is intended (ADR 0028, decision
+	// 5): the registrant is not held hostage to an onboarding. The losing
+	// registrar's message waits in its queue, where the daily check counts
+	// it.
+	t.Run("a losing registrar that is not connected is approved the same way", func(t *testing.T) {
+		var was string
+		require.NoError(t, db.Raw("SELECT COALESCE(connection, '') FROM registrars WHERE cl_id = ?", rar1).Scan(&was).Error)
+		require.NoError(t, db.Exec("UPDATE registrars SET connection = 'provisioned' WHERE cl_id = ?", rar1).Error)
+		t.Cleanup(func() {
+			require.NoError(t, db.Exec("UPDATE registrars SET connection = ? WHERE cl_id = ?", was, rar1).Error)
+		})
+		require.NoError(t, db.Exec("UPDATE domain_transfers SET action_date = ? WHERE domain_name = ?", time.Now().UTC().Add(-time.Hour), notDue).Error)
+
+		res := f.registry.BatchApproveDueTransfers(ctx, []string{notDue}, time.Now().UTC())
+		assert.Equal(t, []string{notDue}, res.Succeeded)
+		assert.Empty(t, res.Failed)
+		dom, err := f.domainRepo.GetDomainByName(ctx, notDue, false)
+		require.NoError(t, err)
+		assert.Equal(t, entities.ClIDType(rar2), dom.ClID)
+
+		depths, err := postgres.NewUnconnectedRegistrarRepository(db).PollQueueDepths(ctx, 1)
+		require.NoError(t, err)
+		var waiting int
+		for _, d := range depths {
+			if d.ClID == rar1 {
+				waiting = d.Depth
+			}
+		}
+		assert.GreaterOrEqual(t, waiting, 1, "the losing registrar's message is queued for when it connects")
+	})
 }
 
 func dueNames(due []DueTransfer) []string {

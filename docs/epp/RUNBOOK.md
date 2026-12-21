@@ -109,6 +109,28 @@ Past `nextUpdate` the list can no longer say a certificate is not revoked, so **
 
 When ICANN rolls the TMCH CA over, the new CA's list replaces the stored one as soon as the stored bundle holds the new CA, whatever the two lists' dates. From the same CA only a later list replaces the stored one. Neither alert fires while `tmch_feed_configured` is 0.
 
+### Auto-renew is held for a registrar
+
+`RegistrarAutoRenewHeld`, `RegistrarUnconnectedStateUnreadable`, and the event `registrar.auto_renew_held`: a registrar that is not connected (`provisioned` or `onboarding`, ADR 0028) has passed a bound on auto-renewal, so the expiry loop leaves its domains alone. They are neither renewed nor expired: they keep resolving and stay past their expiry date until the hold ends. Nothing is lost while it stands, and nothing ends it by itself.
+
+The bounds are platform-wide: `autoRenewDays` since the registrar was created on the platform (default 90) and `autoRenewLimit` auto-renewals while not connected (default 500). They limit what a registrar with nobody behind it can run up in renewal charges.
+
+1. `GET $API/unconnected-registrar-rules/standing` lists each held registrar with when and why; `GET $API/unconnected-registrar-rules` shows the bounds. The event's message carries the same reason.
+2. Decide what the registrar is. If it is being onboarded, finish the onboarding: once it is `connected` the hold no longer applies and the next expiry run renews or expires its domains under the ordinary rules. Its renewals to date are in the lifecycle events (`domain.auto_renewed`, with the quote); how they are settled is agreed with the registrar at onboarding.
+3. If it will not connect soon and the domains should keep renewing, raise the bounds: `PUT $API/unconnected-registrar-rules` with all three values (needs `registry:policy:admin`). This releases every hold; the next run decides each registrar again, and one still past a bound is held again with a new event.
+4. If the registrar is never going to connect, its domains need a sponsor: that is a transfer decision for the registry, not something the hold resolves. Setting `autorenew` off on the registrar and raising the bounds lets its domains expire through the ordinary lifecycle.
+
+`RegistrarUnconnectedStateUnreadable` means the admin API cannot read this state at all, so neither alert here can fire: look at the database and the admin API's log, not at a registrar.
+
+### An unconnected registrar's poll queue is deep
+
+`RegistrarPollQueueDeep`, and the event `registrar.poll_queue_warning` (raised by the daily `reconcile-registrars` run, once a day while it holds): a registrar that is not connected has at least `pollQueueWarning` poll messages waiting (default 1000). Messages are queued from the day a registrar is provisioned and read when it connects; nothing caps the queue, so this warning is the only brake.
+
+1. `GET $API/unconnected-registrar-rules/standing` lists the queues, deepest first.
+2. A deep queue usually means many of the registrar's domains are changing hands or state without it: transfers away that were auto-approved (a registrar that is not connected cannot answer a transfer request, so each is approved when its pending period ends), auto-renewals, or deletions. Check which with `GET $API/events/search?subject=<clid>` and the registrar's domains.
+3. If the registrar is being onboarded, tell it what is waiting: it reads the queue with `<poll>` once connected, oldest first.
+4. If the depth is expected (a large portfolio migrated in under a registrar still onboarding), raise `pollQueueWarning` with `PUT $API/unconnected-registrar-rules`. Note that this also releases every auto-renew hold.
+
 ## Tasks
 
 ### Mark a registrar as TMCH tested

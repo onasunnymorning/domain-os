@@ -36,11 +36,17 @@ func NewDirectoryActivities(gormDB *gorm.DB, cfg reference.Config) *DirectoryAct
 	logger, _ := zap.NewProduction()
 	sources := reference.NewSources(cfg, nil)
 	directory := postgres.NewIANARegistrarRepository(gormDB)
+	events := postgres.NewPostgresEventPublisher(gormDB, logger, false)
+	reconcile := services.NewRegistrarReconcileService(
+		sources, directory, postgres.NewRegistrarReconcileRepository(gormDB), postgres.NewTransactor(gormDB),
+		events, "domain-os/worker")
+	// The daily run also warns about the poll queues of registrars that
+	// are not connected (ADR 0028, decision 5).
+	reconcile.SetPollQueueWarner(services.NewUnconnectedRegistrarService(
+		postgres.NewUnconnectedRegistrarRepository(gormDB), postgres.NewTransactor(gormDB), events, "domain-os/worker"))
 	return &DirectoryActivities{
-		reconcile: services.NewRegistrarReconcileService(
-			sources, directory, postgres.NewRegistrarReconcileRepository(gormDB), postgres.NewTransactor(gormDB),
-			postgres.NewPostgresEventPublisher(gormDB, logger, false), "domain-os/worker"),
-		spec5: spec5Refresher{source: sources, labels: postgres.NewSpec5Repository(gormDB)},
+		reconcile: reconcile,
+		spec5:     spec5Refresher{source: sources, labels: postgres.NewSpec5Repository(gormDB)},
 	}
 }
 

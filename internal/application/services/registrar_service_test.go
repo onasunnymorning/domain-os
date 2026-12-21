@@ -614,3 +614,52 @@ func TestRegistrarService_ProvisionFromDirectory(t *testing.T) {
 		t.Fatal("expected an error without a directory")
 	}
 }
+
+// holdReleaser records the registrars whose auto-renew hold was released.
+type holdReleaser struct {
+	released []string
+	err      error
+}
+
+func (h *holdReleaser) Release(_ context.Context, clid string) error {
+	h.released = append(h.released, clid)
+	return h.err
+}
+
+// Connecting a registrar releases the auto-renew hold it may have from the
+// time it was not connected (ADR 0028, decision 5); no other state does.
+func TestRegistrarService_SetConnectionReleasesAutoRenewHold(t *testing.T) {
+	ctx := context.Background()
+	clid := "test-registrar"
+	stored, err := entities.NewRegistrar(clid, "Test Registrar", "abuse@registrar.example", 0, [2]*entities.RegistrarPostalInfo{
+		{Type: "int", Address: &entities.Address{City: "Amsterdam", CountryCode: "NL"}},
+	})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	repo := &MockRegistrarRepository{Registrars: map[string]*entities.Registrar{clid: stored}}
+	holds := &holdReleaser{}
+	service := NewRegistrarService(repo, &countingPublisher{}, WithAutoRenewHolds(holds))
+
+	if _, err := service.SetConnection(ctx, clid, entities.RegistrarConnectionOnboarding); err != nil || len(holds.released) != 0 {
+		t.Fatalf("onboarding releases nothing: err %v, released %v", err, holds.released)
+	}
+	if _, err := service.SetConnection(ctx, clid, entities.RegistrarConnectionConnected); err != nil || len(holds.released) != 1 {
+		t.Fatalf("connecting releases the hold: err %v, released %v", err, holds.released)
+	}
+	// Repeated, it releases again: a call retried after a failure heals.
+	if _, err := service.SetConnection(ctx, clid, entities.RegistrarConnectionConnected); err != nil || len(holds.released) != 2 {
+		t.Fatalf("connecting again: err %v, released %v", err, holds.released)
+	}
+
+	// A release that fails leaves the registrar as it was.
+	stored2, _ := entities.NewRegistrar("other-registrar", "Other Registrar", "abuse@other.example", 0, [2]*entities.RegistrarPostalInfo{
+		{Type: "int", Address: &entities.Address{City: "Amsterdam", CountryCode: "NL"}},
+	})
+	repo.Registrars["other-registrar"] = stored2
+	holds.err = errors.New("db down")
+	writes := repo.ConnectionSet
+	if _, err := service.SetConnection(ctx, "other-registrar", entities.RegistrarConnectionConnected); err == nil || repo.ConnectionSet != writes {
+		t.Fatalf("a failed release: err %v, writes %d (was %d)", err, repo.ConnectionSet, writes)
+	}
+}

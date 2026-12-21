@@ -1,0 +1,53 @@
+# Alert rules for registrars that are not connected (ADR 0028, decision 5):
+# a registrar that is provisioned or onboarding holds domains and collects
+# poll messages, but nobody at the registrar is acting on either.
+#
+# The metrics are served by the admin API (job domain-os-api), which reads
+# the stored state on every scrape: TestRegistrarAlertRulesNameServedMetrics
+# (internal/interface/rest) fails if a rule names one that does not exist.
+# Each alert links to its section of docs/epp/RUNBOOK.md.
+#
+# Severity: critical pages someone now; warning is looked at the same day;
+# info is for a dashboard or a ticket.
+
+groups:
+  - name: registrar-unconnected
+    rules:
+      # The registrar passed an auto-renew bound (time since it was created
+      # on the platform, or its number of auto-renewals), so its expired
+      # domains are neither renewed nor expired. Nothing is lost while the
+      # hold stands, but it stands until someone connects the registrar or
+      # changes the bounds, and the domains stay past their expiry date
+      # meanwhile.
+      - alert: RegistrarAutoRenewHeld
+        expr: registrar_auto_renew_held == 1
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Auto-renew is held for registrar {{ $labels.clid }}: its domains are neither renewed nor expired"
+          runbook: "docs/epp/RUNBOOK.md#auto-renew-is-held-for-a-registrar"
+
+      # The queue only grows until the registrar connects and reads it.
+      # Nothing caps it; this is the brake.
+      - alert: RegistrarPollQueueDeep
+        expr: |
+          registrar_unconnected_poll_queue_depth
+            >= on(instance) group_left() registrar_unconnected_poll_queue_warning_threshold
+        for: 30m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Registrar {{ $labels.clid }} is not connected and has {{ $value }} poll messages waiting"
+          runbook: "docs/epp/RUNBOOK.md#an-unconnected-registrars-poll-queue-is-deep"
+
+      # The admin API cannot read the state, so the two alerts above cannot
+      # fire. That is the database, not a registrar.
+      - alert: RegistrarUnconnectedStateUnreadable
+        expr: increase(registrar_unconnected_read_errors_total[15m]) > 3
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "The admin API cannot read where registrars that are not connected stand"
+          runbook: "docs/epp/RUNBOOK.md#auto-renew-is-held-for-a-registrar"

@@ -808,6 +808,27 @@ func (s *DomainSuite) TestDomainRepository_ListExpiringDomains() {
 	s.Require().NoError(err)
 	s.Require().Equal(int64(0), count)
 
+	// A registrar that is not connected and whose expiry processing is
+	// held (ADR 0028) is left out of the listing and the count; once it is
+	// connected the hold no longer counts.
+	unconnected := NewUnconnectedRegistrarRepository(tx)
+	s.Require().NoError(tx.Exec("UPDATE registrars SET connection = 'provisioned' WHERE cl_id = 'domaintestRar'").Error)
+	domains, err = repo.ListExpiringDomains(context.Background(), time.Now().AddDate(0, 0, 3), 25, "domaintestRar", "", "")
+	s.Require().NoError(err)
+	s.Require().Equal(3, len(domains), "not connected but not held: still listed")
+	_, err = unconnected.Hold(context.Background(), "domaintestRar", "past a bound", time.Now().UTC())
+	s.Require().NoError(err)
+	domains, err = repo.ListExpiringDomains(context.Background(), time.Now().AddDate(0, 0, 3), 25, "domaintestRar", "", "")
+	s.Require().NoError(err)
+	s.Require().Empty(domains)
+	count, err = repo.CountExpiringDomains(context.Background(), time.Now().AddDate(0, 0, 3), "domaintestRar", "")
+	s.Require().NoError(err)
+	s.Require().Equal(int64(0), count)
+	s.Require().NoError(tx.Exec("UPDATE registrars SET connection = 'connected' WHERE cl_id = 'domaintestRar'").Error)
+	count, err = repo.CountExpiringDomains(context.Background(), time.Now().AddDate(0, 0, 3), "domaintestRar", "")
+	s.Require().NoError(err)
+	s.Require().Equal(int64(3), count)
+
 	count, err = repo.CountExpiringDomains(context.Background(), time.Now().AddDate(0, 0, 3), "domaintestRar", "")
 	s.Require().NoError(err)
 	s.Require().Equal(int64(3), count)

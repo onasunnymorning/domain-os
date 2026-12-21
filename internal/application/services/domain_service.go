@@ -33,6 +33,9 @@ type DomainService struct {
 	eventPublisher   repositories.EventPublisher
 	tombstoneRepo    repositories.TombstoneRepository      // optional — for domain archival
 	transferRepo     repositories.DomainTransferRepository // optional — for the transfer writes (SetTransferRepo)
+	// unconnectedRepo is optional: the rules that bound auto-renewal for
+	// registrars that are not connected (SetUnconnectedRegistrarRepo).
+	unconnectedRepo repositories.UnconnectedRegistrarRepository
 	// trademarkRepo is optional: where a sunrise registration's signed
 	// mark is recorded (SetTrademarkRecordRepo). Without it no
 	// registration is made on a mark.
@@ -1687,6 +1690,16 @@ func (svc *DomainService) AutoRenewDomain(ctx context.Context, name string, year
 	if !rar.Autorenew {
 		return nil, entities.ErrAutoRenewNotEnabledRar
 	}
+	// A registrar that is not connected renews within bounds (ADR 0028).
+	// This call only refuses: recording the hold here would be rolled
+	// back with the refusal. The expiry loop's batch records it.
+	allowed, err := svc.newUnconnectedGate(true).allow(ctx, rar)
+	if err != nil {
+		return nil, err
+	}
+	if !allowed {
+		return nil, entities.ErrAutoRenewHeld
+	}
 
 	// Create a lifecycle event for logging
 	event, err := entities.NewDomainLifeCycleEvent(
@@ -1730,6 +1743,9 @@ func (svc *DomainService) AutoRenewDomain(ctx context.Context, name string, year
 		return nil, err
 	}
 	event.DomainRoID = updatedDomain.RoID.String()
+	if err := svc.recordUnconnectedAutoRenewal(ctx, rar); err != nil {
+		return nil, err
+	}
 
 	// Log the domain auto renewal
 	msg := fmt.Sprintf("Domain %s auto-renewed for %d years", name, years)
@@ -2364,6 +2380,10 @@ type BatchResult struct {
 	Succeeded []string       `json:"succeeded"`
 	Skipped   []string       `json:"skipped,omitempty"`
 	Failed    []BatchFailure `json:"failed"`
+	// Held lists the domains an auto-renew batch neither renewed nor
+	// failed: their registrar is not connected and has passed a bound
+	// (ADR 0028). They leave the expiry listing with the hold.
+	Held []string `json:"held,omitempty"`
 }
 
 // BatchFailure records a single failure in a batch operation.
@@ -2489,6 +2509,11 @@ func (svc *DomainService) BatchExpireDomains(ctx context.Context, names []string
 // by TLD and caching registrar lookups by ClID. Individual domain failures do not
 // stop the batch.
 //
+// A domain whose registrar is not connected and has passed a bound (ADR 0028)
+// is not renewed: the registrar's expiry processing is held, an event is
+// raised once, and the domain is reported as Held. The expiry loop passes the
+// domains its partition found held through here for that reason.
+//
 // Idempotent under retries: callers only feed this method domains whose expiry
 // date has passed, so a domain whose expiry date is in the future was already
 // renewed by an earlier (partially completed) attempt. Such domains — and
@@ -2540,6 +2565,8 @@ func (svc *DomainService) BatchAutoRenewDomains(ctx context.Context, names []str
 
 	// Cache registrar lookups by ClID
 	rarCache := make(map[string]*entities.Registrar)
+	// Registrars that are not connected renew within bounds (ADR 0028).
+	gate := svc.newUnconnectedGate(false)
 
 	// Process each TLD group
 	for tldName, tldNames := range byTLD {
@@ -2583,6 +2610,17 @@ func (svc *DomainService) BatchAutoRenewDomains(ctx context.Context, names []str
 			}
 			if !rar.Autorenew {
 				result.Failed = append(result.Failed, BatchFailure{DomainName: name, Error: entities.ErrAutoRenewNotEnabledRar.Error()})
+				continue
+			}
+			// The partition allowed this renewal; the registrar may have
+			// passed a bound since, in this batch or in another worker's.
+			allowed, err := gate.allow(ctx, rar)
+			if err != nil {
+				result.Failed = append(result.Failed, BatchFailure{DomainName: name, Error: err.Error()})
+				continue
+			}
+			if !allowed {
+				result.Held = append(result.Held, name)
 				continue
 			}
 
@@ -2631,6 +2669,9 @@ func (svc *DomainService) BatchAutoRenewDomains(ctx context.Context, names []str
 					return err
 				}
 				event.DomainRoID = updatedDomain.RoID.String()
+				if err := svc.recordUnconnectedAutoRenewal(ctx, rar); err != nil {
+					return err
+				}
 				svc.publishDomainEvent(ctx, "domain.auto_renewed", fmt.Sprintf("Domain %s auto-renewed for %d years", name, years), event, nil, updatedDomain, prevState)
 				return nil
 			})
@@ -2638,6 +2679,7 @@ func (svc *DomainService) BatchAutoRenewDomains(ctx context.Context, names []str
 				result.Failed = append(result.Failed, BatchFailure{DomainName: name, Error: fmt.Sprintf("update failed: %v", err)})
 				continue
 			}
+			gate.count(rar)
 
 			result.Succeeded = append(result.Succeeded, name)
 		}
@@ -2760,6 +2802,9 @@ type EligibilityPartition struct {
 	Skipped []string `json:"skipped,omitempty"`
 	// Failures lists domains whose eligibility could not be determined.
 	Failures []BatchFailure `json:"failures,omitempty"`
+	// Held lists domains that are neither renewed nor expired: their
+	// registrar is not connected and has passed a bound (ADR 0028).
+	Held []string `json:"held,omitempty"`
 }
 
 // PartitionExpiredDomains decides, for a batch of expired domains, whether each
@@ -2777,6 +2822,7 @@ func (svc *DomainService) PartitionExpiredDomains(ctx context.Context, names []s
 		EligibleForExpiry:    []string{},
 		Skipped:              []string{},
 		Failures:             []BatchFailure{},
+		Held:                 []string{},
 	}
 
 	if len(names) == 0 {
@@ -2805,6 +2851,7 @@ func (svc *DomainService) PartitionExpiredDomains(ctx context.Context, names []s
 	}
 	phaseCache := make(map[string]phaseLookup)
 	rarCache := make(map[string]*entities.Registrar)
+	gate := svc.newUnconnectedGate(true)
 
 	now := time.Now().UTC()
 
@@ -2871,6 +2918,22 @@ func (svc *DomainService) PartitionExpiredDomains(ctx context.Context, names []s
 			result.EligibleForExpiry = append(result.EligibleForExpiry, name)
 			continue
 		}
+
+		// A registrar that is not connected renews within bounds; past
+		// them the domain is held, not expired (ADR 0028). Each renewal
+		// planned here counts, so one batch does not plan past the limit.
+		// Nothing is written here: the caller hands the held domains to
+		// BatchAutoRenewDomains, which records the hold.
+		allowed, err := gate.allow(ctx, rar)
+		if err != nil {
+			result.Failures = append(result.Failures, BatchFailure{DomainName: name, Error: err.Error()})
+			continue
+		}
+		if !allowed {
+			result.Held = append(result.Held, name)
+			continue
+		}
+		gate.count(rar)
 
 		result.EligibleForAutoRenew = append(result.EligibleForAutoRenew, name)
 	}

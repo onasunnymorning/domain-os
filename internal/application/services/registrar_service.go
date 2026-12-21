@@ -21,6 +21,22 @@ type RegistrarService struct {
 	// directory is the IANA registrar list registrars are provisioned
 	// from; nil where nothing provisions (WithRegistrarDirectory).
 	directory repositories.IANARegistrarRepository
+	// holds is where an auto-renew hold on a registrar that is not
+	// connected is released when it connects; nil where no registrar is
+	// connected (WithAutoRenewHolds).
+	holds AutoRenewHoldReleaser
+}
+
+// AutoRenewHoldReleaser ends the auto-renew hold a registrar may have from
+// the time it was not connected (ADR 0028, decision 5).
+type AutoRenewHoldReleaser interface {
+	Release(ctx context.Context, clid string) error
+}
+
+// WithAutoRenewHolds makes SetConnection release a registrar's auto-renew
+// hold when it becomes connected.
+func WithAutoRenewHolds(holds AutoRenewHoldReleaser) RegistrarServiceOption {
+	return func(s *RegistrarService) { s.holds = holds }
 }
 
 // RegistrarServiceOption configures a RegistrarService.
@@ -340,6 +356,16 @@ func (s *RegistrarService) SetConnection(ctx context.Context, clid string, conne
 	previousRar := registrar.DeepCopy()
 	if err := registrar.SetConnection(connection); err != nil {
 		return nil, err
+	}
+	// A connected registrar is not bound by the rules for registrars that
+	// are not connected, so a hold it got before ends here: left in place
+	// it would apply again, with no new event, if the registrar were ever
+	// taken out of connected. It is released first and whether or not the
+	// state changes, so a call repeated after a failure still releases it.
+	if registrar.Connection == entities.RegistrarConnectionConnected && s.holds != nil {
+		if err := s.holds.Release(ctx, clid); err != nil {
+			return nil, fmt.Errorf("release the auto-renew hold of registrar %s: %w", clid, err)
+		}
 	}
 	if previousRar.Connection.OrProvisioned() == registrar.Connection {
 		return registrar, nil

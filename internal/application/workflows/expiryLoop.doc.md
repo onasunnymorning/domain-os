@@ -14,9 +14,11 @@
 
 The Expiry Loop is a scheduled workflow that processes domains that have passed their expiration date. It locks a single reference time (or accepts an override) which **both** the count and list queries evaluate, eliminating TOCTOU races. Eligibility is partitioned in one batch activity (`BatchCheckAutoRenewEligibility`) using batched DB lookups — one domain fetch, one TLD+phase lookup per TLD, one registrar lookup per ClID — replacing the earlier per-domain HTTP fan-out. Eligible domains are auto-renewed for exactly one year (`autoRenewYears`); the rest are expired (moved to `pendingDelete` with RGP dates derived from phase policy).
 
+**Registrars that are not connected** (ADR 0028, decision 5): a registrar that is `provisioned` or `onboarding` has its domains auto-renewed only within the bounds of `GET /unconnected-registrar-rules` (days since it was created, and a number of auto-renewals). The partition reports the domains past a bound as `Held` and writes nothing; they are handed to `BatchAutoRenewDomains` with the eligible ones, which renews none of them, records the hold on the registrar and raises `registrar.auto_renew_held` once. A held registrar's domains are left out of the count and the listing from then on, so they are neither renewed nor expired and never fill a batch. The `Held` counter of a run therefore counts the domains found at the moment of the hold, not every domain waiting. See `docs/epp/RUNBOOK.md`, "Auto-renew is held for a registrar".
+
 **Idempotency**: every batch write activity skips domains already transitioned by an earlier (partially completed) attempt — an activity retry can never double-renew, double-bill, or double-expire a domain. Skipped domains are reported in the `Skipped` counter.
 
-**Hot-loop protection**: if the batch cap is reached, the workflow continues-as-new **only when the run made progress** (renewed + expired + skipped > 0) and the continuation chain is capped at `maxContinuationRuns` (50). A batch of persistently failing domains therefore completes with failure notes instead of spinning; the next scheduled run retries it.
+**Hot-loop protection**: if the batch cap is reached, the workflow continues-as-new **only when the run made progress** (renewed + expired + skipped + held > 0) and the continuation chain is capped at `maxContinuationRuns` (50). A batch of persistently failing domains therefore completes with failure notes instead of spinning; the next scheduled run retries it.
 
 ## Flow Diagram
 
@@ -70,6 +72,7 @@ type ExpiryLoopResult struct {
     Expired        int                 `json:"expired"`
     Failed         int                 `json:"failed"`
     Skipped        int                 `json:"skipped"`  // no-ops: already renewed/expired/deleted
+    Held           int                 `json:"held,omitempty"` // neither renewed nor expired: registrar not connected and past a bound
     Notes          []string            `json:"notes"`
     Failures       []ExpiryLoopFailure `json:"failures,omitempty"`
 }

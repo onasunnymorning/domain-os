@@ -749,7 +749,7 @@ func (ctrl *DomainController) AutoRenewDomain(ctx *gin.Context) {
 			ctx.JSON(404, gin.H{"error": err.Error()})
 			return
 		}
-		if errors.Is(err, entities.ErrAutoRenewNotEnabledRar) || errors.Is(err, entities.ErrAutoRenewNotEnabledTLD) {
+		if errors.Is(err, entities.ErrAutoRenewNotEnabledRar) || errors.Is(err, entities.ErrAutoRenewNotEnabledTLD) || errors.Is(err, entities.ErrAutoRenewHeld) {
 			ctx.JSON(403, gin.H{"error": err.Error()})
 			return
 		}
