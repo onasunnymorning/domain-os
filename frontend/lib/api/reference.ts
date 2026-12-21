@@ -22,6 +22,8 @@ export interface ReferenceSetStatus {
 export interface ReferenceSourceStatus {
   source: string;
   enabled: boolean;
+  /** True for a source an administrator uploads; nothing fetches it. */
+  uploaded?: boolean;
   stored: ReferenceSetStatus | null;
 }
 
@@ -81,6 +83,38 @@ export interface RootTLD {
   record: RootTLDRecord | null;
 }
 
+/** A variant applied for with an IDN string. */
+export interface GTLDApplicationVariant {
+  name: string;
+  uLabel?: string;
+}
+
+/**
+ * One application of ICANN's 2026 round: one applicant applying for one
+ * string. `status` is ICANN's word; only `Active` is still in the round.
+ */
+export interface GTLDApplication {
+  applicationId: string;
+  /** The applied-for string as an A-label. */
+  name: string;
+  uLabel?: string;
+  variants: GTLDApplicationVariant[] | null;
+  brand: boolean;
+  community: boolean;
+  geoSelfDesignated: boolean;
+  geoConfirmed: boolean;
+  idn: boolean;
+  applicant: string;
+  /** "New gTLD", "Replacement String", ... as ICANN writes it. */
+  type?: string;
+  status: string;
+  processingStage?: string;
+  location?: string;
+  region?: string;
+  /** The export's "Label:" flags that are set, by name. */
+  labels: string[] | null;
+}
+
 export type ReferenceTLDType = 'generic' | 'country-code' | 'second-level';
 
 /**
@@ -96,18 +130,43 @@ export interface TLDReference {
   ianaTlds?: ReferenceSetStatus | null;
   ianaRdapBootstrap?: ReferenceSetStatus | null;
   ianaRdap?: ReferenceSetStatus | null;
+  /**
+   * The 2026 round applications for the string, every status. Null when the
+   * applications were never uploaded, empty when nobody applied.
+   */
+  gtldApplications?: GTLDApplication[] | null;
+  /** The upload the applications came from; its times are the upload's. */
+  icannGtldApplications?: ReferenceSetStatus | null;
   /** The type the sources point to, when they are enough to say. A suggestion. */
   suggestedType?: ReferenceTLDType;
 }
 
-/** An operator as ICANN names it, with its gTLDs under an agreement in force. */
-export interface ReferenceOperator {
+/** An applicant's active application, as the operator search carries it. */
+export interface ReferenceOperatorApplication {
+  applicationId: string;
   name: string;
-  tlds: GTLDContract[];
+  uLabel?: string;
 }
 
-/** `deferred`: fetched one entry at a time by the schedule only, never on request. */
-export type ReferenceRefreshOutcome = 'refreshed' | 'unchanged' | 'disabled' | 'failed' | 'deferred';
+/**
+ * An organisation as ICANN names it: an operator with its gTLDs under an
+ * agreement in force, or an applicant of the 2026 round. `contracted` is
+ * false for one that holds no agreement and so operates nothing yet; it and
+ * `applications` are absent from an API older than this page.
+ */
+export interface ReferenceOperator {
+  name: string;
+  contracted?: boolean;
+  tlds: GTLDContract[];
+  /** Applications whose status is Active; withdrawn ones are not counted. */
+  applications?: ReferenceOperatorApplication[] | null;
+}
+
+/**
+ * `deferred`: fetched one entry at a time by the schedule only, never on
+ * request. `uploaded`: never fetched; an administrator uploads it.
+ */
+export type ReferenceRefreshOutcome = 'refreshed' | 'unchanged' | 'disabled' | 'failed' | 'deferred' | 'uploaded';
 
 export interface ReferenceSourceRefresh {
   source: string;
@@ -120,6 +179,16 @@ export interface ReferenceRefreshResult {
   startedAt: string;
   completedAt: string;
   sources: ReferenceSourceRefresh[];
+}
+
+/** What an upload stored, and what it left out. */
+export interface ReferenceUploadResult {
+  source: string;
+  stored: number;
+  rejected: number;
+  /** The first rejected rows, each with its line in the file. */
+  problems: string[] | null;
+  status: ReferenceSetStatus | null;
 }
 
 export interface ReferenceOperatorParams {
@@ -163,5 +232,20 @@ export const referenceApi = {
       }
       throw err;
     }
+  },
+
+  /**
+   * Upload the CSV that ICANN's 2026 round site exports, in place of the
+   * applications stored. Needs registry:policy:admin. The site allows no
+   * automated access, so this is the only way the applications get here.
+   */
+  uploadGTLDApplications: async (file: File): Promise<ReferenceUploadResult> => {
+    const form = new FormData();
+    form.append('file', file);
+    // The client's default is JSON; for a form axios writes the boundary itself.
+    const { data } = await apiClient.post('/reference/gtld-applications', form, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    });
+    return data;
   },
 };

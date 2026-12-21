@@ -3,7 +3,7 @@
 import { formatDistanceToNow } from 'date-fns';
 import { Badge } from '@/components/ui/badge';
 import type { GTLDContract, ReferenceSetStatus } from '@/lib/api/reference';
-import { gtldContractState, referenceDate, referenceSourceLabel } from '@/lib/utils/reference';
+import { GTLD_APPLICATIONS_SOURCE, gtldContractState, referenceDate, referenceSourceLabel } from '@/lib/utils/reference';
 
 function age(value: string): string {
   const d = new Date(value);
@@ -15,6 +15,14 @@ function age(value: string): string {
  * carries one (ADR 0027): the data is a copy, and a copy has an age.
  */
 export function ReferenceSourceLine({ status, className }: { status: ReferenceSetStatus; className?: string }) {
+  // An uploaded source has one time, the upload: its publisher gives none.
+  if (status.source === GTLD_APPLICATIONS_SOURCE) {
+    return (
+      <p className={className ?? 'text-[11px] text-muted-foreground'}>
+        Source: {referenceSourceLabel(status.source)}, uploaded {age(status.fetchedAt)}
+      </p>
+    );
+  }
   return (
     <p className={className ?? 'text-[11px] text-muted-foreground'}>
       Source: {referenceSourceLabel(status.source)}, published {age(status.generatedAt)}, checked {age(status.fetchedAt)}

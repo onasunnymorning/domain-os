@@ -4,6 +4,7 @@ import { useEffect, useRef } from 'react';
 import { AlertTriangle, BookOpen } from 'lucide-react';
 import { useTLDReference } from '@/lib/hooks/useReference';
 import { isReferenceLookupName, gtldContractState, sameOperatorName } from '@/lib/utils/reference';
+import { GTLDApplicationsHint } from './GTLDApplicationsFacts';
 import { GTLDContractFacts, GTLDContractStateBadge, ReferenceSourceLine } from './GTLDContractFacts';
 
 interface TLDReferenceHintProps {
@@ -24,9 +25,13 @@ interface TLDReferenceHintProps {
  * informs and never blocks: the registry's own data decides, and a name ICANN
  * does not list, or lists under someone else, can still be created.
  *
- * Renders nothing while loading, when the lookup fails, and when the list was
- * never fetched: a missing suggestion is not an error the administrator has to
- * read.
+ * For a name with no Registry Agreement it also says who applied for it in
+ * the 2026 round, from the applications that are still active; with several
+ * active applicants it names them and proposes none.
+ *
+ * Renders nothing while loading, when the lookup fails, and when no source
+ * was ever stored: a missing suggestion is not an error the administrator has
+ * to read.
  *
  * A warning is only worth having if it is seen, and the wizards show this in a
  * short scrolling area, so the card brings itself into view whenever it has
@@ -36,7 +41,10 @@ export function TLDReferenceHint({ name, operatorName, onWarning }: TLDReference
   const lookup = name.trim().toLowerCase();
   const { data } = useTLDReference(lookup, isReferenceLookupName(lookup));
 
-  const source = data && data.name === lookup ? data.icannGtlds : null;
+  const answered = data && data.name === lookup ? data : null;
+  const source = answered?.icannGtlds ?? null;
+  const applied = answered?.icannGtldApplications ?? null;
+  const applications = applied ? answered?.gtldApplications ?? [] : [];
   const contract = source ? data?.gtldContract ?? null : null;
   const state = contract ? gtldContractState(contract) : null;
   const ended = state === 'terminated' || state === 'removed';
@@ -52,13 +60,14 @@ export function TLDReferenceHint({ name, operatorName, onWarning }: TLDReference
     else cardRef.current?.scrollIntoView?.({ block: 'nearest' });
   }, [warning, onWarning]);
 
-  if (!source) return null;
+  if (!source && !applied) return null;
 
   if (!contract) {
     return (
-      <p className="text-[11px] text-muted-foreground animate-in fade-in duration-200">
-        Not in ICANN&apos;s list of contracted gTLDs.
-      </p>
+      <div className="space-y-1.5 animate-in fade-in duration-200">
+        {source && <p className="text-[11px] text-muted-foreground">Not in ICANN&apos;s list of contracted gTLDs.</p>}
+        {applied && <GTLDApplicationsHint applications={applications} source={applied} />}
+      </div>
     );
   }
 
@@ -85,7 +94,7 @@ export function TLDReferenceHint({ name, operatorName, onWarning }: TLDReference
           <span className="font-medium">{operatorName}</span>. Check the operator before you continue.
         </Warning>
       )}
-      <ReferenceSourceLine status={source} />
+      {source && <ReferenceSourceLine status={source} />}
     </div>
   );
 }

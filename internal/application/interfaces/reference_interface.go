@@ -2,6 +2,7 @@ package interfaces
 
 import (
 	"context"
+	"time"
 
 	"github.com/onasunnymorning/domain-os/pkg/domain/entities"
 	"github.com/onasunnymorning/domain-os/pkg/domain/queries"
@@ -55,7 +56,20 @@ type ReferenceService interface {
 	// facts are nil. entities.ErrReferenceEntryInvalid when name is not a
 	// top-level domain.
 	LookupTLD(ctx context.Context, name string) (*entities.TLDReference, error)
-	// SearchOperators returns one page of the operators the sources know,
-	// by name, with one item past the page size when there is a next page.
+	// SearchOperators returns one page of the organisations the sources
+	// know, by name, with one item past the page size when there is a next
+	// page: contracted operators, and applicants of the 2026 round marked
+	// as not contracted.
 	SearchOperators(ctx context.Context, query queries.ListReferenceOperatorsQuery) ([]entities.ReferenceOperator, error)
+	// UploadGTLDApplications stores the 2026 round applications from the
+	// CSV that ICANN's site exports, in place of the set stored. file is
+	// the uploaded file's name. A file that is too large, is not the
+	// export or holds no usable rows is refused with the sentinel that says
+	// which, and what is stored stands.
+	UploadGTLDApplications(ctx context.Context, file string, body []byte) (*queries.ReferenceUploadResult, error)
 }
+
+// GTLDApplicationsParser reads an uploaded export of the 2026 round
+// applications. reference.ParseGTLDApplicationsCSV satisfies it. A fetcher
+// can replace the upload later by producing the same set.
+type GTLDApplicationsParser func(body []byte, file string, now time.Time) (*entities.GTLDApplicationSet, error)
