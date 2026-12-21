@@ -8,14 +8,17 @@ import (
 )
 
 func TestParseRegistrarConnection(t *testing.T) {
-	for in, want := range map[string]RegistrarConnection{
-		"provisioned": RegistrarConnectionProvisioned,
-		"Onboarding":  RegistrarConnectionOnboarding,
-		" CONNECTED ": RegistrarConnectionConnected,
+	for _, tc := range []struct {
+		in   string
+		want RegistrarConnection
+	}{
+		{"provisioned", RegistrarConnectionProvisioned},
+		{"Onboarding", RegistrarConnectionOnboarding},
+		{" CONNECTED ", RegistrarConnectionConnected},
 	} {
-		got, err := ParseRegistrarConnection(in)
-		require.NoError(t, err, in)
-		assert.Equal(t, want, got, in)
+		got, err := ParseRegistrarConnection(tc.in)
+		require.NoError(t, err, tc.in)
+		assert.Equal(t, tc.want, got, tc.in)
 	}
 	for _, in := range []string{"", "ok", "connected!", "active"} {
 		_, err := ParseRegistrarConnection(in)
