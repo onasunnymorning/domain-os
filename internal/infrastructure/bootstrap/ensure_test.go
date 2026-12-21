@@ -15,8 +15,8 @@ import (
 func Test_desiredSchedules_AllDefined(t *testing.T) {
 	specs := desiredSchedules(testOptions)
 
-	// We must have exactly 12 schedules.
-	require.Len(t, specs, 12, "expected 12 schedules in desiredSchedules()")
+	// We must have exactly 13 schedules.
+	require.Len(t, specs, 13, "expected 13 schedules in desiredSchedules()")
 
 	// Map by ID for easy lookup
 	byID := make(map[string]scheduleSpec, len(specs))
@@ -58,6 +58,19 @@ func Test_desiredSchedules_AllDefined(t *testing.T) {
 		require.Len(t, s.Args, 1)
 		_, ok = s.Args[0].(workflows.RefreshReferenceDataParams)
 		assert.True(t, ok, "RefreshReferenceData args should be RefreshReferenceDataParams, got %T", s.Args[0])
+		assert.NotEmpty(t, s.Note)
+	})
+
+	t.Run("refresh-registry-reports", func(t *testing.T) {
+		s, ok := byID["refresh-registry-reports"]
+		require.True(t, ok, "missing schedule refresh-registry-reports")
+		assert.Equal(t, temporal.QueueScheduled, s.Queue)
+		assert.Equal(t, testOptions.RegistryReportsInterval, s.Interval)
+		assert.Equal(t, testOptions.RegistryReportsInterval, s.CatchupWindow)
+		require.Len(t, s.Args, 1)
+		// Zero values: the scheduled run names nothing and asks for what
+		// is due. A backfill is launched by hand.
+		assert.Equal(t, workflows.RefreshRegistryReportsParams{}, s.Args[0])
 		assert.NotEmpty(t, s.Note)
 	})
 
@@ -180,7 +193,7 @@ func Test_desiredSchedules_AllDefined(t *testing.T) {
 	})
 }
 
-var testOptions = Options{EscrowIntakeSweepInterval: 5 * time.Minute, TMCHRefreshInterval: 6 * time.Hour, ReferenceRefreshInterval: 24 * time.Hour}
+var testOptions = Options{EscrowIntakeSweepInterval: 5 * time.Minute, TMCHRefreshInterval: 6 * time.Hour, ReferenceRefreshInterval: 24 * time.Hour, RegistryReportsInterval: 7 * 24 * time.Hour}
 
 func Test_desiredSchedules_UniqueIDs(t *testing.T) {
 	specs := desiredSchedules(testOptions)
