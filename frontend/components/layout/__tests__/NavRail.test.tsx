@@ -22,7 +22,7 @@ describe('NavRail', () => {
     renderRail('/tlds/example');
 
     const views = screen.getByRole('navigation', { name: 'Admin views' });
-    expect(within(views).getAllByRole('link')).toHaveLength(14);
+    expect(within(views).getAllByRole('link')).toHaveLength(15);
     expect(within(views).getByRole('link', { name: 'TLDs' })).toHaveAttribute('aria-current', 'page');
     expect(within(views).getByRole('link', { name: 'Dashboard' })).not.toHaveAttribute('aria-current');
   });
