@@ -49,7 +49,7 @@ All four files add up to their `Totals` row.
 
 3. **Nothing public reads a publisher on a request path, and no protocol path reads Explore's data.** ADR 0027 decisions 1, 2 and 7 hold unchanged. The worker fetches; the public binary reads what is stored. Explore's numbers decide nothing in the registry: they are shown to a visitor and applied to nothing.
 
-4. **A monthly report is stored as versioned files, not replaced whole.** This is the one source for which ADR 0027 decision 5 does not hold. One row per file received, keyed by TLD, month, kind and the SHA-256 of its bytes, with a version number per TLD, month and kind, where it was fetched from and when, and which parser read it. The original bytes are kept, so any number shown can be reproduced. A file is in one of four states:
+4. **A monthly report is stored as versioned files, not replaced whole.** This is the one source for which ADR 0027 decision 5 does not hold. One row per file received, keyed by TLD, month, kind and the SHA-256 of its bytes, with a version number per TLD, month and kind, where it was fetched from and when, and which parser read it. The original bytes are kept, so any number shown can be reproduced: in Postgres, in a table of their own beside the file rows (`reference_registry_report_originals`), written in the transaction that stores the version. A file is in one of four states:
 
    | State | Means |
    |---|---|
@@ -58,7 +58,7 @@ All four files add up to their `Totals` row.
    | `superseded` | Was published; a later valid version took its place. Kept. |
    | `withdrawn` | Was published; an administrator took it back, which republishes its predecessor in the same transaction, or leaves the month with none. |
 
-   Receiving the same bytes again is a no-op. Different bytes for a month that is published are a new version: if valid it becomes `published` and the old one `superseded`, in one transaction; if not, it is `quarantined` and the published version stands. A failed fetch changes nothing. Each registrar's row is stored against its file, so a month's facts are always those of exactly one file.
+   Receiving the same bytes again is a no-op, whatever state the version with those bytes has come to: a withdrawn file fetched again stays withdrawn, and a superseded one does not come back. Different bytes for a month that is published are a new version: if valid it becomes `published` and the old one `superseded`, in one transaction; if not, it is `quarantined` and the published version stands. A failed fetch changes nothing. Each registrar's row is stored against its file, so a month's facts are always those of exactly one file. The predecessor of a withdrawn version is the version it superseded, and is published again with the time of the withdrawal as its publication time. Which state a version may leave, and for which, is decided by `entities.RegistryReportFile` (INV-08); every write for one TLD, month and kind is one transaction under an advisory lock for that report.
 
 5. **What a valid report is.** The parser (`internal/infrastructure/reference/registry_transactions.go`) and the constructor it ends in (`entities.NewRegistryTransactionsReport`, INV-08) are the one definition.
 
@@ -97,11 +97,14 @@ All four files add up to their `Totals` row.
 
 ## What exists so far
 
-Written with this ADR, with no table, route, fetcher or page:
+Written with this ADR, with no route, fetcher or page:
 
 - `pkg/domain/entities/registry_report.go`: `ReportMonth`, the row classes, `RegistryTransactionsReport` and its constructor.
 - `internal/infrastructure/reference/registry_transactions.go`: the parser, tested against the four real files (`testdata/`, provenance in `PROVENANCE.md`), which reconcile to ICANN's reported totals of 1,796 and 1,807 for `.accountants` and 1,476 and 1,621 for `.accountant`.
 - `pkg/domain/entities/explore_comparison.go`: `NewExploreComparison`, tested against the synthetic acceptance fixture of the product brief and against the real files.
+
+- `pkg/domain/entities/registry_report_file.go`: a file version, its four states and the moves between them, and coverage per TLD and month.
+- `internal/infrastructure/db/postgres/registry_report_repository.go` behind `repositories.RegistryReportRepository`: the three tables of decision 4 (`reference_registry_report_files`, `reference_registrar_month_facts`, `reference_registry_report_originals`), store, withdraw, the published reports of a month as `NewExploreComparison` takes them, and coverage. Tested against Postgres with the brief's correction scenario and the four real files. Nothing calls it yet.
 
 The first demonstration is decided: the application for `.accounting` (`GEL2647T-T42189`), with `.accountants` and `.accountant` as its peers, for July and August 2026.
 
@@ -117,7 +120,9 @@ D3, D4 and D6 are not decided, nor is the rest of D7. The ADR stays Proposed unt
 | D7 | The 2026 applications stay an administrator's upload (ADR 0027: the site's `robots.txt` disallows its API). **Decided 2026-12-21: yes**, and Explore shows the upload time as the applications' age. Still open: who uploads, and how often. | Data | Unchanged from ADR 0027. |
 | D8 | Deactivated applications and replacement strings (1,169 of 2,783 applications were `Deactivated` on 2026-12-20): are they found by search? **Decided 2026-12-21: no.** They are left out of search, and reachable only by application ID, labelled with their status. | Product | As decided. |
 
-Also open, and smaller: where the original bytes are kept (object storage, or a column beside the file row); and which of the reasons a month can be unavailable the public API tells apart (not yet published, quarantined, withdrawn, unknown TLD). The comparison itself knows only that a report is missing or quarantined.
+**Where the original bytes are kept: decided 2026-12-21, in Postgres.** The worker does have object storage (the S3 client behind `interfaces.ObjectStore`), and it was not used. A version and its bytes are then one transaction, so a version never exists without its original or the other way round; no bucket has to be added to the deployment contract and kept free of an expiry rule for data that is never deleted; and a backup of the database is a backup of the evidence. The bytes are in their own table, not in a column of the file row, so that no read of the versions carries them and the public binary's role (decision 1) is not granted them: an original holds all 39 columns, and only `total-domains` is public (decision 2). At the pilot's size this is at most about 120 MB before compression. It is worth asking again if Explore comes to hold every gTLD's reports: about 1,200 TLDs over 24 months is some 29,000 files.
+
+Also open, and smaller: which of the reasons a month can be unavailable the public API tells apart (not yet published, quarantined, withdrawn, unknown TLD). The comparison itself knows only that a report is missing or quarantined; `entities.RegistryReportCoverage` gives the service the state behind a missing one. And two cases the store leaves as they are, for whoever builds the fetcher and the administrator's routes to decide: a registry that goes back to bytes it published before (the old version stays superseded until the newer one is withdrawn), a version read by an older parser (the same bytes stored again are not read again, whatever parser version they come with), and a version quarantined for an ID the directory did not have yet (it stays quarantined when the directory catches up, since the same bytes are not read twice).
 
 ## Consequences
 
