@@ -28,7 +28,7 @@ type RegistryReportFileRecord struct {
 	ID int64 `gorm:"primaryKey;autoIncrement"`
 	// TLD is the A-label. ReportMonth is "2026-08", which sorts as text.
 	TLD           string `gorm:"column:tld;size:63;not null;uniqueIndex:uq_reference_registry_report_sha256,priority:1;uniqueIndex:uq_reference_registry_report_version,priority:1"`
-	ReportMonth   string `gorm:"size:7;not null;check:report_month ~ '^[0-9]{4}-(0[1-9]|1[0-2])$';uniqueIndex:uq_reference_registry_report_sha256,priority:2;uniqueIndex:uq_reference_registry_report_version,priority:2"`
+	ReportMonth   string `gorm:"size:7;not null;uniqueIndex:uq_reference_registry_report_sha256,priority:2;uniqueIndex:uq_reference_registry_report_version,priority:2"`
 	Kind          string `gorm:"size:32;not null;uniqueIndex:uq_reference_registry_report_sha256,priority:3;uniqueIndex:uq_reference_registry_report_version,priority:3"`
 	Version       int    `gorm:"not null;uniqueIndex:uq_reference_registry_report_version,priority:4"`
 	SHA256        string `gorm:"column:sha256;size:64;not null;uniqueIndex:uq_reference_registry_report_sha256,priority:4"`
@@ -85,13 +85,30 @@ func (RegistryReportOriginalRecord) TableName() string { return "reference_regis
 // writer does.
 const registryReportPublishedIndex = "CREATE UNIQUE INDEX IF NOT EXISTS uq_reference_registry_report_published ON reference_registry_report_files (tld, report_month, kind) WHERE state = 'published'"
 
-// ensureRegistryReportPublishedIndex creates the partial unique index. A
-// failure fails the migration, unlike the manual indexes that only speed a
-// query up: without it nothing but the repository keeps a report to one
-// published version.
+// registryReportMonthCheck keeps report_month a month ParseReportMonth reads
+// back. It is added here and not by a tag because it is a regular
+// expression match, which only Postgres has, and AutoMigrate also builds the
+// SQLite databases some tests run on.
+const (
+	registryReportMonthCheckName = "chk_reference_registry_report_files_report_month"
+	registryReportMonthCheck     = `ALTER TABLE reference_registry_report_files
+ADD CONSTRAINT ` + registryReportMonthCheckName + ` CHECK (report_month ~ '^[0-9]{4}-(0[1-9]|1[0-2])$')`
+)
+
+// ensureRegistryReportPublishedIndex creates the partial unique index and,
+// on Postgres, the check on report_month. A failure fails the migration,
+// unlike the manual indexes that only speed a query up: without the index
+// nothing but the repository keeps a report to one published version.
 func ensureRegistryReportPublishedIndex(db *gorm.DB) error {
 	if err := db.Exec(registryReportPublishedIndex).Error; err != nil {
 		return fmt.Errorf("create the published registry report index: %w", err)
+	}
+	if db.Dialector.Name() != "postgres" ||
+		db.Migrator().HasConstraint(&RegistryReportFileRecord{}, registryReportMonthCheckName) {
+		return nil
+	}
+	if err := db.Exec(registryReportMonthCheck).Error; err != nil {
+		return fmt.Errorf("add the registry report month check: %w", err)
 	}
 	return nil
 }
