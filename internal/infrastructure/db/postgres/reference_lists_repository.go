@@ -27,6 +27,9 @@ func (r *ReferenceRepository) ReplaceIANARegistrars(ctx context.Context, set *en
 		if err := entities.CheckReferenceReplacement(int(stored), len(set.Registrars), allowShrink); err != nil {
 			return fmt.Errorf("IANA registrars: %w", err)
 		}
+		if err := observeIANARegistrars(tx, set); err != nil {
+			return err
+		}
 		if err := tx.Exec("DELETE FROM iana_registrars").Error; err != nil {
 			return err
 		}
