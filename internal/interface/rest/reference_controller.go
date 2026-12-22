@@ -188,7 +188,7 @@ const uploadEnvelope = 64 << 10
 
 // UploadGTLDApplications godoc
 // @Summary Upload the 2026 round gTLD applications
-// @Description Stores the applications of ICANN's 2026 round from the CSV its New gTLD Program site exports ("Download CSV" at https://newgtldprogram-aps.icann.org/applications), in place of the set stored. It is an upload because the site offers no file and its robots.txt disallows the API behind the page, so the registry never fetches it. The file is refused whole, and what is stored stands, when it is larger than 8 MB (413), has no header row, lacks a column the registry stores, holds no applications, or loses more rows than it keeps (400). A row that is not a valid application is left out and counted in rejected, with the first few described in problems. The upload time becomes the source's age. Needs the registry:policy:admin permission.
+// @Description Stores the applications of ICANN's 2026 round from the CSV its New gTLD Program site exports ("Download CSV" at https://newgtldprogram-aps.icann.org/applications), in place of the set stored. It is an upload because the site offers no file and its robots.txt disallows the API behind the page, so the registry never fetches it. The file is refused whole, and what is stored stands, when it is larger than 8 MB (413), has no header row, lacks a column the registry stores, holds no applications, or loses more rows than it keeps (400). A row that is not a valid application is left out and counted in rejected, with the first few described in problems. The upload time becomes the source's age, and what the upload shows of each application is kept as an observation at that time. An upload older than the stored one, which only two uploads at once can produce, is refused (409). Needs the registry:policy:admin permission.
 // @Tags Reference
 // @Accept multipart/form-data
 // @Produce json
@@ -196,6 +196,7 @@ const uploadEnvelope = 64 << 10
 // @Success 200 {object} queries.ReferenceUploadResult
 // @Failure 400 {object} map[string]string
 // @Failure 403 {object} map[string]string
+// @Failure 409 {object} map[string]string
 // @Failure 413 {object} map[string]string
 // @Failure 500 {object} map[string]string
 // @Router /reference/gtld-applications [post]
@@ -235,6 +236,9 @@ func (ctrl *ReferenceController) UploadGTLDApplications(ctx *gin.Context) {
 		errors.Is(err, entities.ErrReferenceUploadEmpty), errors.Is(err, entities.ErrReferenceMalformed),
 		errors.Is(err, entities.ErrReferenceEntriesRejects):
 		ctx.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+	case errors.Is(err, entities.ErrReferenceStale):
+		// Another upload was stored while this one was being read.
+		ctx.JSON(http.StatusConflict, gin.H{"error": err.Error()})
 	case err != nil:
 		ctx.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 	default:
