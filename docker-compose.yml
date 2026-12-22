@@ -505,6 +505,60 @@ services:
         - action: rebuild
           path: ./internal/application/services
 
+  # Explore's public, read-only API (docs/adr/0029-public-explore-surface.md).
+  # Plain HTTP on 8090; it takes no token and reads reference data only.
+  explore-api:
+    build:
+      context: .
+      dockerfile: Dockerfile.explore
+    image: gprins/domain-os-explore:${BRANCH:-latest}
+    restart: unless-stopped
+    profiles: [ full ]
+    depends_on:
+      # Request rates live in Redis; without it the node limits on its own.
+      redis:
+        condition: service_healthy
+      # admin-api migrates the schema Explore reads.
+      admin-api:
+        condition: service_healthy
+    healthcheck:
+      test: [ "CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:9702/readyz" ]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    ports:
+      - 8090:8090
+      # Ops port: /healthz, /readyz, /metrics. Loopback only, so the
+      # unauthenticated endpoint is not reachable from other machines.
+      - 127.0.0.1:9702:9702
+    networks:
+      - dos
+    environment:
+      - EXPLORE_PORT=8090
+      # The local frontend reads the API from the browser.
+      - EXPLORE_ALLOWED_ORIGINS=http://localhost:3000
+      - REDIS_HOST=redis
+      - REDIS_PORT=6379
+      - REDIS_PASSWORD=${REDIS_PASSWORD:-}
+      # Local stack: the registry's own credentials. A deployment gives
+      # Explore a role that can only SELECT from the reference tables.
+      - DB_HOST=db
+      - DB_PORT=${DB_PORT}
+      - DB_USER=${DB_USER}
+      - DB_PASS=${DB_PASS}
+      - DB_NAME=${DB_NAME}
+      - DB_SSLMODE=${DB_SSLMODE}
+      - LOG_LEVEL=${LOG_LEVEL:-info}
+    develop:
+      watch:
+        - action: rebuild
+          path: ./cmd/api/explore
+        - action: rebuild
+          path: ./internal/interface/rest/public
+        - action: rebuild
+          path: ./internal/application/services
+
   # Whois container
   whois:
     # Without a build stanza this service can only ever pull. On any branch

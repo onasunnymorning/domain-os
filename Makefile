@@ -315,6 +315,10 @@ test-epp: ## Run EPP-specific tests
 	@go test ./cmd/epp/... ./internal/interface/epp/... -v -race -short
 	@go test -tags eppcli ./cmd/cli/epp/... -v -race -short
 
+test-explore: ## Run the Explore public API's tests
+	@go test ./cmd/api/explore/... ./internal/interface/rest/public/... -race -short
+	@go test ./internal/application/services/ ./pkg/domain/entities/ ./internal/config/ -run 'Explore' -race -short
+
 test-rdap: ## Run RDAP-specific tests
 	@go test ./cmd/rdap/... ./internal/interface/rdap/... ./internal/infrastructure/tlsconfig/... -v -race -short
 
@@ -549,6 +553,12 @@ build-rdap: ## Build the RDAP server Docker image
 		--build-arg VERSION=$(VERSION) \
 		--build-arg GIT_SHA=$(GIT_SHA) .
 
+build-explore: ## Build the Explore public API Docker image
+	@echo "Building Explore API image for branch $(BRANCH) version $(VERSION)..."
+	@docker build -t gprins/domain-os-explore:$(TAG) -f Dockerfile.explore \
+		--build-arg VERSION=$(VERSION) \
+		--build-arg GIT_SHA=$(GIT_SHA) .
+
 build-whois: ## Build the WHOIS server Docker image
 	@echo "Building WHOIS server image for branch $(BRANCH) version $(VERSION)..."
 	@docker build -t gprins/domain-os-whois:$(TAG) -f ./cmd/whois/Dockerfile \
@@ -565,7 +575,7 @@ build-mcp: ## Build the MCP server Docker image
 	@echo "Building MCP server image for branch $(BRANCH)..."
 	@docker build -t gprins/domain-os-mcp:$(TAG) -f Dockerfile.mcp .
 
-build-all: build build-worker build-epp build-rdap build-whois build-mcp ## Build all Docker images
+build-all: build build-worker build-epp build-rdap build-explore build-whois build-mcp ## Build all Docker images
 
 push: build ## Build and push main API image to Docker Hub
 	@echo "Pushing API image to Docker Hub..."
@@ -580,6 +590,11 @@ push-epp: build-epp ## Build and push EPP server image to Docker Hub
 push-rdap: build-rdap ## Build and push RDAP server image to Docker Hub
 	@echo "Pushing RDAP server image to Docker Hub..."
 	@docker push gprins/domain-os-rdap:$(TAG)
+	@docker scout quickview 2>/dev/null || true
+
+push-explore: build-explore ## Build and push Explore API image to Docker Hub
+	@echo "Pushing Explore API image to Docker Hub..."
+	@docker push gprins/domain-os-explore:$(TAG)
 	@docker scout quickview 2>/dev/null || true
 
 push-whois: build-whois ## Build and push WHOIS image to Docker Hub

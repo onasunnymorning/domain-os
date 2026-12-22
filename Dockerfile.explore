@@ -1,0 +1,56 @@
+# Dockerfile for Explore's public, read-only API (docs/adr/0029-public-explore-surface.md)
+# Multi-stage build to keep the final image small
+
+FROM --platform=$BUILDPLATFORM golang:1.26.12-alpine AS builder
+
+WORKDIR /build
+
+RUN apk add --no-cache git ca-certificates tzdata
+
+# Dependencies come from the committed vendor tree, not the module proxy, so
+# the build is hermetic. go.mod/go.sum are still needed: vendor mode checks
+# them against vendor/modules.txt.
+COPY go.mod go.sum ./
+COPY vendor/ ./vendor/
+
+COPY cmd/api/explore/ ./cmd/api/explore/
+COPY internal/ ./internal/
+COPY pkg/ ./pkg/
+
+# CGO is disabled for a fully static binary
+ARG VERSION=dev
+ARG GIT_SHA=unknown
+ARG TARGETOS
+ARG TARGETARCH
+RUN --mount=type=cache,target=/root/.cache/go-build \
+    --mount=type=cache,target=/go/pkg/mod \
+    CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build -mod=vendor \
+    -ldflags="-w -s -extldflags '-static' \
+      -X github.com/onasunnymorning/domain-os/internal/buildinfo.Version=${VERSION} \
+      -X github.com/onasunnymorning/domain-os/internal/buildinfo.GitSHA=${GIT_SHA}" \
+    -a \
+    -o explore-api \
+    ./cmd/api/explore
+
+FROM alpine:3.24.4
+
+RUN apk upgrade --no-cache && \
+    apk --no-cache add ca-certificates tzdata && \
+    update-ca-certificates
+
+RUN addgroup -g 1000 explore && \
+    adduser -D -u 1000 -G explore explore
+
+WORKDIR /app
+COPY --from=builder --chown=explore:explore /build/explore-api /app/explore-api
+
+USER explore
+
+# Plain HTTP (8090: TLS ends in front of it) and the ops port (9702:
+# /healthz, /readyz, /metrics), which is never exposed publicly.
+EXPOSE 8090 9702
+
+HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \
+    CMD wget -q -O /dev/null http://localhost:9702/readyz || exit 1
+
+CMD ["/app/explore-api"]

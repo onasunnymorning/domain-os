@@ -1,6 +1,6 @@
 {
   "schema_version": "4",
-  "generated": "2026-12-21T23:04:47Z",
+  "generated": "2026-12-22T13:23:08Z",
   "services": {
     "admin-api": {
       "image": "gprins/domain-os-api",
@@ -245,7 +245,7 @@
           {
             "name": "REDIS_HOST",
             "default": "localhost",
-            "description": "Redis holding the EPP session registry, lockouts and command rates, and the RDAP request rates. The admin API reads it to list and end EPP sessions"
+            "description": "Redis holding the EPP session registry, lockouts and command rates, and the RDAP and Explore request rates. The admin API reads it to list and end EPP sessions"
           },
           {
             "name": "REDIS_PORT",
@@ -628,7 +628,7 @@
           {
             "name": "REDIS_HOST",
             "default": "localhost",
-            "description": "Redis holding the EPP session registry, lockouts and command rates, and the RDAP request rates. The admin API reads it to list and end EPP sessions"
+            "description": "Redis holding the EPP session registry, lockouts and command rates, and the RDAP and Explore request rates. The admin API reads it to list and end EPP sessions"
           },
           {
             "name": "REDIS_PORT",
@@ -639,6 +639,152 @@
             "name": "REDIS_PASSWORD",
             "secret": true,
             "description": "Redis password (empty = no auth)"
+          }
+        ]
+      }
+    },
+    "explore-api": {
+      "image": "gprins/domain-os-explore",
+      "port": 8090,
+      "protocol": "http",
+      "env_injection": "runtime",
+      "health_check": {
+        "type": "http",
+        "path": "/readyz",
+        "port": 9702
+      },
+      "env_vars": {
+        "required": [],
+        "optional": [
+          {
+            "name": "DB_USER",
+            "default": "postgres",
+            "description": "PostgreSQL user. The DB_* set is the production credential path on AWS ECS; used whenever DATABASE_URL is unset"
+          },
+          {
+            "name": "DB_PASS",
+            "default": "postgres",
+            "secret": true,
+            "description": "PostgreSQL password. The DB_* set is the production credential path on AWS ECS (inject from the secret store); used whenever DATABASE_URL is unset"
+          },
+          {
+            "name": "DB_HOST",
+            "default": "localhost",
+            "description": "PostgreSQL host; used whenever DATABASE_URL is unset"
+          },
+          {
+            "name": "DB_PORT",
+            "default": "5432",
+            "description": "PostgreSQL port; used whenever DATABASE_URL is unset"
+          },
+          {
+            "name": "DB_NAME",
+            "default": "domain_os",
+            "description": "PostgreSQL database name; used whenever DATABASE_URL is unset"
+          },
+          {
+            "name": "DB_SSLMODE",
+            "default": "disable",
+            "description": "PostgreSQL SSL mode"
+          },
+          {
+            "name": "SCHEMA_GUARD",
+            "default": "enforce",
+            "description": "Startup check that schema_version is at least this build's version: enforce (refuse to start), warn (log and continue) or off. Emergency escape hatch only - leave unset (enforce) in deployed environments"
+          },
+          {
+            "name": "LOG_LEVEL",
+            "default": "info",
+            "description": "Log level (debug/info/warn/error)"
+          },
+          {
+            "name": "REDIS_HOST",
+            "default": "localhost",
+            "description": "Redis holding the EPP session registry, lockouts and command rates, and the RDAP and Explore request rates. The admin API reads it to list and end EPP sessions"
+          },
+          {
+            "name": "REDIS_PORT",
+            "default": "6379",
+            "description": "Redis port"
+          },
+          {
+            "name": "REDIS_PASSWORD",
+            "secret": true,
+            "description": "Redis password (empty = no auth)"
+          },
+          {
+            "name": "EXPLORE_PORT",
+            "default": "8090",
+            "description": "Explore's public API listen port, plain HTTP: TLS ends at the load balancer or CDN in front of it"
+          },
+          {
+            "name": "EXPLORE_OPS_PORT",
+            "default": "9702",
+            "description": "Plain-HTTP port serving /healthz, /readyz and /metrics. Never expose it publicly"
+          },
+          {
+            "name": "EXPLORE_PROXY_PROTOCOL",
+            "default": "false",
+            "description": "Require a PROXY protocol header on every connection. Must be true behind a load balancer that speaks it, or per-network rate limits see only the balancer"
+          },
+          {
+            "name": "EXPLORE_PROXY_TRUSTED_CIDRS",
+            "required_when": "EXPLORE_PROXY_PROTOCOL=true",
+            "description": "Comma-separated CIDRs or IPs of the load balancers allowed to send PROXY headers. Connections from anywhere else are dropped"
+          },
+          {
+            "name": "EXPLORE_READ_TIMEOUT",
+            "default": "5s",
+            "description": "Time to read a request, including any PROXY header"
+          },
+          {
+            "name": "EXPLORE_WRITE_TIMEOUT",
+            "default": "10s",
+            "description": "Time to write one response; a request's reads get three quarters of it"
+          },
+          {
+            "name": "EXPLORE_IDLE_TIMEOUT",
+            "default": "60s",
+            "description": "Time a keep-alive connection may wait for its next request"
+          },
+          {
+            "name": "EXPLORE_DRAIN_TIMEOUT",
+            "default": "20s",
+            "description": "On SIGTERM, time allowed for requests in flight after readiness turns 503"
+          },
+          {
+            "name": "EXPLORE_RATE_PER_ADDRESS",
+            "default": "5",
+            "description": "Requests a second one client address may make (IPv4 /32, IPv6 /64), across every node. More are answered 429 with Retry-After"
+          },
+          {
+            "name": "EXPLORE_BURST_PER_ADDRESS",
+            "default": "30",
+            "description": "Requests one client address may make at once before EXPLORE_RATE_PER_ADDRESS applies; at least that rate"
+          },
+          {
+            "name": "EXPLORE_RATE_PER_AGGREGATE",
+            "default": "20",
+            "description": "Requests a second one network may make (IPv4 /24, IPv6 /48), across every node"
+          },
+          {
+            "name": "EXPLORE_BURST_PER_AGGREGATE",
+            "default": "120",
+            "description": "Requests one network may make at once before EXPLORE_RATE_PER_AGGREGATE applies; at least that rate"
+          },
+          {
+            "name": "EXPLORE_CACHE_MAX_AGE",
+            "default": "5m",
+            "description": "How long a browser or shared cache may keep a profile or a comparison (Cache-Control max-age). A search is never cached"
+          },
+          {
+            "name": "EXPLORE_ALLOWED_ORIGINS",
+            "description": "Comma-separated web origins (https://host) whose pages may read the API from a browser. Unset sends no CORS header: same-origin and server-side readers only"
+          },
+          {
+            "name": "EXPLORE_DB_MAX_OPEN_CONNS",
+            "default": "10",
+            "description": "Database connections one Explore node may open"
           }
         ]
       }
@@ -846,7 +992,7 @@
           {
             "name": "REDIS_HOST",
             "default": "localhost",
-            "description": "Redis holding the EPP session registry, lockouts and command rates, and the RDAP request rates. The admin API reads it to list and end EPP sessions"
+            "description": "Redis holding the EPP session registry, lockouts and command rates, and the RDAP and Explore request rates. The admin API reads it to list and end EPP sessions"
           },
           {
             "name": "REDIS_PORT",
@@ -1478,6 +1624,7 @@
         "unified-worker",
         "epp-server",
         "rdap-server",
+        "explore-api",
         "whois",
         "mcp-server"
       ]
@@ -1488,7 +1635,8 @@
       "used_by": [
         "admin-api",
         "epp-server",
-        "rdap-server"
+        "rdap-server",
+        "explore-api"
       ]
     },
     {

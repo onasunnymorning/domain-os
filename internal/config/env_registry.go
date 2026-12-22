@@ -19,6 +19,8 @@ const (
 	ServiceMCP      Service = "mcp"
 	ServiceWhois    Service = "whois"
 	ServiceRDAP     Service = "rdap"
+	// ServiceExplore is Explore's public, read-only API (cmd/api/explore).
+	ServiceExplore Service = "explore"
 	ServiceCLI      Service = "cli"
 	// ServiceMigrate is the one-off `ryAdminAPI migrate` job (contract "jobs"),
 	// not a long-running service. It reads only the database connection vars.
@@ -64,15 +66,15 @@ var Registry = []EnvVar{
 	// its own. The DB_* set is the production credential path on AWS ECS — a
 	// secret-store password injected as DB_PASS never has to survive URL parsing.
 	{Name: "DATABASE_URL", Services: []Service{ServiceAPI, ServiceWorker, ServiceMigrate}, Secret: true, Description: "PostgreSQL connection URL. Embeds the password, so it is credential material. Alternative to the DB_* set — configure one of the two; on AWS prefer DB_* so the managed password never passes through a URL."},
-	{Name: "DB_USER", Services: []Service{ServiceAPI, ServiceWorker, ServiceMCP, ServiceWhois, ServiceCLI, ServiceMigrate, ServiceEPP, ServiceRDAP}, Default: "postgres", Description: "PostgreSQL user. The DB_* set is the production credential path on AWS ECS; used whenever DATABASE_URL is unset"},
-	{Name: "DB_PASS", Services: []Service{ServiceAPI, ServiceWorker, ServiceMCP, ServiceWhois, ServiceCLI, ServiceMigrate, ServiceEPP, ServiceRDAP}, Default: "postgres", Secret: true, Description: "PostgreSQL password. The DB_* set is the production credential path on AWS ECS (inject from the secret store); used whenever DATABASE_URL is unset"},
-	{Name: "DB_HOST", Services: []Service{ServiceAPI, ServiceWorker, ServiceMCP, ServiceWhois, ServiceCLI, ServiceMigrate, ServiceEPP, ServiceRDAP}, Default: "localhost", Description: "PostgreSQL host; used whenever DATABASE_URL is unset"},
-	{Name: "DB_PORT", Services: []Service{ServiceAPI, ServiceWorker, ServiceMCP, ServiceWhois, ServiceCLI, ServiceMigrate, ServiceEPP, ServiceRDAP}, Default: "5432", Description: "PostgreSQL port; used whenever DATABASE_URL is unset"},
-	{Name: "DB_NAME", Services: []Service{ServiceAPI, ServiceWorker, ServiceMCP, ServiceWhois, ServiceCLI, ServiceMigrate, ServiceEPP, ServiceRDAP}, Default: "domain_os", Description: "PostgreSQL database name; used whenever DATABASE_URL is unset"},
-	{Name: "DB_SSLMODE", Services: []Service{ServiceAPI, ServiceWorker, ServiceMCP, ServiceWhois, ServiceCLI, ServiceMigrate, ServiceEPP, ServiceRDAP}, Default: "disable", Description: "PostgreSQL SSL mode"},
+	{Name: "DB_USER", Services: []Service{ServiceAPI, ServiceWorker, ServiceMCP, ServiceWhois, ServiceCLI, ServiceMigrate, ServiceEPP, ServiceRDAP, ServiceExplore}, Default: "postgres", Description: "PostgreSQL user. The DB_* set is the production credential path on AWS ECS; used whenever DATABASE_URL is unset"},
+	{Name: "DB_PASS", Services: []Service{ServiceAPI, ServiceWorker, ServiceMCP, ServiceWhois, ServiceCLI, ServiceMigrate, ServiceEPP, ServiceRDAP, ServiceExplore}, Default: "postgres", Secret: true, Description: "PostgreSQL password. The DB_* set is the production credential path on AWS ECS (inject from the secret store); used whenever DATABASE_URL is unset"},
+	{Name: "DB_HOST", Services: []Service{ServiceAPI, ServiceWorker, ServiceMCP, ServiceWhois, ServiceCLI, ServiceMigrate, ServiceEPP, ServiceRDAP, ServiceExplore}, Default: "localhost", Description: "PostgreSQL host; used whenever DATABASE_URL is unset"},
+	{Name: "DB_PORT", Services: []Service{ServiceAPI, ServiceWorker, ServiceMCP, ServiceWhois, ServiceCLI, ServiceMigrate, ServiceEPP, ServiceRDAP, ServiceExplore}, Default: "5432", Description: "PostgreSQL port; used whenever DATABASE_URL is unset"},
+	{Name: "DB_NAME", Services: []Service{ServiceAPI, ServiceWorker, ServiceMCP, ServiceWhois, ServiceCLI, ServiceMigrate, ServiceEPP, ServiceRDAP, ServiceExplore}, Default: "domain_os", Description: "PostgreSQL database name; used whenever DATABASE_URL is unset"},
+	{Name: "DB_SSLMODE", Services: []Service{ServiceAPI, ServiceWorker, ServiceMCP, ServiceWhois, ServiceCLI, ServiceMigrate, ServiceEPP, ServiceRDAP, ServiceExplore}, Default: "disable", Description: "PostgreSQL SSL mode"},
 	{Name: "DB_MAX_OPEN_CONNS", Services: []Service{ServiceAPI, ServiceWorker, ServiceMCP, ServiceWhois, ServiceCLI, ServiceMigrate, ServiceEPP, ServiceRDAP}, Default: "20", Description: "Database connections one process may open, at least 2 (a migration holds one for its lock while the schema changes run on another); a quarter of them are kept idle, each is recycled after 30 minutes and closed after 5 idle minutes. The worker needs at least 3: it gives a quarter of it (at least 1, at most 5) to the one pool its escrow importers share and the rest to the pool every other activity shares, never more than the budget in all. Size it so every process together stays under the database's connection limit. The EPP and RDAP nodes use EPP_DB_MAX_OPEN_CONNS and RDAP_DB_MAX_OPEN_CONNS instead"},
 	{Name: "AUTO_MIGRATE", Services: []Service{ServiceAPI}, Default: "false", Description: "Migrate the schema on startup (local development). Deployed environments leave this false and run the `migrate` job before rolling services - see docs/adr/0010-database-migrations.md"},
-	{Name: "SCHEMA_GUARD", Services: []Service{ServiceAPI, ServiceWorker, ServiceMCP, ServiceEPP, ServiceRDAP}, Default: "enforce", Description: "Startup check that schema_version is at least this build's version: enforce (refuse to start), warn (log and continue) or off. Emergency escape hatch only - leave unset (enforce) in deployed environments"},
+	{Name: "SCHEMA_GUARD", Services: []Service{ServiceAPI, ServiceWorker, ServiceMCP, ServiceEPP, ServiceRDAP, ServiceExplore}, Default: "enforce", Description: "Startup check that schema_version is at least this build's version: enforce (refuse to start), warn (log and continue) or off. Emergency escape hatch only - leave unset (enforce) in deployed environments"},
 
 	// ═══════════════════════════════════════════
 	// AUTH0
@@ -148,7 +150,7 @@ var Registry = []EnvVar{
 	{Name: "NEW_RELIC_LICENSE_KEY", Services: []Service{ServiceAPI}, Secret: true, Description: "New Relic license key"},
 	{Name: "PROMETHEUS_ENABLED", Services: []Service{ServiceAPI}, Default: "false", Description: "Enable Prometheus metrics endpoint"},
 	{Name: "LOG_DOMAIN_EVENTS", Services: []Service{ServiceAPI}, Default: "true", Description: "Log domain lifecycle events"},
-	{Name: "LOG_LEVEL", Services: []Service{ServiceEPP, ServiceRDAP}, Default: "info", Description: "Log level (debug/info/warn/error)"},
+	{Name: "LOG_LEVEL", Services: []Service{ServiceEPP, ServiceRDAP, ServiceExplore}, Default: "info", Description: "Log level (debug/info/warn/error)"},
 
 	// ═══════════════════════════════════════════
 	// EPP / REDIS
@@ -192,9 +194,9 @@ var Registry = []EnvVar{
 	{Name: "EPP_DRAIN_TIMEOUT", Services: []Service{ServiceEPP}, Default: "30s", Description: "On SIGTERM, time allowed for sessions to finish before their connections are closed"},
 	{Name: "EPP_USERNAME", Services: []Service{ServiceEPP, ServiceCLI}, Description: "EPP client login (clID) used by the epp-client API and the epp CLI. Was hardcoded to a CentralNic OTE account until #411"},
 	{Name: "EPP_PASSWORD", Services: []Service{ServiceEPP, ServiceCLI}, Secret: true, Description: "EPP client password. Was hardcoded alongside EPP_USERNAME until #411; that credential is in git history and should be rotated"},
-	{Name: "REDIS_HOST", Services: []Service{ServiceEPP, ServiceAPI, ServiceRDAP}, Default: "localhost", Description: "Redis holding the EPP session registry, lockouts and command rates, and the RDAP request rates. The admin API reads it to list and end EPP sessions"},
-	{Name: "REDIS_PORT", Services: []Service{ServiceEPP, ServiceAPI, ServiceRDAP}, Default: "6379", Description: "Redis port"},
-	{Name: "REDIS_PASSWORD", Services: []Service{ServiceEPP, ServiceAPI, ServiceRDAP}, Secret: true, Description: "Redis password (empty = no auth)"},
+	{Name: "REDIS_HOST", Services: []Service{ServiceEPP, ServiceAPI, ServiceRDAP, ServiceExplore}, Default: "localhost", Description: "Redis holding the EPP session registry, lockouts and command rates, and the RDAP and Explore request rates. The admin API reads it to list and end EPP sessions"},
+	{Name: "REDIS_PORT", Services: []Service{ServiceEPP, ServiceAPI, ServiceRDAP, ServiceExplore}, Default: "6379", Description: "Redis port"},
+	{Name: "REDIS_PASSWORD", Services: []Service{ServiceEPP, ServiceAPI, ServiceRDAP, ServiceExplore}, Secret: true, Description: "Redis password (empty = no auth)"},
 
 	// ═══════════════════════════════════════════
 	// RDAP
@@ -220,6 +222,28 @@ var Registry = []EnvVar{
 	{Name: "RDAP_MAX_CONNECTIONS", Services: []Service{ServiceRDAP}, Default: "5000", Description: "Connections one RDAP node holds open. More are closed at accept"},
 	{Name: "RDAP_POLICY_REFRESH_INTERVAL", Services: []Service{ServiceRDAP}, Default: "30s", Description: "How often an RDAP node reloads the publication and access policies. A failed reload keeps the set last loaded"},
 	{Name: "RDAP_DB_MAX_OPEN_CONNS", Services: []Service{ServiceRDAP}, Default: "20", Description: "Database connections one RDAP node may open"},
+
+	// ═══════════════════════════════════════════
+	// EXPLORE (public read-only API)
+	// ═══════════════════════════════════════════
+	// All of it is deployment (ADR 0018, ADR 0029): the process cannot
+	// write the database, so none of it is a stored policy. Parsing and
+	// cross-checks: internal/config/explore.go.
+	{Name: "EXPLORE_PORT", Services: []Service{ServiceExplore}, Default: "8090", Description: "Explore's public API listen port, plain HTTP: TLS ends at the load balancer or CDN in front of it"},
+	{Name: "EXPLORE_OPS_PORT", Services: []Service{ServiceExplore}, Default: "9702", Description: "Plain-HTTP port serving /healthz, /readyz and /metrics. Never expose it publicly"},
+	{Name: "EXPLORE_PROXY_PROTOCOL", Services: []Service{ServiceExplore}, Default: "false", Description: "Require a PROXY protocol header on every connection. Must be true behind a load balancer that speaks it, or per-network rate limits see only the balancer"},
+	{Name: "EXPLORE_PROXY_TRUSTED_CIDRS", Services: []Service{ServiceExplore}, RequiredWhen: "EXPLORE_PROXY_PROTOCOL=true", Description: "Comma-separated CIDRs or IPs of the load balancers allowed to send PROXY headers. Connections from anywhere else are dropped"},
+	{Name: "EXPLORE_READ_TIMEOUT", Services: []Service{ServiceExplore}, Default: "5s", Description: "Time to read a request, including any PROXY header"},
+	{Name: "EXPLORE_WRITE_TIMEOUT", Services: []Service{ServiceExplore}, Default: "10s", Description: "Time to write one response; a request's reads get three quarters of it"},
+	{Name: "EXPLORE_IDLE_TIMEOUT", Services: []Service{ServiceExplore}, Default: "60s", Description: "Time a keep-alive connection may wait for its next request"},
+	{Name: "EXPLORE_DRAIN_TIMEOUT", Services: []Service{ServiceExplore}, Default: "20s", Description: "On SIGTERM, time allowed for requests in flight after readiness turns 503"},
+	{Name: "EXPLORE_RATE_PER_ADDRESS", Services: []Service{ServiceExplore}, Default: "5", Description: "Requests a second one client address may make (IPv4 /32, IPv6 /64), across every node. More are answered 429 with Retry-After"},
+	{Name: "EXPLORE_BURST_PER_ADDRESS", Services: []Service{ServiceExplore}, Default: "30", Description: "Requests one client address may make at once before EXPLORE_RATE_PER_ADDRESS applies; at least that rate"},
+	{Name: "EXPLORE_RATE_PER_AGGREGATE", Services: []Service{ServiceExplore}, Default: "20", Description: "Requests a second one network may make (IPv4 /24, IPv6 /48), across every node"},
+	{Name: "EXPLORE_BURST_PER_AGGREGATE", Services: []Service{ServiceExplore}, Default: "120", Description: "Requests one network may make at once before EXPLORE_RATE_PER_AGGREGATE applies; at least that rate"},
+	{Name: "EXPLORE_CACHE_MAX_AGE", Services: []Service{ServiceExplore}, Default: "5m", Description: "How long a browser or shared cache may keep a profile or a comparison (Cache-Control max-age). A search is never cached"},
+	{Name: "EXPLORE_ALLOWED_ORIGINS", Services: []Service{ServiceExplore}, Description: "Comma-separated web origins (https://host) whose pages may read the API from a browser. Unset sends no CORS header: same-origin and server-side readers only"},
+	{Name: "EXPLORE_DB_MAX_OPEN_CONNS", Services: []Service{ServiceExplore}, Default: "10", Description: "Database connections one Explore node may open"},
 
 	// ═══════════════════════════════════════════
 	// MCP SERVER
