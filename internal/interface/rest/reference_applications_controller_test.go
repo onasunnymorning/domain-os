@@ -102,10 +102,10 @@ func TestReferenceController_UploadGTLDApplications(t *testing.T) {
 
 	t.Run("an upload older than the stored one is a conflict", func(t *testing.T) {
 		svc := &fakeReference{}
-		svc.uploadErr = fmt.Errorf("%w: uploaded before the stored applications", entities.ErrReferenceStale)
+		svc.uploadErr = fmt.Errorf("%w: uploaded before the stored applications", entities.ErrReferenceOutOfOrder)
 		w := referenceUpload(referenceRouter(svc, ScopeRegistryPolicyAdmin), "file", "export.csv", csv)
 		assert.Equal(t, http.StatusConflict, w.Code)
-		assert.Contains(t, w.Body.String(), entities.ErrReferenceStale.Error())
+		assert.Contains(t, w.Body.String(), entities.ErrReferenceOutOfOrder.Error())
 	})
 
 	t.Run("no file", func(t *testing.T) {

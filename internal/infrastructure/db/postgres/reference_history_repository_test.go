@@ -10,6 +10,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	gormpostgres "gorm.io/driver/postgres"
 	"gorm.io/gorm"
 
 	"github.com/onasunnymorning/domain-os/pkg/domain/entities"
@@ -27,6 +28,28 @@ func historyUpload(t *testing.T, at time.Time, apps ...entities.GTLDApplication)
 	set, err := entities.NewGTLDApplicationSet(apps, 0, nil, "applications.csv", at)
 	require.NoError(t, err)
 	return set
+}
+
+// historySchema returns a connection to a schema of its own holding only
+// the tables a history write touches. A test that commits on several
+// connections uses it: the test database is shared by every package that
+// `go test ./...` runs at once, and replacing the directory there would
+// take rows from under them.
+func historySchema(t *testing.T) *gorm.DB {
+	t.Helper()
+	schema := fmt.Sprintf("history_%d", time.Now().UnixNano())
+	require.NoError(t, getTestDB().Exec("CREATE SCHEMA "+schema).Error)
+	dsn := fmt.Sprintf("postgres://%s:%s@%s:%s/%s?sslmode=%s&search_path=%s", dbUser, dbPass, dbHost, dbPortString, dbName, sslmode, schema)
+	db, err := gorm.Open(gormpostgres.Open(dsn))
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		if sqlDB, err := db.DB(); err == nil {
+			_ = sqlDB.Close()
+		}
+		require.NoError(t, getTestDB().Exec("DROP SCHEMA "+schema+" CASCADE").Error)
+	})
+	require.NoError(t, db.AutoMigrate(&ReferenceSetRecord{}, &ReferenceGTLDApplicationRecord{}, &ReferenceGTLDApplicationObservationRecord{}, &IANARegistrar{}, &IANARegistrarNameRecord{}))
+	return db
 }
 
 // clearGTLDApplicationHistory empties the applications, their observations
@@ -118,7 +141,7 @@ func TestReferenceRepository_GTLDApplicationObservations(t *testing.T) {
 	t.Run("an upload older than the stored one is refused and changes nothing", func(t *testing.T) {
 		before := rows()
 		err := repo.ReplaceGTLDApplications(ctx, historyUpload(t, t4, historyApp(t, accounting, "accounting", "Active")))
-		require.ErrorIs(t, err, entities.ErrReferenceStale)
+		require.ErrorIs(t, err, entities.ErrReferenceOutOfOrder)
 		assert.Equal(t, before, rows())
 		status, err := repo.SourceStatus(ctx, entities.ReferenceSourceICANNGTLDApplications)
 		require.NoError(t, err)
@@ -171,9 +194,7 @@ func TestReferenceRepository_GTLDApplicationObservations_SeedsTheStoredSet(t *te
 // land in, every application's observations are a sequence of periods that
 // do not overlap, and the last one is the stored state.
 func TestReferenceRepository_GTLDApplicationObservations_Concurrent(t *testing.T) {
-	db := getTestDB()
-	clearGTLDApplicationHistory(t, db)
-	t.Cleanup(func() { clearGTLDApplicationHistory(t, db) })
+	db := historySchema(t)
 	ctx := context.Background()
 	repo := NewReferenceRepository(db)
 
@@ -215,7 +236,7 @@ func TestReferenceRepository_GTLDApplicationObservations_Concurrent(t *testing.T
 			}
 			continue
 		}
-		require.ErrorIs(t, err, entities.ErrReferenceStale, "an upload either lands or is refused as older than the stored one")
+		require.ErrorIs(t, err, entities.ErrReferenceOutOfOrder, "an upload either lands or is refused as older than the stored one")
 	}
 	t.Logf("%d of %d uploads landed", len(accepted), uploads)
 	require.NoError(t, errs[historyLatest], "the latest upload always lands")
@@ -377,7 +398,7 @@ func TestReferenceRepository_IANARegistrarNames(t *testing.T) {
 	t.Run("a list fetched before the stored one is refused and changes nothing", func(t *testing.T) {
 		before := rows()
 		err := refs.ReplaceIANARegistrars(ctx, historyList(t5, historyRar(reserved, "Reserved", isReserved), historyRar(godaddy, "Go Daddy", accredited)), false)
-		require.ErrorIs(t, err, entities.ErrReferenceStale)
+		require.ErrorIs(t, err, entities.ErrReferenceOutOfOrder)
 		assert.Equal(t, before, rows())
 		still, err := directory.GetByGurID(ctx, godaddy)
 		require.NoError(t, err)
@@ -417,36 +438,9 @@ func TestReferenceRepository_IANARegistrarNames_SeedsTheStoredDirectory(t *testi
 // Two refreshes at once take the source's lock in turn: every ID's names
 // are periods that do not overlap, and the last one is the directory's.
 func TestReferenceRepository_IANARegistrarNames_Concurrent(t *testing.T) {
-	db := getTestDB()
+	db := historySchema(t)
 	ctx := context.Background()
-	const source = entities.ReferenceSourceIANARegistrars
 	const firstID, registrars, refreshes = 9100000, 40, 8
-
-	// The directory is one table for the whole database: put back what was
-	// there, and take out what this test wrote.
-	var directoryBefore []IANARegistrar
-	require.NoError(t, db.Find(&directoryBefore).Error)
-	var headerBefore []ReferenceSetRecord
-	require.NoError(t, db.Where("source = ?", source).Find(&headerBefore).Error)
-	var namesBefore []IANARegistrarNameRecord
-	require.NoError(t, db.Find(&namesBefore).Error)
-	t.Cleanup(func() {
-		require.NoError(t, db.Exec("DELETE FROM iana_registrar_names").Error)
-		require.NoError(t, db.Exec("DELETE FROM iana_registrars").Error)
-		require.NoError(t, db.Exec("DELETE FROM reference_sets WHERE source = ?", source).Error)
-		if len(namesBefore) > 0 {
-			require.NoError(t, db.CreateInBatches(&namesBefore, referenceBatch).Error)
-		}
-		if len(directoryBefore) > 0 {
-			require.NoError(t, db.CreateInBatches(&directoryBefore, referenceBatch).Error)
-		}
-		if len(headerBefore) > 0 {
-			require.NoError(t, db.Create(&headerBefore).Error)
-		}
-	})
-	require.NoError(t, db.Exec("DELETE FROM iana_registrar_names").Error)
-	require.NoError(t, db.Exec("DELETE FROM iana_registrars").Error)
-	require.NoError(t, db.Exec("DELETE FROM reference_sets WHERE source = ?", source).Error)
 
 	base := time.Date(2026, 12, 20, 3, 0, 0, 0, time.UTC)
 	sets := make([]*entities.IANARegistrarSet, refreshes)
@@ -485,7 +479,7 @@ func TestReferenceRepository_IANARegistrarNames_Concurrent(t *testing.T) {
 			}
 			continue
 		}
-		require.True(t, errors.Is(err, entities.ErrReferenceStale), "a refresh either lands or is refused as older than the stored one: %v", err)
+		require.True(t, errors.Is(err, entities.ErrReferenceOutOfOrder), "a refresh either lands or is refused as older than the stored one: %v", err)
 	}
 	last := sets[historyLatest]
 	t.Logf("%d of %d refreshes landed", len(accepted), refreshes)

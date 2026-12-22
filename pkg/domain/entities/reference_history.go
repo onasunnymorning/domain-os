@@ -19,6 +19,11 @@ import (
 // where it was last seen.
 
 var (
+	// ErrReferenceOutOfOrder refuses a list older than the one stored, for
+	// the two sources that keep a history: nothing is written, the fetch
+	// time included. It is not ErrReferenceStale, which a refresh reports as
+	// "unchanged": here something was refused.
+	ErrReferenceOutOfOrder = errors.New("the reference data is older than what is stored, and a history cannot be extended backwards")
 	// ErrGTLDApplicationObservationInvalid refuses an observation without
 	// an application ID, a status or a time, or one that ends before it
 	// starts.
@@ -108,7 +113,7 @@ type GTLDApplicationObservationPlan struct {
 // observations kept. stored is the set it replaces with its upload time
 // (zero when there is none), and recorded the last observation kept of
 // each application. An upload older than the one it would replace is
-// refused with ErrReferenceStale: a history cannot be extended backwards.
+// refused with ErrReferenceOutOfOrder: a history cannot be extended backwards.
 // One at the same instant is taken as a correction of it.
 func PlanGTLDApplicationObservations(stored []GTLDApplication, storedAt time.Time, recorded []GTLDApplicationObservation, set *GTLDApplicationSet) (*GTLDApplicationObservationPlan, error) {
 	plan := &GTLDApplicationObservationPlan{At: HistoryTime(set.UploadedAt)}
@@ -119,7 +124,7 @@ func PlanGTLDApplicationObservations(stored []GTLDApplication, storedAt time.Tim
 	if !storedAt.IsZero() {
 		plan.PreviousAt = HistoryTime(storedAt)
 		if plan.At.Before(plan.PreviousAt) {
-			return nil, fmt.Errorf("%w: uploaded %s, the stored applications were uploaded %s", ErrReferenceStale, plan.At.Format(time.RFC3339Nano), plan.PreviousAt.Format(time.RFC3339Nano))
+			return nil, fmt.Errorf("%w: uploaded %s, the stored applications were uploaded %s", ErrReferenceOutOfOrder, plan.At.Format(time.RFC3339Nano), plan.PreviousAt.Format(time.RFC3339Nano))
 		}
 		for _, a := range stored {
 			was = append(was, sighting[string, GTLDApplicationState]{a.ApplicationID, a.ObservedState()})
@@ -246,7 +251,7 @@ type IANARegistrarNamePlan struct {
 // stored is the directory it replaces with the time it was last fetched
 // (zero when unknown), and recorded the last period kept of each ID. A
 // list fetched before the stored one was last fetched is refused with
-// ErrReferenceStale; one at the same instant is taken as a correction.
+// ErrReferenceOutOfOrder; one at the same instant is taken as a correction.
 func PlanIANARegistrarNames(stored []*IANARegistrar, storedAt time.Time, recorded []IANARegistrarName, set *IANARegistrarSet) (*IANARegistrarNamePlan, error) {
 	plan := &IANARegistrarNamePlan{At: HistoryTime(set.FetchedAt)}
 	if set.FetchedAt.IsZero() {
@@ -259,7 +264,7 @@ func PlanIANARegistrarNames(stored []*IANARegistrar, storedAt time.Time, recorde
 	if !storedAt.IsZero() {
 		plan.PreviousAt = HistoryTime(storedAt)
 		if plan.At.Before(plan.PreviousAt) {
-			return nil, fmt.Errorf("%w: fetched %s, the stored registrar list was fetched %s", ErrReferenceStale, plan.At.Format(time.RFC3339Nano), plan.PreviousAt.Format(time.RFC3339Nano))
+			return nil, fmt.Errorf("%w: fetched %s, the stored registrar list was fetched %s", ErrReferenceOutOfOrder, plan.At.Format(time.RFC3339Nano), plan.PreviousAt.Format(time.RFC3339Nano))
 		}
 		for _, r := range stored {
 			was = append(was, sighting[int, IANARegistrarNameState]{r.GurID, state(r)})

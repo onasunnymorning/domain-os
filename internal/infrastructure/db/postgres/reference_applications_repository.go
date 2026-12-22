@@ -72,7 +72,7 @@ func (r ReferenceGTLDApplicationRecord) toEntity() entities.GTLDApplication {
 // stored, in one transaction under the source's lock, after recording what
 // it observed of each application (ADR 0029). There is no generation to
 // compare: the upload is stored whatever is there, unless it is older than
-// the stored one (entities.ErrReferenceStale, nothing written).
+// the stored one (entities.ErrReferenceOutOfOrder, nothing written).
 func (r *ReferenceRepository) ReplaceGTLDApplications(ctx context.Context, set *entities.GTLDApplicationSet) error {
 	records := make([]ReferenceGTLDApplicationRecord, 0, len(set.Applications))
 	for _, a := range set.Applications {

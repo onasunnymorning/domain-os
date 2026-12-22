@@ -58,8 +58,8 @@ type ReferenceRepository interface {
 	// applications in place of the one stored, and records what it
 	// observed of each application (GTLDApplicationHistoryRepository). An
 	// upload is the latest word and its age is the upload time; one older
-	// than the stored upload is refused with entities.ErrReferenceStale and
-	// writes nothing.
+	// than the stored upload is refused with entities.ErrReferenceOutOfOrder
+	// and writes nothing.
 	ReplaceGTLDApplications(ctx context.Context, set *entities.GTLDApplicationSet) error
 	// ListGTLDApplications returns every application for a string, by its
 	// A-label, whatever its status: active ones first, then by applicant.
@@ -87,7 +87,7 @@ type ReferenceRepository interface {
 	// there is no generation check. The names and statuses it has are
 	// recorded with it (IANARegistrarNameRepository); a list fetched before
 	// the stored one was last fetched is refused with
-	// entities.ErrReferenceStale and writes nothing.
+	// entities.ErrReferenceOutOfOrder and writes nothing.
 	ReplaceIANARegistrars(ctx context.Context, set *entities.IANARegistrarSet, allowShrink bool) error
 	// ReplaceSpec5Labels does the same for the Specification 5 labels.
 	ReplaceSpec5Labels(ctx context.Context, set *entities.Spec5LabelSet, allowShrink bool) error

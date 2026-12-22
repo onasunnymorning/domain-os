@@ -130,7 +130,7 @@ func TestPlanGTLDApplicationObservations(t *testing.T) {
 
 	t.Run("an upload older than the stored one is refused, one at the same instant is not", func(t *testing.T) {
 		_, err := PlanGTLDApplicationObservations([]GTLDApplication{a}, t2, nil, historyUpload(t, t1, a))
-		assert.ErrorIs(t, err, ErrReferenceStale)
+		assert.ErrorIs(t, err, ErrReferenceOutOfOrder)
 		_, err = PlanGTLDApplicationObservations([]GTLDApplication{a}, t2, nil, historyUpload(t, t2, a))
 		assert.NoError(t, err)
 		_, err = PlanGTLDApplicationObservations(nil, time.Time{}, nil, &GTLDApplicationSet{Applications: []GTLDApplication{a}})
@@ -210,7 +210,7 @@ func TestPlanIANARegistrarNames(t *testing.T) {
 
 	t.Run("a list fetched before the stored one was last fetched is refused", func(t *testing.T) {
 		_, err := PlanIANARegistrarNames([]*IANARegistrar{godaddy}, t2, nil, list(t1, godaddy))
-		assert.ErrorIs(t, err, ErrReferenceStale)
+		assert.ErrorIs(t, err, ErrReferenceOutOfOrder)
 		_, err = PlanIANARegistrarNames(nil, time.Time{}, nil, &IANARegistrarSet{Registrars: []*IANARegistrar{godaddy}})
 		assert.ErrorIs(t, err, ErrIANARegistrarNameInvalid)
 	})

@@ -175,6 +175,9 @@ func (ctrl *ReferenceController) RefreshSource(ctx *gin.Context) {
 	case errors.Is(err, entities.ErrReferenceShrunk):
 		ctx.JSON(http.StatusConflict, gin.H{"error": err.Error(), "result": result,
 			"hint": "nothing was changed; repeat with force=true to replace the stored list with a shorter one"})
+	case errors.Is(err, entities.ErrReferenceOutOfOrder):
+		ctx.JSON(http.StatusConflict, gin.H{"error": err.Error(), "result": result,
+			"hint": "nothing was changed; the stored list was fetched later than this one, so refresh again"})
 	case err != nil:
 		ctx.JSON(http.StatusBadGateway, gin.H{"error": err.Error(), "result": result})
 	default:
@@ -236,7 +239,7 @@ func (ctrl *ReferenceController) UploadGTLDApplications(ctx *gin.Context) {
 		errors.Is(err, entities.ErrReferenceUploadEmpty), errors.Is(err, entities.ErrReferenceMalformed),
 		errors.Is(err, entities.ErrReferenceEntriesRejects):
 		ctx.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
-	case errors.Is(err, entities.ErrReferenceStale):
+	case errors.Is(err, entities.ErrReferenceOutOfOrder):
 		// Another upload was stored while this one was being read.
 		ctx.JSON(http.StatusConflict, gin.H{"error": err.Error()})
 	case err != nil:
