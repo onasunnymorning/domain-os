@@ -536,8 +536,9 @@ services:
       - dos
     environment:
       - EXPLORE_PORT=8090
-      # The local frontend reads the API from the browser.
-      - EXPLORE_ALLOWED_ORIGINS=http://localhost:3000
+      # The local frontend reads the API from the browser: :3002 under Tilt,
+      # :3000 when started with `npm run dev`.
+      - EXPLORE_ALLOWED_ORIGINS=http://localhost:3002,http://localhost:3000
       - REDIS_HOST=redis
       - REDIS_PORT=6379
       - REDIS_PASSWORD=${REDIS_PASSWORD:-}

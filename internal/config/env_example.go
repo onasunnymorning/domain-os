@@ -64,6 +64,10 @@ var envExampleLocalValues = map[string]string{
 	"NEXT_PUBLIC_API_TOKEN":       "devtoken",
 	"NEXT_PUBLIC_TEMPORAL_UI_URL": "http://localhost:8081",
 	"NEXT_PUBLIC_STORAGE_UI_URL":  "http://localhost:9001",
+	// Explore's pages read its API from the browser, so the page's origin
+	// has to be one the API allows.
+	"NEXT_PUBLIC_EXPLORE_API_URL": "http://localhost:8090",
+	"EXPLORE_ALLOWED_ORIGINS":     "http://localhost:3002,http://localhost:3000",
 	"TEMPORAL_UI_URL":             "http://localhost:8081",
 }
 

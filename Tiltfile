@@ -146,7 +146,7 @@ else:
         'explore-api',
         # Plain HTTP on EXPLORE_PORT, 8090; the ops endpoint is on
         # EXPLORE_OPS_PORT, 9702. It reads reference data only.
-        serve_cmd=DOPPLER_NATIVE + ' env EXPLORE_ALLOWED_ORIGINS=http://localhost:3000 go run ./cmd/api/explore',
+        serve_cmd=DOPPLER_NATIVE + ' env EXPLORE_ALLOWED_ORIGINS=http://localhost:3002,http://localhost:3000 go run ./cmd/api/explore',
         deps=['./internal', './pkg', './cmd/api/explore'],
         labels=['app'],
         auto_init=False,
@@ -200,6 +200,7 @@ local_resource(
         'NEXT_PUBLIC_AUTH0_ENABLED':   'false',
         'NEXT_PUBLIC_TEMPORAL_UI_URL':  'http://localhost:8233',  # native temporal CLI UI; docker mode uses :8081
         'NEXT_PUBLIC_STORAGE_UI_URL':  'http://localhost:9001',   # MinIO console from docker-compose
+        'NEXT_PUBLIC_EXPLORE_API_URL': 'http://localhost:8090',   # the explore-api resource; pages under /explore
     },
     deps=[
         'frontend/package.json',
