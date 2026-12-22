@@ -42,7 +42,8 @@ import (
 // string, as an A-label or in Unicode). state is "approved", which is what
 // it is when left out, or "rejected" for a TLD the reviewer says is not a
 // peer. reviewedAt is a date or an RFC 3339 time. A subject with an empty
-// peers list says the reviewer found none.
+// peers list says the reviewer found none; a subject must have the list,
+// so that leaving it out by mistake removes nothing.
 //
 // JSON and not CSV because what matches and what differs are lists, and a
 // list in a CSV cell needs a second syntax that a spreadsheet does not
@@ -61,9 +62,12 @@ type peerLinkFileDocument struct {
 }
 
 type peerLinkSubjectDocument struct {
-	Kind  string             `json:"kind"`
-	ID    string             `json:"id"`
-	Peers []peerLinkDocument `json:"peers"`
+	Kind string `json:"kind"`
+	ID   string `json:"id"`
+	// Peers is a pointer so that a subject written without the list is
+	// told apart from one with an empty list: the first is a mistake, the
+	// second removes the subject's reviewed links.
+	Peers *[]peerLinkDocument `json:"peers"`
 }
 
 type peerLinkDocument struct {
@@ -104,11 +108,18 @@ func ParsePeerLinkFile(body []byte, now time.Time) (*entities.PeerLinkFile, erro
 		return nil, fmt.Errorf("%w: the peer file's format is %q, this version reads %q", entities.ErrReferenceMalformed, doc.Format, PeerLinkFileFormat)
 	}
 
-	reviewedAt, err := parsePeerLinkReviewTime(doc.ReviewedAt)
+	reviewedAt, dateOnly, err := parsePeerLinkReviewTime(doc.ReviewedAt)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w: reviewedAt %q is not a date (2026-12-21) or an RFC 3339 time", entities.ErrPeerLinkInvalid, entities.ErrPeerLinkUnreviewed, doc.ReviewedAt)
 	}
-	if reviewedAt.After(now) {
+	// A date is midnight UTC, and the day it names begins up to fourteen
+	// hours before that in the east: a reviewer's "today" is not refused
+	// for being ahead of UTC.
+	latest := now
+	if dateOnly {
+		latest = now.Add(peerLinkDateLead)
+	}
+	if reviewedAt.After(latest) {
 		return nil, fmt.Errorf("%w: %w: reviewedAt %s is in the future", entities.ErrPeerLinkInvalid, entities.ErrPeerLinkUnreviewed, doc.ReviewedAt)
 	}
 	if strings.TrimSpace(doc.ReviewedBy) == "" {
@@ -121,8 +132,11 @@ func ParsePeerLinkFile(body []byte, now time.Time) (*entities.PeerLinkFile, erro
 		if err != nil {
 			return nil, fmt.Errorf("subject %d: %w", i+1, err)
 		}
-		links := make([]entities.PeerLink, 0, len(s.Peers))
-		for j, p := range s.Peers {
+		if s.Peers == nil {
+			return nil, fmt.Errorf("%w: subject %d (%s) has no peers list; write \"peers\": [] for a subject with no peer", entities.ErrReferenceMalformed, i+1, subject)
+		}
+		links := make([]entities.PeerLink, 0, len(*s.Peers))
+		for j, p := range *s.Peers {
 			state := entities.PeerLinkReviewState(strings.TrimSpace(p.State))
 			if state == "" {
 				state = entities.PeerLinkApproved
@@ -143,16 +157,20 @@ func ParsePeerLinkFile(body []byte, now time.Time) (*entities.PeerLinkFile, erro
 	return entities.NewPeerLinkFile(doc.ReviewedBy, reviewedAt, subjects)
 }
 
+// peerLinkDateLead is how far ahead of UTC a calendar day begins: the
+// easternmost zone is UTC+14.
+const peerLinkDateLead = 14 * time.Hour
+
 // parsePeerLinkReviewTime reads a date, as midnight UTC, or an RFC 3339
-// time.
-func parsePeerLinkReviewTime(s string) (time.Time, error) {
+// time, and says which it was.
+func parsePeerLinkReviewTime(s string) (at time.Time, dateOnly bool, err error) {
 	s = strings.TrimSpace(s)
 	if t, err := time.Parse(time.DateOnly, s); err == nil {
-		return t, nil
+		return t, true, nil
 	}
 	t, err := time.Parse(time.RFC3339, s)
 	if err != nil {
-		return time.Time{}, err
+		return time.Time{}, false, err
 	}
-	return t.UTC(), nil
+	return t.UTC(), false, nil
 }

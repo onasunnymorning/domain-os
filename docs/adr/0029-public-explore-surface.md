@@ -144,7 +144,7 @@ Explore shows a visitor approved links only, each with whether a person reviewed
 **The file** is JSON, `explore-peer-links/1`: who reviewed it and when, then the subjects, each with its peers (`internal/infrastructure/reference/peer_links.go` has the layout). JSON and not CSV, because what matches and what differs are lists, and a list in a CSV cell needs a second syntax. One reviewer and one date per file: a file is one review.
 
 - For each subject the file names, its links take the place of the reviewed links stored for that subject. Subjects it does not name are left alone, and so is an inferred link for a peer the file does not have. A reviewed link overwrites an inferred one for the same peer.
-- A subject with an empty list of peers is a statement: the reviewer found none, and its reviewed links are removed.
+- A subject with an empty list of peers is a statement: the reviewer found none, and its reviewed links are removed. A subject without the list at all is refused, so that leaving it out removes nothing.
 - Uploading the same file again writes nothing: a link stored as the file has it is not touched.
 - One invalid link refuses the whole file, and the refusal names the subject and the peer by their place in it. So does a field the format does not have, so that a misspelt `differences` is not a link without any.
 - The file is stored in one transaction under a lock per subject, so two files that name one subject are stored one after the other and never mixed.

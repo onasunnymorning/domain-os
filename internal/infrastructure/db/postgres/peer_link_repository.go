@@ -121,13 +121,17 @@ func (r *PeerLinkRepository) ReplaceReviewed(ctx context.Context, subjects []ent
 
 func replaceReviewedPeerLinks(tx *gorm.DB, s entities.ReviewedPeerLinks) (entities.PeerLinksReplaced, error) {
 	result := entities.PeerLinksReplaced{Subject: s.Subject}
-	stored, err := listPeerLinks(tx, s.Subject)
-	if err != nil {
-		return result, err
+	// The stored rows are read as rows, not as links: one that no longer
+	// passes the entity's rules must not stop the file that corrects it.
+	// Such a row is never the same as a link of the file, so it is
+	// overwritten, or removed when it is a reviewed one the file lacks.
+	var stored []PeerLinkRecord
+	if err := ofPeerLinkSubject(tx, s.Subject).Find(&stored).Error; err != nil {
+		return result, fmt.Errorf("read the peer links of %s: %w", s.Subject, err)
 	}
-	byPeer := make(map[string]entities.PeerLink, len(stored))
-	for _, l := range stored {
-		byPeer[l.PeerTLD] = l
+	byPeer := make(map[string]PeerLinkRecord, len(stored))
+	for _, rec := range stored {
+		byPeer[rec.PeerTLD] = rec
 	}
 	for _, l := range s.Links {
 		if l.Subject != s.Subject || l.Origin != entities.PeerLinkReviewed {
@@ -135,9 +139,11 @@ func replaceReviewedPeerLinks(tx *gorm.DB, s entities.ReviewedPeerLinks) (entiti
 		}
 		was, known := byPeer[l.PeerTLD]
 		delete(byPeer, l.PeerTLD)
-		if known && was.Same(l) {
-			result.Unchanged++
-			continue
+		if known {
+			if same, err := was.toEntity(); err == nil && same.Same(l) {
+				result.Unchanged++
+				continue
+			}
 		}
 		rec := toPeerLinkRecord(l)
 		if err := tx.Clauses(clause.OnConflict{UpdateAll: true}).Create(&rec).Error; err != nil {
@@ -148,7 +154,7 @@ func replaceReviewedPeerLinks(tx *gorm.DB, s entities.ReviewedPeerLinks) (entiti
 	// What is left was stored and is not in the file. Only reviewed links
 	// are the file's to remove.
 	for peer, was := range byPeer {
-		if was.Origin != entities.PeerLinkReviewed {
+		if was.Origin != string(entities.PeerLinkReviewed) {
 			continue
 		}
 		if err := ofPeerLinkSubject(tx, s.Subject).Where("peer_tld = ?", peer).Delete(&PeerLinkRecord{}).Error; err != nil {

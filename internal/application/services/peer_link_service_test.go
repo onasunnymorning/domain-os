@@ -232,7 +232,7 @@ func TestPeerLinkService_UploadReviewed(t *testing.T) {
 
 	t.Run("a review dated after the upload is refused", func(t *testing.T) {
 		svc := newPeerLinkService(knownPeerLinks())
-		svc.now = func() time.Time { return time.Date(2026, 12, 20, 23, 0, 0, 0, time.UTC) }
+		svc.now = func() time.Time { return time.Date(2026, 12, 20, 9, 0, 0, 0, time.UTC) }
 		_, err := svc.UploadReviewed(ctx, pilot, peerPilot(t))
 		require.ErrorIs(t, err, entities.ErrPeerLinkUnreviewed)
 	})

@@ -84,19 +84,31 @@ func TestParsePeerLinkFile(t *testing.T) {
 		assert.Empty(t, file.Subjects[0].Links)
 	})
 
+	t.Run("a date that has begun east of UTC is today, not the future", func(t *testing.T) {
+		// 12:00 UTC on the 21st is 01:00 on the 22nd in Auckland.
+		body := `{"format":"explore-peer-links/1","reviewedBy":"A. Reviewer","reviewedAt":"2026-12-22","subjects":[{"kind":"string","id":"gym","peers":[]}]}`
+		file, err := ParsePeerLinkFile([]byte(body), peerFileNow)
+		require.NoError(t, err)
+		assert.Equal(t, time.Date(2026, 12, 22, 0, 0, 0, 0, time.UTC), file.ReviewedAt)
+		_, err = ParsePeerLinkFile([]byte(body), peerFileNow.Add(-3*time.Hour))
+		require.ErrorIs(t, err, entities.ErrPeerLinkUnreviewed, "at 09:00 UTC the 22nd has begun nowhere")
+	})
+
 	t.Run("a file over the limit", func(t *testing.T) {
 		_, err := ParsePeerLinkFile(make([]byte, entities.PeerLinkFileUploadMax+1), peerFileNow)
 		require.ErrorIs(t, err, entities.ErrReferenceUploadLarge)
 	})
 
 	malformed := map[string]string{
-		"not JSON":            `subject,peer`,
-		"not UTF-8":           "{\"format\":\"\xff\"}",
-		"another format":      `{"format":"explore-peer-links/2","reviewedBy":"A","reviewedAt":"2026-12-21","subjects":[]}`,
-		"no format":           `{"reviewedBy":"A","reviewedAt":"2026-12-21","subjects":[]}`,
-		"a misspelt field":    string(peerFile(`{"tld":"accountants","matching":["m"],"diferences":["d"],"evidence":"e"}`)),
-		"text after the file": string(peerFile(peerOK)) + `{}`,
-		"a list as evidence":  string(peerFile(`{"tld":"accountants","matching":["m"],"evidence":["e"]}`)),
+		"not JSON":                  `subject,peer`,
+		"not UTF-8":                 "{\"format\":\"\xff\"}",
+		"another format":            `{"format":"explore-peer-links/2","reviewedBy":"A","reviewedAt":"2026-12-21","subjects":[]}`,
+		"no format":                 `{"reviewedBy":"A","reviewedAt":"2026-12-21","subjects":[]}`,
+		"a misspelt field":          string(peerFile(`{"tld":"accountants","matching":["m"],"diferences":["d"],"evidence":"e"}`)),
+		"text after the file":       string(peerFile(peerOK)) + `{}`,
+		"a list as evidence":        string(peerFile(`{"tld":"accountants","matching":["m"],"evidence":["e"]}`)),
+		"a subject without peers":   `{"format":"explore-peer-links/1","reviewedBy":"A","reviewedAt":"2026-12-21","subjects":[{"kind":"application","id":"APP-1"}]}`,
+		"a subject with null peers": `{"format":"explore-peer-links/1","reviewedBy":"A","reviewedAt":"2026-12-21","subjects":[{"kind":"application","id":"APP-1","peers":null}]}`,
 	}
 	for name, body := range malformed {
 		t.Run(name, func(t *testing.T) {
@@ -117,7 +129,8 @@ func TestParsePeerLinkFile(t *testing.T) {
 		"no reviewer":                  {header(" ", "2026-12-21", subject), entities.ErrPeerLinkUnreviewed, "reviewedBy"},
 		"no time of review":            {header("A", "", subject), entities.ErrPeerLinkUnreviewed, "reviewedAt"},
 		"a time that is not one":       {header("A", "21/12/2026", subject), entities.ErrPeerLinkUnreviewed, "reviewedAt"},
-		"a review in the future":       {header("A", "2026-12-22", subject), entities.ErrPeerLinkUnreviewed, "future"},
+		"a review in the future":       {header("A", "2026-12-23", subject), entities.ErrPeerLinkUnreviewed, "future"},
+		"a time in the future":         {header("A", "2026-12-21T12:00:01Z", subject), entities.ErrPeerLinkUnreviewed, "future"},
 		"no subject":                   {header("A", "2026-12-21", ""), entities.ErrPeerLinkSubjectInvalid, "no subject"},
 		"an unknown kind":              {header("A", "2026-12-21", subject+`,{"kind":"tld","id":"gym","peers":[]}`), entities.ErrPeerLinkSubjectInvalid, "subject 2"},
 		"a subject twice":              {header("A", "2026-12-21", subject+`,{"kind":"application","id":" APP-1","peers":[]}`), entities.ErrPeerLinkDuplicate, "APP-1"},

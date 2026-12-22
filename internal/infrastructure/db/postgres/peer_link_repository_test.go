@@ -156,6 +156,22 @@ func TestPeerLinkRepository(t *testing.T) {
 		assert.Equal(t, []string{"tax"}, peersOf(links))
 	})
 
+	t.Run("a stored row the entity no longer accepts does not block the file that corrects it", func(t *testing.T) {
+		broken := peerSubject(t, "string", "brokenrow")
+		_, err := repo.ReplaceReviewed(ctx, []entities.ReviewedPeerLinks{reviewedPeers(t, broken, "e", "accountants", "accountant")})
+		require.NoError(t, err)
+		require.NoError(t, tx.Exec("UPDATE reference_peer_links SET reviewed_by = '' WHERE subject_id = 'brokenrow'").Error)
+		_, err = repo.ListBySubject(ctx, broken)
+		require.ErrorIs(t, err, entities.ErrPeerLinkUnreviewed, "a listing says the row is unreadable")
+
+		replaced, err := repo.ReplaceReviewed(ctx, []entities.ReviewedPeerLinks{reviewedPeers(t, broken, "e", "accountants")})
+		require.NoError(t, err)
+		assert.Equal(t, []entities.PeerLinksReplaced{{Subject: broken, Stored: 1, Removed: 1}}, replaced)
+		links, err := repo.ListBySubject(ctx, broken)
+		require.NoError(t, err)
+		assert.Equal(t, []string{"accountants"}, peersOf(links))
+	})
+
 	t.Run("the database refuses a value the entity does not know", func(t *testing.T) {
 		for column, value := range map[string]string{"subject_kind": "tld", "origin": "guessed", "review_state": "maybe"} {
 			require.NoError(t, tx.SavePoint("bad").Error)
