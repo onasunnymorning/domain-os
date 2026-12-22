@@ -121,3 +121,22 @@ They are kept whole because the parser's first promise is that a file's rows add
 | most rows with no domains | every registrar accredited for the TLD is listed |
 
 Every IANA ID in the four files was checked against IANA's registrar list (`https://www.iana.org/assignments/registrar-ids/registrar-ids-1.csv`, fetched once on 2026-12-21): all are in it, as `Accredited` or `Terminated` except the reserved IDs above. That list is not kept here; the tests stand in for it with a function that says so.
+
+## explore-peer-links-pilot.json
+
+The reviewed peer file of Explore's first demonstration (ADR 0029, "Peer links"), in the format `ParsePeerLinkFile` reads: the application for `.accounting` (`GEL2647T-T42189`) with `.accountants` and `.accountant` as its peers. It was written by hand for this repository on 2026-12-21; no publisher has it. It is the file to upload to `POST /reference/peer-links` for the demonstration, once the two things below are done.
+
+Where each statement comes from:
+
+| Statement | Source | Checked against this repository |
+|---|---|---|
+| The peers themselves | Product decision D2 of 2026-12-21 (the demonstration case) | — |
+| Operators (Binky Moon, LLC; dot Accountant Limited) and delegation dates (2014-05-07; 2015-03-25) | ICANN's `gtlds.json`, read in the planning pass on 2026-12-20 | No: `gtlds.json` in this directory is an excerpt without these TLDs, and the report files do not name the operator (the row under 9998 in `.accountant` is written "Global Registry Services Limited") |
+| Applicant (Glass Emotion, LLC), application ID, status `Active`, the only application for the string | ICANN's applications export, read in the planning pass on 2026-12-19 | Not in `gtld-applications.csv` here, which is an excerpt of 29 rows without this application |
+| Reported domains (1,796 and 1,807; 1,476 and 1,621) and the 97 under IANA ID 9998 | The four report files above | Yes: the parser's tests reconcile them |
+| "Names the same profession", "built on the same stem" | A reading of the three strings | — |
+
+Two things are **not** established, and the file says so itself:
+
+- **Nobody has read either registry's registration policy.** The plan for the demonstration gave "open registration in both" as a reason these are peers, and marked it as an assumption. It is therefore in neither link's `matching` list; each link's `evidence` names it as not checked. It must be checked, and then added or left out for good, before any "why this peer" text is published.
+- **No person has reviewed the wording.** `reviewedBy` names the product decision that chose the peers and says the statements are a draft. A reviewer's name goes there before the file is uploaded anywhere that publishes.

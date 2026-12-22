@@ -508,6 +508,9 @@ func main() {
 	rest.NewFXController(r, fxService, authMiddleware)
 	rest.NewTMCHController(r, tmchService, authMiddleware)
 	rest.NewReferenceController(r, referenceService, authMiddleware)
+	// Explore's peer links (ADR 0029, "Peer links"): an administrator's upload
+	// of a reviewed file, as the 2026 round applications are.
+	rest.NewPeerLinkController(r, appservices.NewPeerLinkService(postgres.NewPeerLinkRepository(gormDB), reference.ParsePeerLinkFile), authMiddleware)
 	rest.NewWhoisController(r, whoisService, authMiddleware)
 	rest.NewDnssecController(r, dnssecService, authMiddleware)
 	// Workflows
