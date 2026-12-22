@@ -55,8 +55,11 @@ type ReferenceRepository interface {
 	RecordRootRDAPWalk(ctx context.Context, url string, endedAt time.Time, rejected int) (*entities.ReferenceSetStatus, error)
 
 	// ReplaceGTLDApplications stores an uploaded export of the 2026 round
-	// applications in place of the one stored. An upload is always the
-	// latest word: its age is the upload time.
+	// applications in place of the one stored, and records what it
+	// observed of each application (GTLDApplicationHistoryRepository). An
+	// upload is the latest word and its age is the upload time; one older
+	// than the stored upload is refused with entities.ErrReferenceStale and
+	// writes nothing.
 	ReplaceGTLDApplications(ctx context.Context, set *entities.GTLDApplicationSet) error
 	// ListGTLDApplications returns every application for a string, by its
 	// A-label, whatever its status: active ones first, then by applicant.
@@ -80,8 +83,11 @@ type ReferenceRepository interface {
 	// both are as they were. A list that is empty or much shorter than the
 	// stored one is refused with entities.ErrReferenceShrunk
 	// (entities.CheckReferenceReplacement); allowShrink lets a shorter,
-	// non-empty list through. A list that was fetched is always the latest
-	// word: there is no generation check.
+	// non-empty list through. A list that was fetched is the latest word:
+	// there is no generation check. The names and statuses it has are
+	// recorded with it (IANARegistrarNameRepository); a list fetched before
+	// the stored one was last fetched is refused with
+	// entities.ErrReferenceStale and writes nothing.
 	ReplaceIANARegistrars(ctx context.Context, set *entities.IANARegistrarSet, allowShrink bool) error
 	// ReplaceSpec5Labels does the same for the Specification 5 labels.
 	ReplaceSpec5Labels(ctx context.Context, set *entities.Spec5LabelSet, allowShrink bool) error

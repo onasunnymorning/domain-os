@@ -69,14 +69,19 @@ func (r ReferenceGTLDApplicationRecord) toEntity() entities.GTLDApplication {
 }
 
 // ReplaceGTLDApplications stores an uploaded export in place of the one
-// stored, in one transaction under the source's lock. There is no
-// generation to compare: the upload is stored whatever is there.
+// stored, in one transaction under the source's lock, after recording what
+// it observed of each application (ADR 0029). There is no generation to
+// compare: the upload is stored whatever is there, unless it is older than
+// the stored one (entities.ErrReferenceStale, nothing written).
 func (r *ReferenceRepository) ReplaceGTLDApplications(ctx context.Context, set *entities.GTLDApplicationSet) error {
 	records := make([]ReferenceGTLDApplicationRecord, 0, len(set.Applications))
 	for _, a := range set.Applications {
 		records = append(records, toReferenceGTLDApplicationRecord(a))
 	}
 	return r.store(ctx, referenceSetRecord(set.Status()), true, func(tx *gorm.DB) error {
+		if err := observeGTLDApplications(tx, set); err != nil {
+			return err
+		}
 		if err := deleteAll(tx, &ReferenceGTLDApplicationRecord{}); err != nil {
 			return fmt.Errorf("clear reference gtld applications: %w", err)
 		}

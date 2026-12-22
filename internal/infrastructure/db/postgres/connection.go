@@ -93,6 +93,8 @@ func AutoMigrate(db *gorm.DB) error {
 		&ReferenceGTLDContractRecord{},
 		&ReferenceRootTLDRecord{},
 		&ReferenceGTLDApplicationRecord{},
+		&ReferenceGTLDApplicationObservationRecord{},
+		&IANARegistrarNameRecord{},
 		&ReferencePublicSuffixRecord{},
 	)
 	if err != nil {
