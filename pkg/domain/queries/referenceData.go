@@ -92,3 +92,31 @@ type ReferenceUploadResult struct {
 	Problems []string                     `json:"problems"`
 	Status   *entities.ReferenceSetStatus `json:"status"`
 }
+
+// PeerLinksUploadResult is what an upload of a reviewed peer file did: per
+// subject the file names, how many links were written, were already stored
+// as the file has them, and were removed.
+type PeerLinksUploadResult struct {
+	// File is the uploaded file's name.
+	File       string    `json:"file"`
+	ReviewedBy string    `json:"reviewedBy"`
+	ReviewedAt time.Time `json:"reviewedAt"`
+	// Subjects are in the file's order once sorted by kind and ID.
+	Subjects  []entities.PeerLinksReplaced `json:"subjects"`
+	Stored    int                          `json:"stored"`
+	Unchanged int                          `json:"unchanged"`
+	Removed   int                          `json:"removed"`
+	// Notes say what the stored reference data does not know of the file:
+	// an application ID that is not among the stored applications, a peer
+	// that gtlds.json does not have. They refuse nothing, since the file
+	// may be ahead of the data; they are there for a typing mistake to be
+	// seen. Never nil.
+	Notes []string `json:"notes"`
+}
+
+// PeerLinksOfSubject is the answer to a listing of one subject's links.
+type PeerLinksOfSubject struct {
+	Subject entities.PeerLinkSubject `json:"subject"`
+	// Links are of every origin and review state, by peer. Never nil.
+	Links []entities.PeerLink `json:"links"`
+}
