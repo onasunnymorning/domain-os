@@ -457,6 +457,19 @@ func (c *WorkflowController) LaunchWorkflow(ctx *gin.Context) {
 		workflow = workflows.TombstoneBackfill
 		args = []interface{}{backfillParams}
 
+	case "refresh-registry-reports":
+		// With no parameters this is the scheduled run, started by hand:
+		// the months due for the TLDs that are followed. With TLDs and a
+		// month range it is the backfill (ADR 0029 decision 8).
+		reportParams, err := registryReportsParams(req.Params, time.Now().UTC())
+		if err != nil {
+			ctx.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			return
+		}
+		wfID = fmt.Sprintf("refresh-registry-reports-%s", ts)
+		workflow = workflows.RefreshRegistryReports
+		args = []interface{}{reportParams}
+
 	case "serial-drift":
 		rawTenantID, _ := req.Params["tenantId"].(string)
 		slavingID, _ := req.Params["slavingId"].(string)
@@ -950,4 +963,57 @@ func findBucketForKey(ctx context.Context, key string) (*storage.S3Client, error
 		return fallback, nil
 	}
 	return storage.NewS3ClientFromEnv()
+}
+
+// registryReportsParams reads the parameters of a refresh-registry-reports
+// launch: tlds (a list, or one string with commas), from and to (months,
+// "2026-07"; to is from when left out). None at all asks for what is due.
+// A selection that cannot be asked for is refused here, with the domain's
+// own reason, before a workflow is started for it.
+func registryReportsParams(params map[string]interface{}, now time.Time) (workflows.RefreshRegistryReportsParams, error) {
+	var out workflows.RefreshRegistryReportsParams
+	switch v := params["tlds"].(type) {
+	case string:
+		for _, name := range strings.Split(v, ",") {
+			if name = strings.TrimSpace(name); name != "" {
+				out.TLDs = append(out.TLDs, name)
+			}
+		}
+	case []interface{}:
+		for _, item := range v {
+			name, ok := item.(string)
+			if !ok {
+				return out, fmt.Errorf("%w: tlds must be a list of strings", entities.ErrRegistryReportSelectionInvalid)
+			}
+			if name = strings.TrimSpace(name); name != "" {
+				out.TLDs = append(out.TLDs, name)
+			}
+		}
+	case nil:
+	default:
+		return out, fmt.Errorf("%w: tlds must be a list of strings", entities.ErrRegistryReportSelectionInvalid)
+	}
+	out.From, _ = params["from"].(string)
+	out.To, _ = params["to"].(string)
+	out.From, out.To = strings.TrimSpace(out.From), strings.TrimSpace(out.To)
+	if len(out.TLDs) == 0 && out.From == "" && out.To == "" {
+		return out, nil
+	}
+	if out.From == "" {
+		return out, fmt.Errorf("%w: from is required with tlds", entities.ErrRegistryReportSelectionInvalid)
+	}
+	from, err := entities.ParseReportMonth(out.From)
+	if err != nil {
+		return out, err
+	}
+	to := from
+	if out.To != "" {
+		if to, err = entities.ParseReportMonth(out.To); err != nil {
+			return out, err
+		}
+	}
+	if _, err := entities.NewRegistryReportRefs(out.TLDs, from, to, now); err != nil {
+		return out, err
+	}
+	return out, nil
 }
