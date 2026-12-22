@@ -279,8 +279,16 @@ func TestCORS(t *testing.T) {
 	assert.Equal(t, "GET, HEAD", preflight.Header().Get("Access-Control-Allow-Methods"))
 	assert.Empty(t, f.explore.searched)
 
+	// A request without an Origin is answered the same way and may be
+	// cached: it must say that the answer varies, or a shared cache serves
+	// it, without the CORS header, to a browser.
 	none := f.do(http.MethodGet, Prefix+"/tlds/accountant")
-	assert.Empty(t, none.Header().Get("Vary"))
+	assert.Equal(t, "Origin", none.Header().Get("Vary"))
+	assert.Empty(t, none.Header().Get("Access-Control-Allow-Origin"))
+
+	// With no origin allowed, nothing varies.
+	f.server.origins = map[string]bool{}
+	assert.Empty(t, f.do(http.MethodGet, Prefix+"/tlds/accountant", "Origin", "https://explore.example").Header().Get("Vary"))
 }
 
 func TestRateLimitIs429NeverA503(t *testing.T) {
@@ -302,6 +310,10 @@ func TestRateLimitIs429NeverA503(t *testing.T) {
 	assert.Equal(t, "no-store", rec.Header().Get("Cache-Control"))
 	assert.Empty(t, f.explore.asked, "a refused request reads nothing")
 	assert.Contains(t, f.metricsText(t), `explore_rate_limited_total{scope="aggregate"} 1`)
+
+	// A refused method and a preflight are limited like any request.
+	assert.Equal(t, http.StatusTooManyRequests, f.do(http.MethodPost, Prefix+"/search?q=mcp").Code)
+	assert.Equal(t, http.StatusTooManyRequests, f.do(http.MethodOptions, Prefix+"/search").Code)
 
 	// A limiter that cannot answer admits (the shared one has already
 	// fallen back to the node's own buckets).

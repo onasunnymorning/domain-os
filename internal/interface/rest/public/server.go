@@ -181,8 +181,8 @@ func (s *Server) Handler() http.Handler {
 	return mux
 }
 
-// route wraps an endpoint with everything every request gets: the method
-// check, the rate limit, a deadline, the headers, the metrics and the one
+// route wraps an endpoint with everything every request gets: the rate
+// limit, the method check, a deadline, the headers, the metrics and the one
 // log line. name is one of a fixed set, so a request can never mint a
 // metric series.
 //
@@ -203,11 +203,20 @@ func (s *Server) route(name string, serve endpoint) http.Handler {
 
 		h := rec.Header()
 		h.Set("X-Content-Type-Options", "nosniff")
-		if origin := r.Header.Get("Origin"); origin != "" {
+		// The answer differs by Origin whenever any origin is allowed, and
+		// it says so on every response, with or without the header: a
+		// shared cache that kept an answer to a request without one would
+		// otherwise serve it, without the CORS header, to a browser.
+		if len(s.origins) > 0 {
 			h.Add("Vary", "Origin")
-			if s.origins[origin] {
+			if origin := r.Header.Get("Origin"); s.origins[origin] {
 				h.Set("Access-Control-Allow-Origin", origin)
 			}
+		}
+		// The limit comes before everything else, so that a refused method
+		// costs a network its tokens as an answered request does.
+		if !s.admit(rec, r) {
+			return
 		}
 		switch r.Method {
 		case http.MethodGet, http.MethodHead:
@@ -219,9 +228,6 @@ func (s *Server) route(name string, serve endpoint) http.Handler {
 		default:
 			h.Set("Allow", "GET, HEAD")
 			s.fail(rec, http.StatusMethodNotAllowed, "method_not_allowed", "Explore is read-only: only GET and HEAD are served")
-			return
-		}
-		if !s.admit(rec, r) {
 			return
 		}
 
