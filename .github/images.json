@@ -3,6 +3,7 @@
   { "name": "domain-os-worker",   "context": ".",          "file": "./cmd/workers/unified/Dockerfile" },
   { "name": "domain-os-epp",      "context": ".",          "file": "./Dockerfile.epp" },
   { "name": "domain-os-rdap",     "context": ".",          "file": "./Dockerfile.rdap" },
+  { "name": "domain-os-explore",  "context": ".",          "file": "./Dockerfile.explore" },
   { "name": "domain-os-whois",    "context": ".",          "file": "./cmd/whois/Dockerfile" },
   { "name": "domain-os-mcp",      "context": ".",          "file": "./Dockerfile.mcp" },
   { "name": "domain-os-frontend", "context": "./frontend", "file": "./frontend/Dockerfile" }

@@ -133,9 +133,10 @@ func TestInfraUsedByIsDerived(t *testing.T) {
 	// cmd/whois/whois.go) — they are Postgres consumers and need DB credentials.
 	// epp-server reads registrars' credentials at every login (ADR 0014).
 	// rdap-server reads registry state for every lookup (ADR 0020).
+	// explore-api reads the reference tables and limits by network (ADR 0029).
 	want := map[string][]string{
-		"postgresql": {"admin-api", "unified-worker", "epp-server", "rdap-server", "whois", "mcp-server"},
-		"redis":      {"admin-api", "epp-server", "rdap-server"},
+		"postgresql": {"admin-api", "unified-worker", "epp-server", "rdap-server", "explore-api", "whois", "mcp-server"},
+		"redis":      {"admin-api", "epp-server", "rdap-server", "explore-api"},
 		"temporal":   {"admin-api", "unified-worker"},
 		"s3":         {"admin-api", "unified-worker"},
 	}

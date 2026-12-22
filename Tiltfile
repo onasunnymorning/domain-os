@@ -56,6 +56,7 @@ if tilt_mode == 'docker':
     docker_build('gprins/domain-os-whois:'          + tag, '.', dockerfile='./cmd/whois/Dockerfile')
     docker_build('gprins/domain-os-epp:'     + tag, '.', dockerfile='Dockerfile.epp')
     docker_build('gprins/domain-os-rdap:'    + tag, '.', dockerfile='Dockerfile.rdap')
+    docker_build('gprins/domain-os-explore:' + tag, '.', dockerfile='Dockerfile.explore')
     docker_build('gprins/domain-os-worker:' + tag, '.', dockerfile='./cmd/workers/unified/Dockerfile')
     docker_build('gprins/domain-os-mcp:'     + tag, '.', dockerfile='Dockerfile.mcp')
 
@@ -72,6 +73,7 @@ if tilt_mode == 'docker':
     dc_resource('unified-worker',   labels=['app'],  resource_deps=['db', 'temporal'])
     dc_resource('epp-server',       labels=['app'],  auto_init=False)
     dc_resource('rdap-server',      labels=['app'],  auto_init=False)
+    dc_resource('explore-api',      labels=['app'],  auto_init=False)
     dc_resource('whois',            labels=['app'],  auto_init=False)
     dc_resource('mcp-server',       labels=['app'],  auto_init=False, resource_deps=['db'])
     dc_resource('admin-init',       labels=['init'], trigger_mode=TRIGGER_MODE_MANUAL, resource_deps=['admin-api'])
@@ -136,6 +138,16 @@ else:
         # needs privileges. The ops endpoint is on RDAP_OPS_PORT, 9701.
         serve_cmd=DOPPLER_NATIVE + ' ' + WITH_LOCAL_ROID + ' env RDAP_PORT=8443 RDAP_TLS_SELF_SIGNED=true RDAP_SERVER_NAME=localhost RDAP_BASE_URL=https://localhost:8443/ go run ./cmd/rdap',
         deps=['./internal', './pkg', './cmd/rdap'],
+        labels=['app'],
+        auto_init=False,
+    )
+
+    local_resource(
+        'explore-api',
+        # Plain HTTP on EXPLORE_PORT, 8090; the ops endpoint is on
+        # EXPLORE_OPS_PORT, 9702. It reads reference data only.
+        serve_cmd=DOPPLER_NATIVE + ' env EXPLORE_ALLOWED_ORIGINS=http://localhost:3000 go run ./cmd/api/explore',
+        deps=['./internal', './pkg', './cmd/api/explore'],
         labels=['app'],
         auto_init=False,
     )

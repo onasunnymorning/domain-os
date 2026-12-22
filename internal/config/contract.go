@@ -123,6 +123,15 @@ var serviceMetaRegistry = []serviceMeta{
 		Services:    []Service{ServiceRDAP},
 	},
 	{
+		ContractName: "explore-api",
+		Image:        "gprins/domain-os-explore",
+		Port:         8090,
+		Protocol:     "http",
+		// The ops port: readiness turns 503 while the node drains.
+		HealthCheck: &HealthCheck{Type: "http", Path: "/readyz", Port: 9702},
+		Services:    []Service{ServiceExplore},
+	},
+	{
 		ContractName: "whois",
 		Image:        "gprins/domain-os-whois",
 		Port:         43,
