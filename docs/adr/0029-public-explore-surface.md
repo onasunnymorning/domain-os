@@ -95,6 +95,15 @@ All four files add up to their `Totals` row.
 
 9. **Every number shown carries its source and its class of evidence.** A reported value links to the file version it came from; a calculated value names the method (decision 7); a peer says whether a person reviewed it. A shared link holds the selection, the month and where the visitor came from, and nothing they typed. When the published version is newer than the one a link was made against, the page shows the revision date.
 
+10. **The applications and the registrar directory keep what they said before, as periods.** Both are still replaced whole (ADR 0027 decision 5), and the tables their readers use are unchanged. Beside each is a history that the replacing transaction writes under the source's lock, before it deletes anything: `reference_gtld_application_observations` (application ID, the fields decision 2 makes public, `observed_at`, `last_observed_at`) and `iana_registrar_names` (IANA ID, name, status, `first_seen`, `last_seen`). A row is one state and the time it was seen in it, from the first upload or refresh that showed it to the last.
+
+    - *What a replacement adds is decided in one place*, `entities.PlanGTLDApplicationObservations` and `entities.PlanIANARegistrarNames`: a thing shown as the stored list had it only has the end of its open period moved; a thing that is new, changed, or back after a list without it opens a period; nothing is ever deleted. So an identical upload or an unchanged refresh adds no row, and a thing a later list drops keeps its periods, the last one ending where it was last seen.
+    - *The times are this installation's*: the upload time for applications (D7) and the fetch time for the registrar list. A fetch that found the list unchanged counts as a sighting.
+    - *An entry IANA marks `Reserved` is kept like any other*, as the directory keeps it.
+    - *A history is not extended backwards.* An upload older than the stored one, or a list fetched before the stored one was last fetched, is refused with `entities.ErrReferenceStale` and writes nothing (409 on the upload route). Only two writers at once can produce one. One at the same instant corrects the stored one.
+    - *What was stored before the history existed is not lost by the first replacement*: each stored row gets a period dated by its source's header in `reference_sets`.
+    - *Reading*: `repositories.GTLDApplicationHistoryRepository` and `repositories.IANARegistrarNameRepository`. A report row of a past month is shown under the name `entities.IANARegistrarNameIn` gives for that month, which also says whether a refresh saw that name then or it is only the nearest one known.
+
 ## What exists so far
 
 Written with this ADR, with no table, route, fetcher or page:
@@ -116,6 +125,11 @@ D3, D4 and D6 are not decided, nor is the rest of D7. The ADR stays Proposed unt
 | D6 | Applicants and operators have names and no identifiers. Are two records the same organisation? | Product | Only when the legal name is written identically; no grouping of companies. |
 | D7 | The 2026 applications stay an administrator's upload (ADR 0027: the site's `robots.txt` disallows its API). **Decided 2026-12-21: yes**, and Explore shows the upload time as the applications' age. Still open: who uploads, and how often. | Data | Unchanged from ADR 0027. |
 | D8 | Deactivated applications and replacement strings (1,169 of 2,783 applications were `Deactivated` on 2026-12-20): are they found by search? **Decided 2026-12-21: no.** They are left out of search, and reachable only by application ID, labelled with their status. | Product | As decided. |
+| H1 | Which change in an application is an observation? (decision 10) | Product | A change in a public field: string, U-label, applicant, type, status, processing stage. A change only in a label, a flag or the applicant's location is not one. |
+| H2 | An application or a registrar that a later list no longer has | Product | Not recorded as a state: its last period ends, and it opens a new one if it returns. "No longer listed" is read from a last sighting older than the stored list's time. |
+| H3 | Names and statuses from before the history existed | Data | Unknown. The history starts with what was stored at the first replacement after this release. A report month before that is shown under the earliest name known, marked as not seen then. Whether to load older names from another source is not decided. |
+| H4 | Refusing an upload or a list older than the stored one | Platform | Refused, where ADR 0027 stored an upload "whatever is there". It only happens to the loser of two writers at once. |
+| H5 | A registrar's RDAP address over time | Data | Not kept: only name and status are. |
 
 Also open, and smaller: where the original bytes are kept (object storage, or a column beside the file row); and which of the reasons a month can be unavailable the public API tells apart (not yet published, quarantined, withdrawn, unknown TLD). The comparison itself knows only that a report is missing or quarantined.
 
