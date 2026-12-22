@@ -56,3 +56,17 @@ export function listLabel(items: string[]): string {
 export function applicationStatus(application: { status: string; processingStage?: string }): string {
   return application.processingStage ? `${application.status}, ${application.processingStage}` : application.status;
 }
+
+/**
+ * A source file's address as a link: only an https address is one, and the
+ * host is the address's own, so a link never says it opens a site it does not.
+ */
+export function sourceLink(url?: string): { href: string; host: string } | undefined {
+  if (!url) return undefined;
+  try {
+    const parsed = new URL(url);
+    return parsed.protocol === 'https:' ? { href: parsed.href, host: parsed.hostname.replace(/^www\./, '') } : undefined;
+  } catch {
+    return undefined;
+  }
+}

@@ -37,10 +37,15 @@ export function useExploreApplication(id: string | undefined) {
   });
 }
 
+/** The cache entry of a comparison: the selection in order, and the month or null for "the latest they share". */
+export function exploreComparisonKey(tlds: string[], month?: string) {
+  return ['explore', 'comparison', tlds, month ?? null] as const;
+}
+
 /** The comparison of `tlds` in that order, for `month` or the latest month they share. */
 export function useExploreComparison(tlds: string[], month?: string, enabled: boolean = true) {
   return useQuery({
-    queryKey: ['explore', 'comparison', tlds, month ?? null],
+    queryKey: exploreComparisonKey(tlds, month),
     queryFn: ({ signal }) => exploreApi.comparison(tlds, month, signal),
     enabled: enabled && tlds.length > 0,
     staleTime: EXPLORE_STALE_MS,

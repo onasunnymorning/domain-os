@@ -257,6 +257,16 @@ describe('ExploreComparison', () => {
     expect(bar.entries()).toEqual([AUGUST]);
   });
 
+  it('asks the API once when it pins the month, not again for the same answer', async () => {
+    const api = exploreApiAnswers(answers);
+    const bar = addressBar(`/explore/compare?${BOTH}`);
+    renderExplore(<ExploreComparison />);
+
+    await waitFor(() => expect(bar.current()).toBe(AUGUST));
+    await ranking();
+    expect(asked(api)).toEqual([`/comparison?${BOTH}`]);
+  });
+
   it('copies the address of the view, month included', async () => {
     exploreApiAnswers(answers);
     addressBar(`${AUGUST}&from=${DEMO_APPLICATION_ID}`);
@@ -474,6 +484,25 @@ describe('ExploreComparison', () => {
     expect(alert).toHaveTextContent('Too many requests from your network.');
     expect(alert).toHaveTextContent('Try again in 4 seconds.');
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
+  });
+
+  it('counts the wait again when it is refused a second time with the same wait', async () => {
+    const user = userEvent.setup();
+    exploreApiAnswers({
+      [`/comparison?${BOTH}&month=2026-08`]: {
+        status: 429,
+        headers: { 'Retry-After': '1' },
+        body: { error: { code: 'rate_limited', message: 'rate limit exceeded; retry after 1s' } },
+      },
+    });
+    addressBar(AUGUST);
+    renderExplore(<ExploreComparison />);
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Try again in 1 second.');
+    await waitFor(() => expect(alert).toHaveTextContent('You can try again now.'), { timeout: 3000 });
+
+    await user.click(within(alert).getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Try again in 1 second.'));
   });
 
   it('sends the API only the selection and the month', async () => {

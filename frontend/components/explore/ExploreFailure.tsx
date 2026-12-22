@@ -22,7 +22,7 @@ interface ExploreFailureProps {
 export function ExploreFailure({ what, error, onRetry }: ExploreFailureProps) {
   if (isExploreApiError(error)) {
     if (error.code === 'rate_limited') {
-      return <RateLimited seconds={error.retryAfterSeconds} onRetry={onRetry} />;
+      return <RateLimited refusal={error} seconds={error.retryAfterSeconds} onRetry={onRetry} />;
     }
     if (error.code === 'not_configured') {
       return <DataRefusal what={what} reason="Explore is not set up for this installation." />;
@@ -49,12 +49,14 @@ function sentence(text: string): string {
  * opens when it is over. When the browser was not shown the header, the
  * notice says "a moment" and the visitor may try at once.
  */
-function RateLimited({ seconds, onRetry }: { seconds?: number; onRetry: () => void }) {
+function RateLimited({ refusal, seconds, onRetry }: { refusal: unknown; seconds?: number; onRetry: () => void }) {
   const [left, setLeft] = useState(seconds ?? 0);
 
+  // Each refusal starts its own wait, also when it names the same number of
+  // seconds as the one before it.
   useEffect(() => {
     setLeft(seconds ?? 0);
-  }, [seconds]);
+  }, [refusal, seconds]);
 
   useEffect(() => {
     if (left <= 0) return;

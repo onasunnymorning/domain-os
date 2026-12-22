@@ -26,6 +26,9 @@ export interface ComparisonView {
 /** ICANN's application IDs are capitals, digits and hyphens. Anything else in `from` is dropped. */
 const APPLICATION_ID = /^[A-Z0-9][A-Z0-9-]{0,39}$/;
 
+/** A month as the API takes it. Anything else in `month` is dropped, and the latest shared month is asked for. */
+const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
+
 export function applicationHref(applicationId: string): string {
   return `${EXPLORE_HOME}/applications/${encodeURIComponent(applicationId)}`;
 }
@@ -45,7 +48,7 @@ export function comparisonViewFromParams(params: URLSearchParams): ComparisonVie
   const from = params.get('from') ?? '';
   return {
     tlds,
-    ...(month ? { month } : {}),
+    ...(MONTH.test(month) ? { month } : {}),
     ...(APPLICATION_ID.test(from) ? { from } : {}),
   };
 }

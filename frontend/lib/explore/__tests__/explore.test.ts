@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { applicationHref, comparisonHref, comparisonViewFromParams, normaliseTLD } from '../address';
-import { applicationStatus, dateLabel, formatCount, listLabel, monthLabel, tldLabel } from '../format';
-import { withoutExploreQuery } from '../privacy';
+import { applicationStatus, dateLabel, formatCount, listLabel, monthLabel, sourceLink, tldLabel } from '../format';
+import { maskRecordedRequest, withoutExploreQuery } from '../privacy';
 import { isSearchable, searchText } from '../search';
 
 describe('the address of a comparison', () => {
@@ -22,6 +22,14 @@ describe('the address of a comparison', () => {
       'accountants',
       'accountant',
     ]);
+  });
+
+  it('drops a month that is not a month, so a bad link falls back to the latest month and can be left', () => {
+    for (const month of ['August', '2026-13', '2026-8', '2026-08-01']) {
+      expect(comparisonViewFromParams(new URLSearchParams({ tlds: 'accountants', month }))).toEqual({
+        tlds: ['accountants'],
+      });
+    }
   });
 
   it('is the bare page with nothing selected', () => {
@@ -106,5 +114,57 @@ describe('withoutExploreQuery', () => {
 
   it('leaves every other address as it is', () => {
     expect(withoutExploreQuery('https://api.example/domains?search=x')).toBe('https://api.example/domains?search=x');
+  });
+});
+
+describe('maskRecordedRequest', () => {
+  it('keeps nothing of an Explore request but its address without the query', () => {
+    const masked = maskRecordedRequest({
+      name: 'https://explore.example/public/v1/explore/search?q=zebra-secret-brand',
+      requestBody: 'anything',
+      responseBody: '{"applications":[{"application":{"string":"zebra-secret-brand"}}]}',
+    });
+    expect(masked).toEqual({
+      name: 'https://explore.example/public/v1/explore/search',
+      requestBody: undefined,
+      responseBody: undefined,
+    });
+    expect(JSON.stringify(masked)).not.toContain('zebra');
+  });
+
+  it('redacts a body of any other request that may hold a credential, as posthog-js does unasked', () => {
+    const masked = maskRecordedRequest({
+      name: 'https://api.example/registrars?search=x',
+      requestBody: '{"password":"hunter2"}',
+      responseBody: '{"access_token":"abc"}',
+    });
+    expect(masked.name).toBe('https://api.example/registrars?search=x');
+    expect(masked.requestBody).toBe('[redacted]');
+    expect(masked.responseBody).toBe('[redacted]');
+  });
+
+  it('leaves an ordinary body and a request without bodies alone', () => {
+    expect(maskRecordedRequest({ name: 'https://api.example/tlds', responseBody: '{"tlds":[]}' })).toEqual({
+      name: 'https://api.example/tlds',
+      requestBody: undefined,
+      responseBody: '{"tlds":[]}',
+    });
+  });
+});
+
+describe('sourceLink', () => {
+  it('is a link for an https address, named by its own host', () => {
+    expect(sourceLink('https://www.icann.org/sites/default/files/mir/accountant/accountant-transactions-202608.csv')).toEqual({
+      href: 'https://www.icann.org/sites/default/files/mir/accountant/accountant-transactions-202608.csv',
+      host: 'icann.org',
+    });
+    expect(sourceLink('https://mirror.example/a.csv')?.host).toBe('mirror.example');
+  });
+
+  it('is no link for anything else', () => {
+    expect(sourceLink('javascript:alert(1)')).toBeUndefined();
+    expect(sourceLink('http://icann.org/a.csv')).toBeUndefined();
+    expect(sourceLink('not an address')).toBeUndefined();
+    expect(sourceLink(undefined)).toBeUndefined();
   });
 });

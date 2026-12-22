@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
+import { useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, Check, CircleAlert, CircleCheck, Link2, Plus, X } from 'lucide-react';
 import { InlineSelect, MetricStat } from '@/components/editorial';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -29,7 +30,7 @@ import {
   type ComparisonView,
 } from '@/lib/explore/address';
 import { formatCount, listLabel, monthLabel, tldLabel } from '@/lib/explore/format';
-import { useExploreApplication, useExploreComparison } from '@/lib/hooks/useExplore';
+import { exploreComparisonKey, useExploreApplication, useExploreComparison } from '@/lib/hooks/useExplore';
 
 const microLabel = 'font-sans text-[11px] font-semibold uppercase tracking-wider text-muted-foreground';
 const linkClass =
@@ -51,6 +52,7 @@ const linkClass =
 export function ExploreComparison() {
   const params = useSearchParams();
   const router = useRouter();
+  const queryClient = useQueryClient();
   const address = params.toString();
   const view = useMemo(() => comparisonViewFromParams(new URLSearchParams(address)), [address]);
 
@@ -66,9 +68,12 @@ export function ExploreComparison() {
   // link that gets copied keeps meaning this month after a newer one appears.
   useEffect(() => {
     if (!view.month && answeredMonth) {
+      // The answer is the same one the address with the month would get, so
+      // it is kept under that address too and the API is not asked twice.
+      queryClient.setQueryData(exploreComparisonKey(view.tlds, answeredMonth), answered);
       router.replace(comparisonHref({ ...view, month: answeredMonth }), { scroll: false });
     }
-  }, [view, answeredMonth, router]);
+  }, [view, answeredMonth, answered, router, queryClient]);
 
   const go = (next: ComparisonView) => router.push(comparisonHref(next), { scroll: false });
 

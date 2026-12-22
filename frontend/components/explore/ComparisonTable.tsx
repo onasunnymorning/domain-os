@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { ExternalLink } from 'lucide-react';
 import type { ExploreComparisonComplete, ExploreComparisonRow } from '@/lib/api/explore';
-import { formatCount, monthLabel, tldLabel } from '@/lib/explore/format';
+import { formatCount, monthLabel, sourceLink, tldLabel } from '@/lib/explore/format';
 import { cn } from '@/lib/utils';
 
 /** Rows shown before the visitor asks for all of them. */
@@ -28,7 +28,7 @@ export function ComparisonTable({ comparison }: { comparison: ExploreComparisonC
   const [all, setAll] = useState(false);
   const rows = all ? comparison.rows : comparison.rows.slice(0, FIRST_ROWS);
   const month = monthLabel(comparison.month);
-  const sources = new Map(comparison.coverage.map((c) => [c.tld, c.source?.sourceUrl]));
+  const sources = new Map(comparison.coverage.map((c) => [c.tld, sourceLink(c.source?.sourceUrl)]));
 
   return (
     <div className="flex flex-col gap-3">
@@ -57,17 +57,17 @@ export function ComparisonTable({ comparison }: { comparison: ExploreComparisonC
                 Share
               </th>
               {comparison.selection.map((tld) => {
-                const url = sources.get(tld);
+                const source = sources.get(tld);
                 return (
                   <th key={tld} scope="col" className={cn(th, 'text-right normal-case')}>
                     <span className="inline-flex items-center justify-end gap-1.5">
                       <span className="font-mono text-xs tracking-normal">{tldLabel(tld)}</span>
-                      {url && (
+                      {source && (
                         <a
-                          href={url}
+                          href={source.href}
                           target="_blank"
                           rel="noopener noreferrer"
-                          aria-label={`Source report for ${tldLabel(tld)}, ${month} (opens icann.org)`}
+                          aria-label={`Source report for ${tldLabel(tld)}, ${month} (opens ${source.host})`}
                           className="rounded-sm text-muted-foreground hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                         >
                           <ExternalLink aria-hidden="true" className="size-3" />
