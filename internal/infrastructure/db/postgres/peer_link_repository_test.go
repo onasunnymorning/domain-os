@@ -3,6 +3,7 @@ package postgres
 import (
 	"context"
 	"fmt"
+	"os"
 	"sync"
 	"testing"
 	"time"
@@ -10,6 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/onasunnymorning/domain-os/internal/infrastructure/reference"
 	"github.com/onasunnymorning/domain-os/pkg/domain/entities"
 )
 
@@ -243,4 +245,39 @@ func TestPeerLinkRepository_ConcurrentReplace(t *testing.T) {
 		require.NoError(t, err)
 		assert.Len(t, own, 1, "writer %d's own subject", i)
 	}
+}
+
+// The ticket's acceptance against the real table: the pilot file, read by
+// the real parser and stored, gives .accounting two peers with evidence and
+// differences, and storing it again writes nothing.
+func TestPeerLinkRepository_PilotFile(t *testing.T) {
+	tx := getTestDB().Begin()
+	defer tx.Rollback()
+	ctx := context.Background()
+	repo := NewPeerLinkRepository(tx)
+	require.NoError(t, deleteAll(tx, &PeerLinkRecord{}))
+
+	body, err := os.ReadFile("../../reference/testdata/explore-peer-links-pilot.json")
+	require.NoError(t, err)
+	file, err := reference.ParsePeerLinkFile(body, time.Date(2026, 12, 21, 12, 0, 0, 0, time.UTC))
+	require.NoError(t, err)
+
+	accounting := peerSubject(t, "application", "GEL2647T-T42189")
+	replaced, err := repo.ReplaceReviewed(ctx, file.Subjects)
+	require.NoError(t, err)
+	assert.Equal(t, []entities.PeerLinksReplaced{{Subject: accounting, Stored: 2}}, replaced)
+
+	links, err := repo.ListBySubject(ctx, accounting)
+	require.NoError(t, err)
+	require.Equal(t, []string{"accountant", "accountants"}, peersOf(links))
+	for i, l := range links {
+		assert.True(t, l.Same(file.Subjects[0].Links[i]), "peer %s is read back as the file has it", l.PeerTLD)
+		assert.NotEmpty(t, l.Evidence)
+		assert.NotEmpty(t, l.Differences)
+		assert.NotEmpty(t, l.Matching)
+	}
+
+	replaced, err = repo.ReplaceReviewed(ctx, file.Subjects)
+	require.NoError(t, err)
+	assert.Equal(t, []entities.PeerLinksReplaced{{Subject: accounting, Unchanged: 2}}, replaced)
 }
