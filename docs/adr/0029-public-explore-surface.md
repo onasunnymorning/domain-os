@@ -162,6 +162,44 @@ D3, D4 and D6 are not decided, nor is the rest of D7. The ADR stays Proposed unt
 
 Also open, and smaller: which of the reasons a month can be unavailable the public API tells apart (not yet published, quarantined, withdrawn, unknown TLD). The comparison itself knows only that a report is missing or quarantined; `entities.RegistryReportCoverage` gives the service the state behind a missing one. And three cases the store leaves as they are, which the fetcher does not change and the administrator's routes still have to decide: a registry that goes back to bytes it published before (the old version stays superseded until the newer one is withdrawn), a version read by an older parser (the same bytes stored again are not read again, whatever parser version they come with), and a version quarantined for an ID the directory did not have yet (it stays quarantined when the directory catches up, since the same bytes are not read twice).
 
+## Peer links
+
+Written for plan ticket T6, with the table, the administrator's upload and the pilot file. It is part of what this ADR proposes, and is set apart from the numbered decisions only so that it does not move them.
+
+**A peer link says that a delegated gTLD resembles a subject, and why.** A subject is an application of the 2026 round, by its application ID, or a string, by its A-label (every application for it, and the TLD it becomes). There is one link per subject and peer (`reference_peer_links`, keyed by both). A link carries what matches and what differs, each as a list of one-line statements, and its evidence: where the statements come from, and what was not checked. `entities.PeerLink` is the one definition (INV-08), and a subject is never its own peer. A link suggests a comparison and decides nothing (ADR 0027 decision 2).
+
+**A link is reviewed or inferred, and says which.**
+
+| Origin | Comes from | Review state |
+|---|---|---|
+| `reviewed` | A peer file a person wrote and stands behind. | `approved`, or `rejected` for a TLD the reviewer says is not a peer, kept so that the suggestion is not made again. Always with the reviewer, the time of the review and evidence; an approved one says at least one thing that matches. |
+| `inferred` | A rule. No rule exists yet. | `pending` until a person has looked at it, with no reviewer; then `approved` or `rejected`, with one. |
+
+Explore shows a visitor approved links only, each with whether a person reviewed it (decision 9). Of a link, the peer, what matches, what differs and the origin are on the public list of decision 2. The reviewer's name is not, nor is a pending or rejected link. Whether the evidence text is shown is open (P2 below).
+
+**Who may upload.** A reviewed peer file is uploaded to the admin API by a caller with `registry:policy:admin`, the permission that uploads the 2026 round applications (ADR 0027 decision 4), at `POST /reference/peer-links`. Listing a subject's links, `GET /reference/peer-links`, needs the same permission, unlike the other reference reads: it shows the reviewer and links nobody approved. Nothing is fetched, and there is no public route.
+
+**The file** is JSON, `explore-peer-links/1`: who reviewed it and when, then the subjects, each with its peers (`internal/infrastructure/reference/peer_links.go` has the layout). JSON and not CSV, because what matches and what differs are lists, and a list in a CSV cell needs a second syntax. One reviewer and one date per file: a file is one review.
+
+- For each subject the file names, its links take the place of the reviewed links stored for that subject. Subjects it does not name are left alone, and so is an inferred link for a peer the file does not have. A reviewed link overwrites an inferred one for the same peer.
+- A subject with an empty list of peers is a statement: the reviewer found none, and its reviewed links are removed. A subject without the list at all is refused, so that leaving it out removes nothing.
+- Uploading the same file again writes nothing: a link stored as the file has it is not touched.
+- One invalid link refuses the whole file, and the refusal names the subject and the peer by their place in it. So does a field the format does not have, so that a misspelt `differences` is not a link without any.
+- The file is stored in one transaction under a lock per subject, so two files that name one subject are stored one after the other and never mixed.
+- An application ID that is not among the stored applications, and a peer that the stored `gtlds.json` does not have, are returned as notes and refuse nothing: the file may be ahead of the data, and nothing is shown for a subject or a peer the data lacks. One thing the stored data does refuse: an application listed with its own string as a peer.
+
+**The pilot file** is `internal/infrastructure/reference/testdata/explore-peer-links-pilot.json`: `.accounting` (`GEL2647T-T42189`) with `.accountants` and `.accountant`. Two things about it are not established, and `PROVENANCE.md` beside it says so: nobody has read either registry's registration policy, so "open registration" is not among what matches, and no person has reviewed its wording.
+
+Open, for peer links:
+
+| # | Question | Whose | Default the code assumes until then |
+|---|---|---|---|
+| P1 | Is registration open to anyone in `.accountants` and `.accountant`, as the plan for the demonstration assumed? | Data, product | Not claimed. Each pilot link names it as not checked. |
+| P2 | Is a link's evidence shown to a visitor, or only what matches and what differs? | Product | Not on the public list; the admin API returns it. |
+| P3 | The reviewer is whoever the file names; the caller who uploaded it is not recorded. Is that enough? | Platform | Yes for the pilot. Reference sources write no events (ADR 0027 decision 8). |
+| P4 | Does an application also get the links of its string? | Product | The store keeps the two subjects apart and lists one at a time; the public service decides whether to show both. |
+| P5 | Who reviews the pilot file's wording before it is uploaded anywhere that publishes? | Product | Nobody has. Its `reviewedBy` says so. |
+
 ## Consequences
 
 - A second public binary to deploy, limit and watch, beside RDAP. It has no SLA.

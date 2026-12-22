@@ -1,0 +1,45 @@
+{
+  "format": "explore-peer-links/1",
+  "reviewedBy": "Product, decision D2 of 2026-12-21 (choice of peers only; the wording is a draft no person has reviewed)",
+  "reviewedAt": "2026-12-21",
+  "notes": "Pilot file for Explore's first demonstration (ADR 0029). See PROVENANCE.md beside this file. Before it is uploaded to an installation that publishes anything: have a person review the statements below, check each registry's registration policy, and put that person's name in reviewedBy.",
+  "subjects": [
+    {
+      "kind": "application",
+      "id": "GEL2647T-T42189",
+      "peers": [
+        {
+          "tld": "accountants",
+          "state": "approved",
+          "matching": [
+            "Names the same profession as .accounting: accountancy",
+            "English word in ASCII built on the same stem, \"account\"",
+            "A delegated gTLD with monthly per-registrar reports published by ICANN"
+          ],
+          "differences": [
+            "Names the practitioners, in the plural; .accounting names the practice",
+            "Operated by Binky Moon, LLC; the applicant for .accounting is Glass Emotion, LLC",
+            "Delegated on 2014-05-07; .accounting is an application of the 2026 round and is not delegated"
+          ],
+          "evidence": "Operator and delegation date: ICANN's gtlds.json, read on 2026-12-20. Applicant, application ID and status (Active, the only application for the string): ICANN's 2026 round applications export, read on 2026-12-19. Reports: the transactions reports for July and August 2026, fetched on 2026-12-21, report 1,796 and 1,807 domains.\nNot checked: the registry's registration policy. The plan for the demonstration assumed that registration is open to anyone in this TLD; nobody has read the policy, so that is not listed as something that matches. Not checked: whether the operator and the applicant are related companies."
+        },
+        {
+          "tld": "accountant",
+          "state": "approved",
+          "matching": [
+            "Names the same profession as .accounting: accountancy",
+            "English word in ASCII built on the same stem, \"account\"",
+            "A delegated gTLD with monthly per-registrar reports published by ICANN"
+          ],
+          "differences": [
+            "Names one practitioner, in the singular; .accounting names the practice",
+            "Operated by dot Accountant Limited; the applicant for .accounting is Glass Emotion, LLC",
+            "Delegated on 2015-03-25; .accounting is an application of the 2026 round and is not delegated",
+            "The registry operator holds domains as its own registrar: 97 of the 1,621 reported for August 2026 are under IANA ID 9998"
+          ],
+          "evidence": "Operator and delegation date: ICANN's gtlds.json, read on 2026-12-20. Applicant, application ID and status (Active, the only application for the string): ICANN's 2026 round applications export, read on 2026-12-19. Reports: the transactions reports for July and August 2026, fetched on 2026-12-21, report 1,476 and 1,621 domains.\nNot checked: the registry's registration policy. The plan for the demonstration assumed that registration is open to anyone in this TLD; nobody has read the policy, so that is not listed as something that matches. Not checked: whether the operator and the applicant are related companies."
+        }
+      ]
+    }
+  ]
+}
