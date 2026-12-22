@@ -139,3 +139,64 @@ func TestLoadReference_PublicSuffixList(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "https://mirror.example/psl.dat", cfg.PublicSuffixListURL)
 }
+
+func TestLoadReference_RegistryReports(t *testing.T) {
+	for _, name := range []string{"ICANN_REGISTRY_REPORTS_URL", "ICANN_REGISTRY_REPORTS_CONTACT", "ICANN_REGISTRY_REPORTS_SPACING", "ICANN_REGISTRY_REPORTS_INTERVAL"} {
+		t.Setenv(name, "")
+	}
+	cfg, err := LoadReference()
+	require.NoError(t, err)
+	assert.Equal(t, DefaultICANNRegistryReportsURL, cfg.RegistryReportsURL)
+	assert.Empty(t, cfg.RegistryReportsContact, "no contact is sent unless the installation sets one")
+	assert.Equal(t, 10*time.Second, cfg.RegistryReportsSpacing)
+	assert.Equal(t, 7*24*time.Hour, cfg.RegistryReportsInterval)
+
+	t.Setenv("ICANN_REGISTRY_REPORTS_URL", "off")
+	t.Setenv("ICANN_REGISTRY_REPORTS_CONTACT", " mailto:ops@registry.example ")
+	t.Setenv("ICANN_REGISTRY_REPORTS_SPACING", "30s")
+	t.Setenv("ICANN_REGISTRY_REPORTS_INTERVAL", "24h")
+	cfg, err = LoadReference()
+	require.NoError(t, err)
+	assert.Empty(t, cfg.RegistryReportsURL, "off disables the source")
+	assert.Equal(t, "mailto:ops@registry.example", cfg.RegistryReportsContact)
+	assert.Equal(t, 30*time.Second, cfg.RegistryReportsSpacing)
+	assert.Equal(t, 24*time.Hour, cfg.RegistryReportsInterval)
+}
+
+func TestParseRegistryReportsSpacing(t *testing.T) {
+	// The spacing is raised and never lowered: ICANN's robots.txt asks for
+	// ten seconds, and no setting gets a request out sooner.
+	for raw, want := range map[string]time.Duration{"1s": 10 * time.Second, "9999ms": 10 * time.Second, "0": 10 * time.Second, "-1m": 10 * time.Second, "soon": 10 * time.Second, "1h": 5 * time.Minute} {
+		d, err := parseRegistryReportsSpacing(raw)
+		assert.Error(t, err, raw)
+		assert.Equal(t, want, d, raw)
+	}
+	for raw, want := range map[string]time.Duration{"": 10 * time.Second, "10s": 10 * time.Second, "5m": 5 * time.Minute} {
+		d, err := parseRegistryReportsSpacing(raw)
+		assert.NoError(t, err, raw)
+		assert.Equal(t, want, d, raw)
+	}
+}
+
+func TestParseRegistryReportsInterval(t *testing.T) {
+	d, err := parseRegistryReportsInterval("1h")
+	assert.Error(t, err)
+	assert.Equal(t, MinRegistryReportsInterval, d)
+	d, err = parseRegistryReportsInterval("weekly")
+	assert.Error(t, err)
+	assert.Equal(t, DefaultRegistryReportsInterval, d)
+	d, err = parseRegistryReportsInterval("720h")
+	assert.NoError(t, err)
+	assert.Equal(t, 720*time.Hour, d)
+}
+
+func TestParseRegistryReportsContact(t *testing.T) {
+	for _, raw := range []string{"ops team", "(ops)", "ops\r\nX-Injected: 1", "öps@registry.example", `ops\`, string(make([]byte, 201))} {
+		contact, err := parseRegistryReportsContact(raw)
+		assert.Error(t, err, "%q", raw)
+		assert.Empty(t, contact, "%q", raw)
+	}
+	contact, err := parseRegistryReportsContact("https://registry.example/about-our-bot")
+	assert.NoError(t, err)
+	assert.Equal(t, "https://registry.example/about-our-bot", contact)
+}

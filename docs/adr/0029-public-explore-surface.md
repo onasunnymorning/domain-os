@@ -6,7 +6,7 @@
 - **Amends:** [ADR 0027](0027-ecosystem-reference-data.md) decision 4 (who may read reference data) and, for one source, decision 5 (how a source is replaced)
 - **Relates to:** [ADR 0020](0020-rdap-server-architecture.md) (the separate read-only binary this copies), [ADR 0021](0021-rdap-publication-and-redaction.md) (publication decided field by field, before serialisation), [ADR 0022](0022-rdap-access-policies.md) (rate limits for an anonymous service), [ADR 0028](0028-registrar-directory-and-connection.md) (the IANA registrar directory), [ADR 0018](0018-where-configuration-lives.md) (where its settings go), [ADR 0010](0010-database-migrations.md) (the tables are additive)
 
-This ADR is **Proposed**. Decisions 4 to 7 are what the first code was written against, and the rest describe what is still to be built; the list under [Open](#open) has to be settled before it is accepted, and nothing public ships before that.
+This ADR is **Proposed**. Decisions 4 to 8 are what the first code was written against, and the rest describe what is still to be built; the list under [Open](#open) has to be settled before it is accepted, and nothing public ships before that.
 
 ## Context
 
@@ -49,7 +49,7 @@ All four files add up to their `Totals` row.
 
 3. **Nothing public reads a publisher on a request path, and no protocol path reads Explore's data.** ADR 0027 decisions 1, 2 and 7 hold unchanged. The worker fetches; the public binary reads what is stored. Explore's numbers decide nothing in the registry: they are shown to a visitor and applied to nothing.
 
-4. **A monthly report is stored as versioned files, not replaced whole.** This is the one source for which ADR 0027 decision 5 does not hold. One row per file received, keyed by TLD, month, kind and the SHA-256 of its bytes, with a version number per TLD, month and kind, where it was fetched from and when, and which parser read it. The original bytes are kept, so any number shown can be reproduced. A file is in one of four states:
+4. **A monthly report is stored as versioned files, not replaced whole.** This is the one source for which ADR 0027 decision 5 does not hold. One row per file received, keyed by TLD, month, kind and the SHA-256 of its bytes, with a version number per TLD, month and kind, where it was fetched from and when, and which parser read it. The original bytes are kept, so any number shown can be reproduced: in Postgres, in a table of their own beside the file rows (`reference_registry_report_originals`), written in the transaction that stores the version. A file is in one of four states:
 
    | State | Means |
    |---|---|
@@ -58,7 +58,7 @@ All four files add up to their `Totals` row.
    | `superseded` | Was published; a later valid version took its place. Kept. |
    | `withdrawn` | Was published; an administrator took it back, which republishes its predecessor in the same transaction, or leaves the month with none. |
 
-   Receiving the same bytes again is a no-op. Different bytes for a month that is published are a new version: if valid it becomes `published` and the old one `superseded`, in one transaction; if not, it is `quarantined` and the published version stands. A failed fetch changes nothing. Each registrar's row is stored against its file, so a month's facts are always those of exactly one file.
+   Receiving the same bytes again is a no-op, whatever state the version with those bytes has come to: a withdrawn file fetched again stays withdrawn, and a superseded one does not come back. Different bytes for a month that is published are a new version: if valid it becomes `published` and the old one `superseded`, in one transaction; if not, it is `quarantined` and the published version stands. A failed fetch changes nothing. Each registrar's row is stored against its file, so a month's facts are always those of exactly one file. The predecessor of a withdrawn version is the version it superseded, and is published again with the time of the withdrawal as its publication time. Which state a version may leave, and for which, is decided by `entities.RegistryReportFile` (INV-08); every write for one TLD, month and kind is one transaction under an advisory lock for that report.
 
 5. **What a valid report is.** The parser (`internal/infrastructure/reference/registry_transactions.go`) and the constructor it ends in (`entities.NewRegistryTransactionsReport`, INV-08) are the one definition.
 
@@ -91,7 +91,16 @@ All four files add up to their `Totals` row.
 
    A share is carried as the two counts it is made of and rounded in one place, to two decimals half up; its JSON carries the rounded value beside the counts, so a page shows it and does not divide. Rounded shares need not add up to 100.00%. An unavailable comparison is serialised without any count, so that a number that was never calculated cannot be read as a reported zero.
 
-8. **The fetcher is a polite client.** ADR 0027 decision 7 applies with this source's own number: one request at a time and never less than ten seconds apart, which is the crawl delay ICANN's `robots.txt` asks for, in a worker activity that heartbeats and resumes. A 404 for a month that is not yet published is an expected answer, not a failure. The source gets a URL setting with ICANN's address as its default and `off` to disable it (ADR 0018).
+8. **The fetcher is a polite client.** ADR 0027 decision 7 applies with this source's own number: one request at a time and never less than ten seconds apart, which is the crawl delay ICANN's `robots.txt` asks for, and never on a request path.
+
+   - *The spacing is kept where the request is made, not by whoever calls.* The fetcher (`reference.RegistryReports`) holds a turn from before a request until the spacing after it has passed: its own process's, and a session-level advisory lock in Postgres (`postgres.RegistryReportFetchGate`) that every worker of the installation takes. Two runs at once, on one worker or on several, are therefore spaced like one. A request that fails, or that answers 404, is a request, and the next one keeps its distance from it too. The pause is not cut short when the caller gives up.
+   - *The spacing can be raised and never lowered.* `ICANN_REGISTRY_REPORTS_SPACING` is read as at least ten seconds and at most five minutes; the fetcher applies the same floor to whatever it is given (`entities.RegistryReportFetchSpacing`).
+   - *What comes back is one of four things.* A 404 is `entities.ErrRegistryReportNotPublished`: the expected answer for a month ICANN has not published yet, not a failure, and nothing is stored. Any other status but 200, and a request that gets no answer, is a failed fetch. A body over `entities.RegistryReportMaxBytes`, or one the parser refuses (decision 5), is refused: it gets no version. Anything else is a report, kept byte for byte as received and stored as decision 4 says. In every case but the last what is published stands.
+   - *It says who it is.* The `User-Agent` names the client, and carries how to reach whoever runs the installation when `ICANN_REGISTRY_REPORTS_CONTACT` is set. It is never taken from anywhere else, and unset sends none.
+   - *One workflow, run two ways.* `refresh-registry-reports` plans in one activity and then runs one activity per report, one after the other, so a run that is interrupted goes on at the report it had reached. On its schedule (`ICANN_REGISTRY_REPORTS_INTERVAL`, a week by default) it asks for what is due: for every TLD that has a report stored, the months after the latest one stored, and it stops a TLD at its first month that is not stored, whether that month is not published yet, failed or was refused, so that no month is left behind a later one. Launched with TLDs and a month range it is the backfill, of at most 500 reports. One report's outcome never stops the others; a run in which a request failed or a file was refused fails at the end, so that it is seen.
+   - *A report is not read against an empty directory.* With no registrar in `iana_registrars` every registrar would be unidentified and every report quarantined (decision 6), and bytes are read once. A run that has reports to ask for fails before it asks for anything; a scheduled run with nothing due ends well whatever the directory holds.
+
+   The source has a URL setting with ICANN's address as its default and `off` to disable it (ADR 0018), `ICANN_REGISTRY_REPORTS_URL`. The schedule exists on every installation and asks for nothing where the source is off.
 
 9. **Every number shown carries its source and its class of evidence.** A reported value links to the file version it came from; a calculated value names the method (decision 7); a peer says whether a person reviewed it. A shared link holds the selection, the month and where the visitor came from, and nothing they typed. When the published version is newer than the one a link was made against, the page shows the revision date.
 
@@ -106,11 +115,16 @@ All four files add up to their `Totals` row.
 
 ## What exists so far
 
-Written with this ADR, with no table, route, fetcher or page:
+Written with this ADR, with no public route and no page:
 
 - `pkg/domain/entities/registry_report.go`: `ReportMonth`, the row classes, `RegistryTransactionsReport` and its constructor.
 - `internal/infrastructure/reference/registry_transactions.go`: the parser, tested against the four real files (`testdata/`, provenance in `PROVENANCE.md`), which reconcile to ICANN's reported totals of 1,796 and 1,807 for `.accountants` and 1,476 and 1,621 for `.accountant`.
 - `pkg/domain/entities/explore_comparison.go`: `NewExploreComparison`, tested against the synthetic acceptance fixture of the product brief and against the real files.
+
+- `pkg/domain/entities/registry_report_file.go`: a file version, its four states and the moves between them, and coverage per TLD and month.
+- `internal/infrastructure/db/postgres/registry_report_repository.go` behind `repositories.RegistryReportRepository`: the three tables of decision 4 (`reference_registry_report_files`, `reference_registrar_month_facts`, `reference_registry_report_originals`), store, withdraw, the published reports of a month as `NewExploreComparison` takes them, and coverage. Tested against Postgres with the brief's correction scenario and the four real files.
+- `internal/infrastructure/reference/registry_reports.go` behind `interfaces.RegistryReportFetcher`: the fetcher of decision 8, with the gate that spaces it across workers in `internal/infrastructure/db/postgres/registry_report_gate.go`.
+- `services.RegistryReportService` behind `interfaces.RegistryReportService`, the activities `PlanRegistryReports` and `FetchRegistryReport`, the workflow `RefreshRegistryReports` with its schedule `refresh-registry-reports`, and the backfill as a launch of that workflow (`POST /workflows/launch`, type `refresh-registry-reports`, with `tlds`, `from` and `to`). Tested against a server that answers as ICANN does, with an injected clock: the demo backfill stores four published versions with ICANN's reported totals, a second run stores none, and no two requests are less than ten seconds apart. No request has been made to ICANN by this code.
 
 The first demonstration is decided: the application for `.accounting` (`GEL2647T-T42189`), with `.accountants` and `.accountant` as its peers, for July and August 2026.
 
@@ -131,14 +145,29 @@ D3, D4 and D6 are not decided, nor is the rest of D7. The ADR stays Proposed unt
 | H4 | Refusing an upload or a list older than the stored one | Platform | Refused, where ADR 0027 stored an upload "whatever is there". It only happens to the loser of two writers at once. |
 | H5 | A registrar's RDAP address over time | Data | Not kept: only name and status are. |
 
-Also open, and smaller: where the original bytes are kept (object storage, or a column beside the file row); and which of the reasons a month can be unavailable the public API tells apart (not yet published, quarantined, withdrawn, unknown TLD). The comparison itself knows only that a report is missing or quarantined.
+**Where the original bytes are kept: decided 2026-12-21, in Postgres.** The worker does have object storage (the S3 client behind `interfaces.ObjectStore`), and it was not used. A version and its bytes are then one transaction, so a version never exists without its original or the other way round; no bucket has to be added to the deployment contract and kept free of an expiry rule for data that is never deleted; and a backup of the database is a backup of the evidence. The bytes are in their own table, not in a column of the file row, so that no read of the versions carries them and the public binary's role (decision 1) is not granted them: an original holds all 39 columns, and only `total-domains` is public (decision 2). At the pilot's size this is at most about 120 MB before compression. It is worth asking again if Explore comes to hold every gTLD's reports: about 1,200 TLDs over 24 months is some 29,000 files.
+
+**What the fetcher decided, and what it left: 2026-12-21.** These were not in the plan and are the first things to look at again.
+
+| # | Question | What the code does until it is answered |
+|---|---|---|
+| F1 | Which TLDs does the schedule follow? | Those with a transactions report stored: a backfill starts a TLD, the schedule keeps it current. No setting and no table names them. Once peer links exist (the reviewed peers of an application), they are the better answer: a peer added there would then be fetched without anyone launching a backfill. |
+| F2 | Who notices that a registry restated a month? | Nobody, by schedule. The scheduled run asks only for months after the latest one stored. A restated month is found by running the backfill over it again, which costs one request a report and stores a new version only when the bytes differ. Whether a rolling window of recent months should be asked for again on the schedule is open; it multiplies the requests. |
+| F3 | A registry that never publishes one month | The schedule stops a TLD at its first month that is not published, so that a TLD three months behind costs one request a run and not three. A month that never comes stalls that TLD until a backfill stores a later one. |
+| F4 | Where is an outcome that stores nothing recorded? | Only in the run: `not_published`, `refused` and `failed` are in the workflow's result and its `progress` query, kept as long as Temporal keeps the run. A refused file leaves no row, so "expected and not received" cannot be read from the tables alone. The operations view (coverage, last refresh, alerts) will need either to read the runs or a small table of attempts; that is its decision. |
+| F5 | Must an installation that fetches say who it is? | No: `ICANN_REGISTRY_REPORTS_CONTACT` is optional and unset sends a `User-Agent` with no contact. A public deployment should set one; whether the worker should refuse to fetch without it is open. |
+| F6 | Who may launch a backfill? | Whoever may call the admin API's `/workflows/launch`, as for every other workflow launched there. ADR 0027 asks `registry:policy:admin` for refreshing a source by hand; the launch route asks for no permission of its own. |
+| F7 | A connection pooler between the worker and Postgres | The gate is a session-level advisory lock on a connection held through a request and its spacing. Behind a pooler in transaction mode it would not hold, and only each process's own spacing would. The migration lock already needs a real session, so this adds no new requirement. |
+| F8 | A run that fails | A run with a failed request or a refused file ends as failed in Temporal, after asking for everything else; a quarantined file and a month not yet published do not fail it. Whether a quarantine should also raise something is for the operations work. |
+
+Also open, and smaller: which of the reasons a month can be unavailable the public API tells apart (not yet published, quarantined, withdrawn, unknown TLD). The comparison itself knows only that a report is missing or quarantined; `entities.RegistryReportCoverage` gives the service the state behind a missing one. And three cases the store leaves as they are, which the fetcher does not change and the administrator's routes still have to decide: a registry that goes back to bytes it published before (the old version stays superseded until the newer one is withdrawn), a version read by an older parser (the same bytes stored again are not read again, whatever parser version they come with), and a version quarantined for an ID the directory did not have yet (it stays quarantined when the directory catches up, since the same bytes are not read twice).
 
 ## Consequences
 
 - A second public binary to deploy, limit and watch, beside RDAP. It has no SLA.
 - Reference data has two readers with different rules. The allowlist is the only thing between a new column and the public, which is why it is a test and not a convention.
 - Report files accumulate: about 390 files for 30 peers over 13 months, a few hundred kilobytes each at most. Nothing is deleted, by design.
-- The worker makes requests to `www.icann.org` for this source at one every ten seconds: about 65 minutes for that backfill, then a handful a month per TLD. Deployments with egress rules need to allow it or set the source to `off`.
+- The worker makes requests to `www.icann.org` for this source at one every ten seconds: about 65 minutes for that backfill, then about one a week per TLD, and one more for each month ICANN has published since. A worker holds one database connection of its pool through each request and the spacing after it. Deployments with egress rules need to allow it or set the source to `off`.
 - Explore is three months behind by construction: ICANN publishes a month's reports three months later. The month is always shown.
 - A registry can restate a month. The old version is kept and the page says when the number changed.
 - A registrar's name in a report is the registry's spelling and differs between registries ("Key-Systems, LLC", "Key-Systems LLC"). The name shown comes from the directory, by IANA ID; the reported name is kept as evidence.

@@ -197,6 +197,22 @@ func GetWorkflowRegistry() []WorkflowMeta {
 			docFile: "refreshReferenceData.doc.md",
 		},
 		{
+			Key:          "refresh-registry-reports",
+			Name:         "Refresh Registry Reports",
+			Description:  "Fetches ICANN's monthly per-registrar reports, one request at a time and at least ten seconds apart, and stores each file as a version: published, or quarantined when it does not add up. On the schedule it asks for the months that are due for the TLDs that already have a report; launched with TLDs and a month range it is the backfill (ADR 0029)",
+			Queue:        temporal.QueueScheduled,
+			Category:     "data",
+			Tags:         []string{"data", "reference", "icann", "explore"},
+			Scheduled:    true,
+			ScheduleInfo: "Every ICANN_REGISTRY_REPORTS_INTERVAL (default 168h)",
+			ScheduleID:   "refresh-registry-reports",
+			Steps: []WorkflowStep{
+				{Key: "plan-registry-reports", Label: "Plan (the selection given, or the months due for the TLDs followed)", ActivityName: "PlanRegistryReports"},
+				{Key: "fetch-registry-report", Label: "Fetch each report (one request, crawl delay, parse → store a version)", ActivityName: "FetchRegistryReport"},
+			},
+			docFile: "refreshRegistryReports.doc.md",
+		},
+		{
 			Key:          "sync-spec5",
 			Name:         "Sync Spec5 Labels",
 			Description:  "Replaces the stored Specification 5 reserved labels with the list ICANN publishes; an empty or shrunken file is refused and what was stored stands",

@@ -35,6 +35,20 @@ type Reference struct {
 	// RootRDAPInterval is how old a TLD's RDAP record may get before the
 	// walk fetches it again.
 	RootRDAPInterval time.Duration
+	// RegistryReportsURL is where ICANN publishes the monthly registry
+	// reports (ADR 0029), without the /{tld}/{file} a request adds; empty
+	// when off.
+	RegistryReportsURL string
+	// RegistryReportsContact is how ICANN can reach whoever runs this
+	// installation, sent in the User-Agent of a request for a report;
+	// empty sends none.
+	RegistryReportsContact string
+	// RegistryReportsSpacing is the time left between two requests for a
+	// report, never less than MinRegistryReportsSpacing.
+	RegistryReportsSpacing time.Duration
+	// RegistryReportsInterval is how often refresh-registry-reports asks
+	// for the reports that are due.
+	RegistryReportsInterval time.Duration
 }
 
 const (
@@ -55,6 +69,25 @@ const (
 	// MinReferenceRDAPInterval is the shortest interval accepted: asking for
 	// every TLD's record more than once a day only costs the publisher.
 	MinReferenceRDAPInterval = 24 * time.Hour
+	// DefaultICANNRegistryReportsURL is where ICANN publishes each gTLD
+	// registry's monthly reports, one directory per TLD.
+	DefaultICANNRegistryReportsURL = "https://www.icann.org/sites/default/files/mrr"
+	// MinRegistryReportsSpacing is the least time between two requests for
+	// a registry report, and the default: the Crawl-delay of ICANN's
+	// robots.txt. It is entities.RegistryReportFetchSpacing, which the
+	// fetcher enforces whatever is configured.
+	MinRegistryReportsSpacing = 10 * time.Second
+	// MaxRegistryReportsSpacing is the most that may be configured
+	// (entities.RegistryReportFetchSpacingMax).
+	MaxRegistryReportsSpacing = 5 * time.Minute
+	// DefaultRegistryReportsInterval is how often the reports that are due
+	// are asked for when ICANN_REGISTRY_REPORTS_INTERVAL is unset or
+	// invalid. A TLD gets one report a month.
+	DefaultRegistryReportsInterval = 7 * 24 * time.Hour
+	// MinRegistryReportsInterval is the shortest interval accepted.
+	MinRegistryReportsInterval = 24 * time.Hour
+	// registryReportsContactMax bounds the contact sent in a User-Agent.
+	registryReportsContactMax = 200
 	// ReferenceSourceOff is the value that disables a source.
 	ReferenceSourceOff = "off"
 	// DefaultReferenceRefreshInterval is how often the sources are fetched
@@ -82,6 +115,7 @@ func LoadReference() (Reference, error) {
 		PublicSuffixListURL: referenceURL("PUBLIC_SUFFIX_LIST_URL", DefaultPublicSuffixListURL),
 		IANARegistrarsURL:   referenceURL("IANA_REGISTRARS_URL", DefaultIANARegistrarsURL),
 		ICANNSpec5URL:       referenceURL("ICANN_SPEC5_URL", DefaultICANNSpec5URL),
+		RegistryReportsURL:  referenceURL("ICANN_REGISTRY_REPORTS_URL", DefaultICANNRegistryReportsURL),
 	}
 	var refreshErr, rdapErr error
 	cfg.RefreshInterval, refreshErr = parseReferenceRefreshInterval(os.Getenv("REFERENCE_REFRESH_INTERVAL"))
@@ -91,7 +125,65 @@ func LoadReference() (Reference, error) {
 		// The interval says off as a URL does: the walk is not made.
 		cfg.RootRDAPURL = ""
 	}
-	return cfg, errors.Join(refreshErr, rdapErr)
+	var contactErr, spacingErr, reportsErr error
+	cfg.RegistryReportsContact, contactErr = parseRegistryReportsContact(os.Getenv("ICANN_REGISTRY_REPORTS_CONTACT"))
+	cfg.RegistryReportsSpacing, spacingErr = parseRegistryReportsSpacing(os.Getenv("ICANN_REGISTRY_REPORTS_SPACING"))
+	cfg.RegistryReportsInterval, reportsErr = parseRegistryReportsInterval(os.Getenv("ICANN_REGISTRY_REPORTS_INTERVAL"))
+	return cfg, errors.Join(refreshErr, rdapErr, contactErr, spacingErr, reportsErr)
+}
+
+// parseRegistryReportsContact reads ICANN_REGISTRY_REPORTS_CONTACT: an
+// address or a URL with nothing a User-Agent comment cannot carry. A value
+// that cannot be sent is left out, and the error says so.
+func parseRegistryReportsContact(raw string) (string, error) {
+	contact := strings.TrimSpace(raw)
+	if contact == "" {
+		return "", nil
+	}
+	if len(contact) > registryReportsContactMax {
+		return "", fmt.Errorf("ICANN_REGISTRY_REPORTS_CONTACT is longer than %d characters; sending no contact", registryReportsContactMax)
+	}
+	for _, c := range []byte(contact) {
+		if c <= ' ' || c >= 0x7f || c == '(' || c == ')' || c == '\\' {
+			return "", errors.New("ICANN_REGISTRY_REPORTS_CONTACT has a space, a parenthesis, a backslash or a character outside ASCII; sending no contact")
+		}
+	}
+	return contact, nil
+}
+
+// parseRegistryReportsSpacing reads ICANN_REGISTRY_REPORTS_SPACING: a
+// duration that can raise the spacing and never lower it.
+func parseRegistryReportsSpacing(raw string) (time.Duration, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return MinRegistryReportsSpacing, nil
+	}
+	d, err := time.ParseDuration(raw)
+	switch {
+	case err != nil || d <= 0:
+		return MinRegistryReportsSpacing, fmt.Errorf("ICANN_REGISTRY_REPORTS_SPACING=%q is not a positive duration; using %s", raw, MinRegistryReportsSpacing)
+	case d < MinRegistryReportsSpacing:
+		return MinRegistryReportsSpacing, fmt.Errorf("ICANN_REGISTRY_REPORTS_SPACING=%q is below the crawl delay ICANN asks for; using %s", raw, MinRegistryReportsSpacing)
+	case d > MaxRegistryReportsSpacing:
+		return MaxRegistryReportsSpacing, fmt.Errorf("ICANN_REGISTRY_REPORTS_SPACING=%q is above the maximum; using %s", raw, MaxRegistryReportsSpacing)
+	}
+	return d, nil
+}
+
+// parseRegistryReportsInterval reads ICANN_REGISTRY_REPORTS_INTERVAL.
+func parseRegistryReportsInterval(raw string) (time.Duration, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return DefaultRegistryReportsInterval, nil
+	}
+	d, err := time.ParseDuration(raw)
+	if err != nil || d <= 0 {
+		return DefaultRegistryReportsInterval, fmt.Errorf("ICANN_REGISTRY_REPORTS_INTERVAL=%q is not a positive duration; using %s", raw, DefaultRegistryReportsInterval)
+	}
+	if d < MinRegistryReportsInterval {
+		return MinRegistryReportsInterval, fmt.Errorf("ICANN_REGISTRY_REPORTS_INTERVAL=%q is below the minimum; using %s", raw, MinRegistryReportsInterval)
+	}
+	return d, nil
 }
 
 // parseReferenceRDAPInterval reads IANA_RDAP_INTERVAL: a duration of at

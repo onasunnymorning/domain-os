@@ -1,6 +1,6 @@
 {
   "schema_version": "4",
-  "generated": "2026-12-21T21:40:48Z",
+  "generated": "2026-12-21T23:04:47Z",
   "services": {
     "admin-api": {
       "image": "gprins/domain-os-api",
@@ -1285,6 +1285,25 @@
             "name": "REFERENCE_REFRESH_INTERVAL",
             "default": "24h",
             "description": "How often refresh-reference-data fetches the reference sources (Go duration, at least 8h, the cache lifetime ICANN sets on gtlds.json). Applied to the schedule when the worker starts"
+          },
+          {
+            "name": "ICANN_REGISTRY_REPORTS_URL",
+            "default": "https://www.icann.org/sites/default/files/mrr",
+            "description": "Where ICANN publishes each gTLD registry's monthly per-registrar reports, without the /{tld}/{tld}-transactions-{YYYYMM}-en.csv a request adds (public). The worker asks for one file at a time. Set to off to disable the source: nothing is fetched and what is stored stands"
+          },
+          {
+            "name": "ICANN_REGISTRY_REPORTS_CONTACT",
+            "description": "How ICANN can reach whoever runs this installation about its requests for registry reports: an email address or a URL, sent in the User-Agent. No spaces or parentheses. Unset sends no contact"
+          },
+          {
+            "name": "ICANN_REGISTRY_REPORTS_SPACING",
+            "default": "10s",
+            "description": "The time left between two requests for a registry report (Go duration, 10s to 5m). 10s is the Crawl-delay of ICANN's robots.txt: the setting can raise the spacing and never lower it. Kept across the installation's workers through the database"
+          },
+          {
+            "name": "ICANN_REGISTRY_REPORTS_INTERVAL",
+            "default": "168h",
+            "description": "How often refresh-registry-reports asks for the monthly reports that are due, for the TLDs that already have one stored (Go duration, at least 24h). Applied to the schedule when the worker starts"
           },
           {
             "name": "ESCROW_INTAKE_SWEEP_INTERVAL",
