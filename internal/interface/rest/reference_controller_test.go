@@ -440,6 +440,15 @@ func TestReferenceController_RefreshSource(t *testing.T) {
 		assert.Contains(t, w.Body.String(), `"outcome":"failed"`)
 	})
 
+	t.Run("a list older than the stored one is a conflict, not an unchanged refresh", func(t *testing.T) {
+		failed := &queries.ReferenceSourceRefresh{Source: entities.ReferenceSourceIANARegistrars, Outcome: queries.ReferenceFailed}
+		svc := &fakeReference{one: failed, oneErr: fmt.Errorf("%w: fetched before the stored registrar list", entities.ErrReferenceOutOfOrder)}
+		w := referenceDo(referenceRouter(svc, ScopeRegistryPolicyAdmin), http.MethodPost, path)
+		assert.Equal(t, http.StatusConflict, w.Code)
+		assert.Contains(t, w.Body.String(), "refresh again")
+		assert.Contains(t, w.Body.String(), `"outcome":"failed"`)
+	})
+
 	t.Run("force is for the two lists, an unknown source is not found, a failed fetch is a bad gateway", func(t *testing.T) {
 		svc := &fakeReference{one: refreshed}
 		w := referenceDo(referenceRouter(svc, ScopeRegistryPolicyAdmin), http.MethodPost, "/reference/refresh/"+entities.ReferenceSourceICANNGTLDs+"?force=true")

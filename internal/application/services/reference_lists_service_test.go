@@ -181,6 +181,15 @@ func TestReferenceService_RefreshSource_GuardedLists(t *testing.T) {
 		assert.True(t, repo.forcedLists[len(repo.forcedLists)-1])
 	})
 
+	t.Run("a list older than the stored one is a failed refresh, not an unchanged one", func(t *testing.T) {
+		svc, repo, _ := newListService()
+		repo.failLists = fmt.Errorf("%w: fetched before the stored registrar list", entities.ErrReferenceOutOfOrder)
+		r, err := svc.RefreshSource(ctx, directory, true)
+		require.ErrorIs(t, err, entities.ErrReferenceOutOfOrder)
+		require.NotNil(t, r)
+		assert.Equal(t, queries.ReferenceFailed, r.Outcome)
+	})
+
 	t.Run("force is read for the two lists only", func(t *testing.T) {
 		svc, _, fetcher := newListService()
 		fetcher.off, fetcher.generatedAt, fetcher.contracts = false, referenceNow.Add(-time.Hour), referenceContracts()

@@ -41,6 +41,9 @@ type Options struct {
 	// ReferenceRefreshInterval is how often refresh-reference-data runs; see
 	// config.LoadReference.
 	ReferenceRefreshInterval time.Duration
+	// RegistryReportsInterval is how often refresh-registry-reports runs;
+	// see config.LoadReference.
+	RegistryReportsInterval time.Duration
 }
 
 // desiredSchedules returns the canonical list of schedules that must exist.
@@ -117,6 +120,16 @@ func desiredSchedules(opts Options) []scheduleSpec {
 			Args:          []interface{}{workflows.RefreshReferenceDataParams{}},
 			CatchupWindow: opts.ReferenceRefreshInterval,
 			Note:          "Refreshes the ICANN and IANA reference data used for suggestions (ADR 0027) — managed by bootstrap",
+		},
+		{
+			ID:            "refresh-registry-reports",
+			Workflow:      workflows.RefreshRegistryReports,
+			Queue:         temporal.QueueScheduled,
+			Interval:      opts.RegistryReportsInterval,
+			Offset:        5 * time.Hour,
+			Args:          []interface{}{workflows.RefreshRegistryReportsParams{}},
+			CatchupWindow: opts.RegistryReportsInterval,
+			Note:          "Fetches ICANN's monthly registry reports that are due, ten seconds apart (ADR 0029) — managed by bootstrap",
 		},
 		{
 			ID:            "update-fx",

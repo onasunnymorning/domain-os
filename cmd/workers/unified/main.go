@@ -80,7 +80,7 @@ func main() {
 	if err != nil {
 		log.Printf("WARNING: %v", err) // #nosec G706 -- the value is quoted with %q, which escapes control characters
 	}
-	bootstrap.EnsureTemporalInfrastructure(client, bootstrap.Options{EscrowIntakeSweepInterval: sweepInterval, TMCHRefreshInterval: tmchCfg.RefreshInterval, ReferenceRefreshInterval: referenceCfg.RefreshInterval})
+	bootstrap.EnsureTemporalInfrastructure(client, bootstrap.Options{EscrowIntakeSweepInterval: sweepInterval, TMCHRefreshInterval: tmchCfg.RefreshInterval, ReferenceRefreshInterval: referenceCfg.RefreshInterval, RegistryReportsInterval: referenceCfg.RegistryReportsInterval})
 
 	// Self-healing infrastructure: ensure all storage buckets exist.
 	// Idempotent — safe to run on every startup/deploy.
@@ -152,6 +152,7 @@ func main() {
 	scheduledWorker.RegisterWorkflow(workflows.EventPrune)
 	scheduledWorker.RegisterWorkflow(workflows.RefreshTMCH)
 	scheduledWorker.RegisterWorkflow(workflows.RefreshReferenceData)
+	scheduledWorker.RegisterWorkflow(workflows.RefreshRegistryReports)
 	scheduledWorker.RegisterWorkflowWithOptions(workflows.Spec5SweepWorkflow, workflow.RegisterOptions{Name: workflows.Spec5SweepTypeName})
 	scheduledWorker.RegisterWorkflow(workflows.ReconcileRegistrars)
 	scheduledWorker.RegisterWorkflowWithOptions(workflows.EscrowIntakeSweepWorkflow, workflow.RegisterOptions{Name: workflows.EscrowIntakeSweepTypeName})
@@ -228,6 +229,19 @@ func main() {
 		if off.url == "" {
 			log.Printf("unified-worker reference source %s is off (%s=off); refresh-reference-data does not fetch it", off.source, off.setting)
 		}
+	}
+
+	// ICANN's monthly registry reports (ADR 0029): one request at a time,
+	// the crawl delay kept across workers through the database. The address,
+	// the contact sent with a request and the spacing come from the
+	// environment (INV-17).
+	scheduledWorker.RegisterActivity(activities.NewRegistryReportActivities(db, reference.RegistryReportsConfig{
+		BaseURL: referenceCfg.RegistryReportsURL, Contact: referenceCfg.RegistryReportsContact, Spacing: referenceCfg.RegistryReportsSpacing,
+	}))
+	if referenceCfg.RegistryReportsURL == "" {
+		log.Printf("unified-worker registry reports are off (ICANN_REGISTRY_REPORTS_URL=off); refresh-registry-reports asks for nothing")
+	} else {
+		log.Printf("unified-worker registry reports: refresh-registry-reports runs every %s, requests %s apart", referenceCfg.RegistryReportsInterval, referenceCfg.RegistryReportsSpacing)
 	}
 
 	if tmchCfg.Configured() {
