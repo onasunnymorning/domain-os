@@ -115,7 +115,7 @@ All four files add up to their `Totals` row.
 
 ## What exists so far
 
-Written with this ADR, with no public route and no page:
+Written with this ADR. The public routes came later and are under [The public read service](#the-public-read-service); there is still no page:
 
 - `pkg/domain/entities/registry_report.go`: `ReportMonth`, the row classes, `RegistryTransactionsReport` and its constructor.
 - `internal/infrastructure/reference/registry_transactions.go`: the parser, tested against the four real files (`testdata/`, provenance in `PROVENANCE.md`), which reconcile to ICANN's reported totals of 1,796 and 1,807 for `.accountants` and 1,476 and 1,621 for `.accountant`.
@@ -199,6 +199,68 @@ Open, for peer links:
 | P3 | The reviewer is whoever the file names; the caller who uploaded it is not recorded. Is that enough? | Platform | Yes for the pilot. Reference sources write no events (ADR 0027 decision 8). |
 | P4 | Does an application also get the links of its string? | Product | The store keeps the two subjects apart and lists one at a time; the public service decides whether to show both. |
 | P5 | Who reviews the pilot file's wording before it is uploaded anywhere that publishes? | Product | Nobody has. Its `reviewedBy` says so. |
+
+## The public read service
+
+Written for plan ticket T7: the binary of decision 1 and the API the pages will read. It is part of what this ADR proposes. **No page exists, and nothing is deployed**: the binary is built and runs locally, and what a deployment still needs is listed at the end of this section.
+
+**The binary** is `cmd/api/explore`, built from `Dockerfile.explore` as `domain-os-explore`, modelled on the RDAP binary (ADR 0020). It takes no token, opens the database with `postgres.OpenExisting` and never migrates, refuses to start on a schema it was not built for (`SCHEMA_GUARD`), and serves `/healthz`, `/readyz` and `/metrics` on a second port that is never public. It names no write method: its service reads through ports that have only reads, and the role it connects with should be able to do nothing else (below).
+
+**The routes** are six, all `GET` (and `HEAD`), under `/public/v1/explore`, in `internal/interface/rest/public`, typed against `interfaces.ExploreService` (INV-18):
+
+| Route | Answers |
+|---|---|
+| `/search?q=` | Applications, gTLDs, applicants, registry operators and registrars, each group apart and holding ten at most. |
+| `/applications/{id}` | One application whatever its status, what was observed of it (decision 10), the other applications for its string, its approved peers and the comparison they suggest. |
+| `/tlds/{name}` | One gTLD of `gtlds.json` by A-label or U-label, IANA's manager for it, the months it has a published report for, and its ten leading registrars in the latest. |
+| `/organisations/{slug}` | One exactly-written name: the applications it filed and the gTLDs it operates, in two lists. |
+| `/registrars/{ianaId}` | One registrar of IANA's directory, its names over time, the TLDs it sponsors domains in (each with its own month and file) and the applications whose peers those are. |
+| `/comparison?tlds=a,b&month=YYYY-MM` | The comparison of decision 7 for one to five TLDs. |
+
+There is no route that lists everything, no paging and no export (D3). Every list has a fixed maximum in `pkg/domain/entities/explore.go` and says when it was cut (`more…`); a query parameter a route does not have is refused with a 400, so no parameter exists that nobody decided on. The exact response shapes are the types in `internal/interface/rest/public/dto.go`.
+
+**What is public is a checked-in list.** Every response is built from types of that one file, each field copied by name; no entity is marshalled. `testdata/public_fields.txt` beside it lists every field those types can write, and `TestPublicFieldsAreAllowlisted` fails when a type gains, loses or renames one without the file saying so, when a response embeds a type, or when it reaches a type of another package. That file is the allowlist of decision 2: a line added to it is a decision to publish. Of a peer link, the peer, what matches, what differs and whether a person reviewed it are written; the reviewer, the time of the review, the evidence, and every link not approved are not. No internal ID is written: an application is addressed by ICANN's application ID, a registrar by its IANA ID, a TLD by its name, a report file by its source URL and version number.
+
+**Every calculated value comes from `entities.NewExploreComparison`** (decision 7). The service chooses the month and fetches the published reports; the DTOs copy what the comparison returned and write a share from the methods of `entities.ExploreShare`. Which months a selection can be compared for is one more domain function, `entities.NewExploreAvailability`, and it calculates nothing. The leading registrars of a TLD's page are a comparison of that one TLD.
+
+**What was typed is kept nowhere.** `q` reaches the service and the database and nothing else: the request log has the route's name, the method, the status and the time taken, and no path, query or address; metrics are labelled by route name from a fixed set; the binary opens its database with GORM's statement log off (`postgres.WithoutStatementLog`), since that logger prints a failed statement, a slow one and every "record not found" with its values, and a search reads through repositories written before Explore; and an error of a search is logged without its text. `TestASearchIsNeverLoggedOrCounted` proves the request log and the metrics, and `TestExploreLogsNoStatement` that no statement reaches a logger, with a control that shows what it would have printed. The cost is that this binary logs no slow statement: its latency is in `explore_request_duration_seconds` by route. A search's answer is `Cache-Control: no-store`, so no shared cache keeps it under what was typed.
+
+**Limits and caching follow ADR 0022.** A client is limited by network on the limiter EPP and RDAP share (prefix `explore`): IPv4 by /32 and /24, IPv6 by /64 and /48. Over a limit is a 429 with `Retry-After`, never a 503; when Redis cannot answer the node limits with its own buckets (`explore_ratelimit_degraded`). Profiles and comparisons answer `Cache-Control: public, max-age=` the configured age; errors and searches are never cached.
+
+**Settings** are all environment (ADR 0018: deployment, none of it policy), in `internal/config/explore.go` and the generated `.env.example`: `EXPLORE_PORT` (8090), `EXPLORE_OPS_PORT` (9702), `EXPLORE_PROXY_PROTOCOL` and `EXPLORE_PROXY_TRUSTED_CIDRS`, `EXPLORE_READ_TIMEOUT`, `EXPLORE_WRITE_TIMEOUT`, `EXPLORE_IDLE_TIMEOUT`, `EXPLORE_DRAIN_TIMEOUT`, `EXPLORE_RATE_PER_ADDRESS` and `EXPLORE_BURST_PER_ADDRESS` (5 a second, 30), `EXPLORE_RATE_PER_AGGREGATE` and `EXPLORE_BURST_PER_AGGREGATE` (20 a second, 120), `EXPLORE_CACHE_MAX_AGE` (5m), `EXPLORE_ALLOWED_ORIGINS` (none) and `EXPLORE_DB_MAX_OPEN_CONNS` (10), with the shared `DB_*`, `REDIS_*`, `SCHEMA_GUARD` and `LOG_LEVEL`.
+
+**Tested** by walking the first demonstration through the HTTP routes against Postgres, on the four real reports and the pilot peer file (`internal/infrastructure/db/postgres/explore_demo_test.go`): `accounting` finds one application, which has two peers, whose comparison for August 2026 reconciles to ICANN's 3,428 with Dynadot at 211 in `.accountant` and 60 in July. Two things that test needs are in no fixture and are written in the test itself, from what the planning pass read in ICANN's files: the application for `.accounting` and the `gtlds.json` entries of `.accountants` and `.accountant`.
+
+**What this ticket decided alone.** None of these was in the plan or was answered by anyone; each is what the code does until it is.
+
+| # | Question | What the code does until it is answered |
+|---|---|---|
+| S1 | Is this an API? D3's conditions say no bulk export and no public API of the whole dataset. | It is the interface of the pages and nothing more: six routes, no listing, no paging, no export, every list bounded, unknown parameters refused, rate limited by network. It is reachable by anyone who reads the page's requests, and nothing stops a patient client from walking it one profile at a time within the limits. Whether that is within D3 is counsel's and product's to say. |
+| S2 | Organisation identity (D6) | The exact legal name, byte for byte: two spellings are two organisations, and no page says they might be one. The slug is the name made readable plus the first ten hexadecimal digits of its SHA-256, so it is stable and cannot be guessed into another name; it is resolved by comparing against every distinct applicant and operator name. An applicant and an operator written identically share one page, with applications and gTLDs in separate lists. Names found only on deactivated or replacement applications have no page. |
+| S3 | D8, read literally | An application is left out of search when its status is `Deactivated` or its type is `Replacement String`. An *active* application of the replacement type would be hidden too; whether any exists was not checked against the full file. By its exact ID a hidden application is found by search and shown, with its status. |
+| S4 | Search order within a group | Exact first (application ID, IANA ID, A-label or U-label after `NormalizeReferenceTLDName`, leading dot dropped), then names starting with the text, then names holding it; ties by name under the database's collation, which ignores spaces and punctuation. Two to 64 characters, or a single digit as an IANA ID. `%` and `_` are characters, not wildcards. |
+| S5 | P4: does an application get its string's links? | Both: the application's own links first, then its string's for peers not already there, each saying which (`basis`). P2 stays as it was: evidence is not written. A peer that `gtlds.json` does not have is not shown. |
+| S6 | Rows of a comparison | Only registrars with at least one domain in the selection are returned, ranked; the comparison's zero rows are dropped. The plan's change over twelve months is not returned: `NewExploreComparison` does not calculate it, and nothing else may. |
+| S7 | A month that cannot be compared | `month` is optional and defaults to the latest month every selected TLD has published. Asked for a month that not all have, the answer is `month_change_required` with the common month and no number; with no common month, `unavailable` with a reason. Per TLD the answer tells apart `published`, `not_published`, `quarantined`, `withdrawn` and `unknown_tld`. That a file is quarantined or withdrawn is therefore public, without its reason. |
+| S8 | The name shown for a registrar in a past month | The directory's name for that month when the history has it (`directory`); else the earliest or present directory name, marked as not seen then (`directory_other_time`, H3); else the name the report wrote (`reported`). The reported name is always returned beside it. |
+| S9 | A registrar's page | Only for an IANA ID the directory has; an ID seen only in reports is a 404. Its TLD list takes each TLD's latest published month, so the months can differ and each row carries its own; the counts are never summed. Related applications are found only through TLDs where the registrar's rows are of the sponsoring class. |
+| S10 | How a client's address is known | The connection's peer, or PROXY protocol from a trusted balancer, as for RDAP. `X-Forwarded-For` is not read. Behind an HTTP-terminating balancer or a CDN that does not speak PROXY protocol, every visitor is one address and shares one bucket; so are all visitors if the pages are rendered on a server that calls this API. |
+| S11 | Rates as settings, not policy | RDAP's rates are a database policy (ADR 0022) that an administrator changes at run time. Explore's are environment settings: this binary has no policy table and the admin API got no route. Changing them is a restart. |
+| S12 | No cap on requests in flight | ADR 0022 answers 429 and never 503, and RDAP has a cap in flight; Explore has only the per-network rates, a deadline per request and a small connection pool. |
+| S13 | TLS | The binary speaks plain HTTP; TLS ends at whatever is in front. RDAP ends TLS on the node because its conformance suite asks for it; nothing asks that of Explore. |
+| S14 | CORS | Only origins named in `EXPLORE_ALLOWED_ORIGINS` are allowed, and none by default. It is the browser's rule and no access control. |
+| S15 | Fields beyond the plan's list | `removedOn` and `contractTerminated` of a gTLD, IANA's manager name for it, a registrar's directory status and its earlier names, and a report file's retrieval and publication times are written. IANA's contacts for a TLD, a registrar's RDAP address, an applicant's location and every evaluation flag are not. |
+
+The question left smaller under [Open](#open), which reasons for an unavailable month the public API tells apart, is answered by S7 until someone says otherwise.
+
+**Left for deployment.** None of this is done, and the binary should not be reachable from the internet before it is:
+
+- A database role that can only read, with `SELECT` on `schema_version` and on the tables this binary reads (`reference_sets`, `reference_gtld_contracts`, `reference_root_tlds`, `reference_gtld_applications`, `reference_gtld_application_observations`, `iana_registrars`, `iana_registrar_names`, `reference_peer_links`, `reference_registry_report_files`, `reference_registrar_month_facts`) and on nothing else: in particular not `reference_registry_report_originals`. Locally it connects as the application's own user. No migration creates the role.
+- TLS, and whatever stands in front. A balancer, CDN or access log there will record the request line, and with it `q`: keeping the search out of logs holds only for this process. Either that log leaves the query string out, or the pages send the search some other way, which this API does not yet offer.
+- PROXY protocol or its equivalent, so that the limits are per visitor (S10).
+- Publishing the image: `domain-os-explore` is in `.github/images.json`, so the release workflow builds and pushes it with the others once this merges.
+- A scrape of the ops port, and alerts on `explore_request_failures_total`, `explore_ratelimit_degraded` and the 429 rate. No rule or runbook entry was written.
+- The real origin of the pages in `EXPLORE_ALLOWED_ORIGINS`.
 
 ## Consequences
 
