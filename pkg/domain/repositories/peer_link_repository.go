@@ -6,7 +6,7 @@ import (
 	"github.com/onasunnymorning/domain-os/pkg/domain/entities"
 )
 
-// PeerLinkRepository stores Explore's peer links (ADR 0029 decision 11):
+// PeerLinkRepository stores Explore's peer links (ADR 0029, "Peer links"):
 // reference_peer_links, one row per subject and peer.
 type PeerLinkRepository interface {
 	// ReplaceReviewed stores what a reviewed file says of each subject it

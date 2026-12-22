@@ -11,7 +11,7 @@ import (
 )
 
 // A peer link says that a delegated gTLD resembles something a visitor of
-// Explore came for (ADR 0029 decision 11): an application of the 2026
+// Explore came for (ADR 0029, "Peer links"): an application of the 2026
 // round, or a string. It is what Explore suggests a comparison from, and it
 // decides nothing: no registry path reads it (ADR 0027 decision 2).
 //

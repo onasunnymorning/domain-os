@@ -124,7 +124,7 @@ Every IANA ID in the four files was checked against IANA's registrar list (`http
 
 ## explore-peer-links-pilot.json
 
-The reviewed peer file of Explore's first demonstration (ADR 0029 decision 11), in the format `ParsePeerLinkFile` reads: the application for `.accounting` (`GEL2647T-T42189`) with `.accountants` and `.accountant` as its peers. It was written by hand for this repository on 2026-12-21; no publisher has it. It is the file to upload to `POST /reference/peer-links` for the demonstration, once the two things below are done.
+The reviewed peer file of Explore's first demonstration (ADR 0029, "Peer links"), in the format `ParsePeerLinkFile` reads: the application for `.accounting` (`GEL2647T-T42189`) with `.accountants` and `.accountant` as its peers. It was written by hand for this repository on 2026-12-21; no publisher has it. It is the file to upload to `POST /reference/peer-links` for the demonstration, once the two things below are done.
 
 Where each statement comes from:
 

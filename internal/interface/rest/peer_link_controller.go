@@ -11,8 +11,8 @@ import (
 	"github.com/onasunnymorning/domain-os/pkg/domain/entities"
 )
 
-// PeerLinkController serves Explore's peer links on the admin API (ADR 0029
-// decision 11): the upload of a reviewed peer file and the listing of one
+// PeerLinkController serves Explore's peer links on the admin API (ADR 0029,
+// "Peer links"): the upload of a reviewed peer file and the listing of one
 // subject's links. Both are platform actions under registry:policy:admin.
 // The listing is too, unlike the other reference reads: it shows who
 // reviewed a link, and links nobody has approved, neither of which is on

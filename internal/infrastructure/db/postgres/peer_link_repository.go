@@ -12,8 +12,8 @@ import (
 	"github.com/onasunnymorning/domain-os/pkg/domain/entities"
 )
 
-// PeerLinkRecord is one peer link: reference_peer_links (ADR 0029 decision
-// 11). The key is the subject and the peer, so there is one link per pair
+// PeerLinkRecord is one peer link: reference_peer_links (ADR 0029,
+// "Peer links"). The key is the subject and the peer, so there is one link per pair
 // whatever its origin. The table is additive (ADR 0010) and, as for every
 // reference source, no events are written (ADR 0027 decision 8).
 //

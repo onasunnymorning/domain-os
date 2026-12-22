@@ -13,7 +13,7 @@ import (
 	"github.com/onasunnymorning/domain-os/pkg/domain/entities"
 )
 
-// A reviewed peer file (ADR 0029 decision 11) is a JSON document a person
+// A reviewed peer file (ADR 0029, "Peer links") is a JSON document a person
 // writes and another can read in a diff:
 //
 //	{

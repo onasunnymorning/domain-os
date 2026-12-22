@@ -8,7 +8,7 @@ import (
 	"github.com/onasunnymorning/domain-os/pkg/domain/queries"
 )
 
-// PeerLinkService keeps Explore's peer links (ADR 0029 decision 11): which
+// PeerLinkService keeps Explore's peer links (ADR 0029, "Peer links"): which
 // delegated gTLDs resemble an application or a string, and on what
 // evidence. What it returns suggests and never decides (ADR 0027 decision
 // 2).
