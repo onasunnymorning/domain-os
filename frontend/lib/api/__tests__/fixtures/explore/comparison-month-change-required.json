@@ -1,0 +1,29 @@
+{
+ "status": "month_change_required",
+ "selection": [
+  "accountant",
+  "accountants"
+ ],
+ "requestedMonth": "2026-09",
+ "commonMonth": "2026-08",
+ "coverage": [
+  {
+   "tld": "accountant",
+   "months": [
+    "2026-07",
+    "2026-08"
+   ],
+   "latest": "2026-08",
+   "state": "not_published"
+  },
+  {
+   "tld": "accountants",
+   "months": [
+    "2026-07",
+    "2026-08"
+   ],
+   "latest": "2026-08",
+   "state": "not_published"
+  }
+ ]
+}

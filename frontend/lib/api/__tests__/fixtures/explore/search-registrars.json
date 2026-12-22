@@ -1,0 +1,91 @@
+{
+ "applications": [],
+ "tlds": [],
+ "applicants": [],
+ "operators": [],
+ "registrars": [
+  {
+   "registrar": {
+    "ianaId": 1637,
+    "name": "Dynadot0 LLC",
+    "status": "Accredited"
+   },
+   "match": "prefix"
+  },
+  {
+   "registrar": {
+    "ianaId": 1865,
+    "name": "Dynadot10 LLC",
+    "status": "Accredited"
+   },
+   "match": "prefix"
+  },
+  {
+   "registrar": {
+    "ianaId": 1866,
+    "name": "Dynadot11 LLC",
+    "status": "Accredited"
+   },
+   "match": "prefix"
+  },
+  {
+   "registrar": {
+    "ianaId": 1867,
+    "name": "Dynadot12 LLC",
+    "status": "Accredited"
+   },
+   "match": "prefix"
+  },
+  {
+   "registrar": {
+    "ianaId": 2282,
+    "name": "Dynadot13 LLC",
+    "status": "Accredited"
+   },
+   "match": "prefix"
+  },
+  {
+   "registrar": {
+    "ianaId": 2283,
+    "name": "Dynadot14 LLC",
+    "status": "Accredited"
+   },
+   "match": "prefix"
+  },
+  {
+   "registrar": {
+    "ianaId": 2284,
+    "name": "Dynadot15 LLC",
+    "status": "Accredited"
+   },
+   "match": "prefix"
+  },
+  {
+   "registrar": {
+    "ianaId": 2285,
+    "name": "Dynadot16 LLC",
+    "status": "Accredited"
+   },
+   "match": "prefix"
+  },
+  {
+   "registrar": {
+    "ianaId": 2286,
+    "name": "Dynadot17 LLC",
+    "status": "Accredited"
+   },
+   "match": "prefix"
+  },
+  {
+   "registrar": {
+    "ianaId": 1638,
+    "name": "Dynadot1 LLC",
+    "status": "Accredited"
+   },
+   "match": "prefix"
+  }
+ ],
+ "more": [
+  "registrars"
+ ]
+}

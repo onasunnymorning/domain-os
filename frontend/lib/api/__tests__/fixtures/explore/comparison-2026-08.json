@@ -1,0 +1,3180 @@
+{
+ "status": "complete",
+ "selection": [
+  "accountant",
+  "accountants"
+ ],
+ "month": "2026-08",
+ "coverage": [
+  {
+   "tld": "accountant",
+   "months": [
+    "2026-07",
+    "2026-08"
+   ],
+   "latest": "2026-08",
+   "source": {
+    "fileVersion": 1,
+    "sourceUrl": "https://www.icann.org/sites/default/files/mrr/accountant/accountant-transactions-202608-en.csv",
+    "retrievedAt": "2026-12-21T12:00:00Z",
+    "publishedAt": "2026-12-21T12:00:00Z"
+   },
+   "reportedTotal": 1621,
+   "sponsoredDomains": 1522,
+   "sponsoringRegistrars": 81,
+   "excludedDomains": 99
+  },
+  {
+   "tld": "accountants",
+   "months": [
+    "2026-07",
+    "2026-08"
+   ],
+   "latest": "2026-08",
+   "source": {
+    "fileVersion": 1,
+    "sourceUrl": "https://www.icann.org/sites/default/files/mrr/accountants/accountants-transactions-202608-en.csv",
+    "retrievedAt": "2026-12-21T12:00:00Z",
+    "publishedAt": "2026-12-21T12:00:00Z"
+   },
+   "reportedTotal": 1807,
+   "sponsoredDomains": 1803,
+   "sponsoringRegistrars": 84,
+   "excludedDomains": 4
+  }
+ ],
+ "method": "explore-comparison/1",
+ "totals": {
+  "sponsoredDomains": 3325,
+  "sponsoringRegistrars": 103,
+  "topFiveShare": {
+   "available": true,
+   "numerator": 1414,
+   "denominator": 3325,
+   "basisPoints": 4253,
+   "percent": "42.53%"
+  },
+  "topFiveCount": 5,
+  "topFiveDomains": 1414
+ },
+ "rows": [
+  {
+   "rank": 1,
+   "ianaId": 146,
+   "name": "GoDaddy.com, LLC",
+   "nameBasis": "directory_other_time",
+   "reportedName": "GoDaddy.com, LLC",
+   "perTld": {
+    "accountant": {
+     "domains": 203,
+     "reported": true
+    },
+    "accountants": {
+     "domains": 290,
+     "reported": true
+    }
+   },
+   "combined": 493,
+   "share": {
+    "available": true,
+    "numerator": 493,
+    "denominator": 3325,
+    "basisPoints": 1483,
+    "percent": "14.83%"
+   },
+   "peerCoverage": {
+    "covered": 2,
+    "selected": 2,
+    "label": "2/2"
+   }
+  },
+  {
+   "rank": 2,
+   "ianaId": 1068,
+   "name": "NameCheap, Inc.",
+   "nameBasis": "directory_other_time",
+   "reportedName": "NameCheap, Inc.",
+   "perTld": {
+    "accountant": {
+     "domains": 163,
+     "reported": true
+    },
+    "accountants": {
+     "domains": 185,
+     "reported": true
+    }
+   },
+   "combined": 348,
+   "share": {
+    "available": true,
+    "numerator": 348,
+    "denominator": 3325,
+    "basisPoints": 1047,
+    "percent": "10.47%"
+   },
+   "peerCoverage": {
+    "covered": 2,
+    "selected": 2,
+    "label": "2/2"
+   }
+  },
+  {
+   "rank": 3,
+   "ianaId": 472,
+   "name": "Dynadot Inc",
+   "nameBasis": "directory_other_time",
+   "reportedName": "Dynadot Inc",
+   "perTld": {
+    "accountant": {
+     "domains": 211,
+     "reported": true
+    },
+    "accountants": {
+     "domains": 51,
+     "reported": true
+    }
+   },
+   "combined": 262,
+   "share": {
+    "available": true,
+    "numerator": 262,
+    "denominator": 3325,
+    "basisPoints": 788,
+    "percent": "7.88%"
+   },
+   "peerCoverage": {
+    "covered": 2,
+    "selected": 2,
+    "label": "2/2"
+   }
+  },
+  {
+   "rank": 4,
+   "ianaId": 151,
+   "name": "InternetX GmbH",
+   "nameBasis": "directory_other_time",
+   "reportedName": "InternetX GmbH",
+   "perTld": {
+    "accountant": {
+     "domains": 16,
+     "reported": true
+    },
+    "accountants": {
+     "domains": 140,
+     "reported": true
+    }
+   },
+   "combined": 156,
+   "share": {
+    "available": true,
+    "numerator": 156,
+    "denominator": 3325,
+    "basisPoints": 469,
+    "percent": "4.69%"
+   },
+   "peerCoverage": {
+    "covered": 2,
+    "selected": 2,
+    "label": "2/2"
+   }
+  },
+  {
+   "rank": 5,
+   "ianaId": 83,
+   "name": "IONOS SE",
+   "nameBasis": "directory_other_time",
+   "reportedName": "IONOS SE",
+   "perTld": {
+    "accountant": {
+     "domains": 73,
+     "reported": true
+    },
+    "accountants": {
+     "domains": 82,
+     "reported": true
+    }
+   },
+   "combined": 155,
+   "share": {
+    "available": true,
+    "numerator": 155,
+    "denominator": 3325,
+    "basisPoints": 466,
+    "percent": "4.66%"
+   },
+   "peerCoverage": {
+    "covered": 2,
+    "selected": 2,
+    "label": "2/2"
+   }
+  },
+  {
+   "rank": 6,
+   "ianaId": 1345,
+   "name": "Key-Systems LLC",
+   "nameBasis": "directory_other_time",
+   "reportedName": "Key-Systems LLC",
+   "perTld": {
+    "accountant": {
+     "domains": 76,
+     "reported": true
+    },
+    "accountants": {
+     "domains": 70,
+     "reported": true
+    }
+   },
+   "combined": 146,
+   "share": {
+    "available": true,
+    "numerator": 146,
+    "denominator": 3325,
+    "basisPoints": 439,
+    "percent": "4.39%"
+   },
+   "peerCoverage": {
+    "covered": 2,
+    "selected": 2,
+    "label": "2/2"
+   }
+  },
+  {
+   "rank": 7,
+   "ianaId": 1861,
+   "name": "Porkbun",
+   "nameBasis": "directory_other_time",
+   "reportedName": "Porkbun",
+   "perTld": {
+    "accountant": {
+     "domains": 39,
+     "reported": true
+    },
+    "accountants": {
+     "domains": 67,
+     "reported": true
+    }
+   },
+   "combined": 106,
+   "share": {
+    "available": true,
+    "numerator": 106,
+    "denominator": 3325,
+    "basisPoints": 319,
+    "percent": "3.19%"
+   },
+   "peerCoverage": {
+    "covered": 2,
+    "selected": 2,
+    "label": "2/2"
+   }
+  },
+  {
+   "rank": 8,
+   "ianaId": 292,
+   "name": "MarkMonitor, Inc.",
+   "nameBasis": "directory_other_time",
+   "reportedName": "MarkMonitor, Inc.",
+   "perTld": {
+    "accountant": {
+     "domains": 57,
+     "reported": true
+    },
+    "accountants": {
+     "domains": 46,
+     "reported": true
+    }
+   },
+   "combined": 103,
+   "share": {
+    "available": true,
+    "numerator": 103,
+    "denominator": 3325,
+    "basisPoints": 310,
+    "percent": "3.10%"
+   },
+   "peerCoverage": {
+    "covered": 2,
+    "selected": 2,
+    "label": "2/2"
+   }
+  },
+  {
+   "rank": 9,
+   "ianaId": 69,
+   "name": "Tucows Domains Inc.",
+   "nameBasis": "directory_other_time",
+   "reportedName": "Tucows Domains Inc.",
+   "perTld": {
+    "accountant": {
+     "domains": 46,
+     "reported": true
+    },
+    "accountants": {
+     "domains": 56,
+     "reported": true
+    }
+   },
+   "combined": 102,
+   "share": {
+    "available": true,
+    "numerator": 102,
+    "denominator": 3325,
+    "basisPoints": 307,
+    "percent": "3.07%"
+   },
+   "peerCoverage": {
+    "covered": 2,
+    "selected": 2,
+    "label": "2/2"
+   }
+  },
+  {
+   "rank": 10,
+   "ianaId": 895,
+   "name": "Squarespace Domains II LLC",
+   "nameBasis": "directory_other_time",
+   "reportedName": "Squarespace Domains II LLC",
+   "perTld": {
+    "accountant": {
+     "domains": 43,
+     "reported": true
+    },
+    "accountants": {
+     "domains": 55,
+     "reported": true
+    }
+   },
+   "combined": 98,
+   "share": {
+    "available": true,
+    "numerator": 98,
+    "denominator": 3325,
+    "basisPoints": 295,
+    "percent": "2.95%"
+   },
+   "peerCoverage": {
+    "covered": 2,
+    "selected": 2,
+    "label": "2/2"
+   }
+  },
+  {
+   "rank": 11,
+   "ianaId": 3882,
+   "name": "Domain Science Kutatási Szolgáltató Korlátolt Felelősségű Társaság",
+   "nameBasis": "directory_other_time",
+   "reportedName": "Domain Science Kutatási Szolgáltató Korlátolt Felelősségű Társaság",
+   "perTld": {
+    "accountant": {
+     "domains": 0,
+     "reported": false
+    },
+    "accountants": {
+     "domains": 79,
+     "reported": true
+    }
+   },
+   "combined": 79,
+   "share": {
+    "available": true,
+    "numerator": 79,
+    "denominator": 3325,
+    "basisPoints": 238,
+    "percent": "2.38%"
+   },
+   "peerCoverage": {
+    "covered": 1,
+    "selected": 2,
+    "label": "1/2"
+   }
+  },
+  {
+   "rank": 12,
+   "ianaId": 1910,
+   "name": "Cloudflare, Inc.",
+   "nameBasis": "directory_other_time",
+   "reportedName": "Cloudflare, Inc.",
+   "perTld": {
+    "accountant": {
+     "domains": 39,
+     "reported": true
+    },
+    "accountants": {
+     "domains": 36,
+     "reported": true
+    }
+   },
+   "combined": 75,
+   "share": {
+    "available": true,
+    "numerator": 75,
+    "denominator": 3325,
+    "basisPoints": 226,
+    "percent": "2.26%"
+   },
+   "peerCoverage": {
+    "covered": 2,
+    "selected": 2,
+    "label": "2/2"
+   }
+  },
+  {
+   "rank": 13,
+   "ianaId": 433,
+   "name": "OVH sas",
+   "nameBasis": "directory_other_time",
+   "reportedName": "OVH sas",
+   "perTld": {
+    "accountant": {
+     "domains": 42,
+     "reported": true
+    },
+    "accountants": {
+     "domains": 24,
+     "reported": true
+    }
+   },
+   "combined": 66,
+   "share": {
+    "available": true,
+    "numerator": 66,
+    "denominator": 3325,
+    "basisPoints": 198,
+    "percent": "1.98%"
+   },
+   "peerCoverage": {
+    "covered": 2,
+    "selected": 2,
+    "label": "2/2"
+   }
+  },
+  {
+   "rank": 14,
+   "ianaId": 1390,
+   "name": "Mesh Digital Limited",
+   "nameBasis": "directory_other_time",
+   "reportedName": "Mesh Digital Limited",
+   "perTld": {
+    "accountant": {
+     "domains": 8,
+     "reported": true
+    },
+    "accountants": {
+     "domains": 56,
+     "reported": true
+    }
+   },
+   "combined": 64,
+   "share": {
+    "available": true,
+    "numerator": 64,
+    "denominator": 3325,
+    "basisPoints": 192,
+    "percent": "1.92%"
+   },
+   "peerCoverage": {
+    "covered": 2,
+    "selected": 2,
+    "label": "2/2"
+   }
+  },
+  {
+   "rank": 15,
+   "ianaId": 3862,
+   "name": "Spaceship, Inc.",
+   "nameBasis": "directory_other_time",
+   "reportedName": "Spaceship, Inc.",
+   "perTld": {
+    "accountant": {
+     "domains": 38,
+     "reported": true
+    },
+    "accountants": {
+     "domains": 25,
+     "reported": true
+    }
+   },
+   "combined": 63,
+   "share": {
+    "available": true,
+    "numerator": 63,
+    "denominator": 3325,
+    "basisPoints": 189,
+    "percent": "1.89%"
+   },
+   "peerCoverage": {
+    "covered": 2,
+    "selected": 2,
+    "label": "2/2"
+   }
+  },
+  {
+   "rank": 16,
+   "ianaId": 1647,
+   "name": "Hosting Concepts B.V. d/b/a Registrar.eu",
+   "nameBasis": "directory_other_time",
+   "reportedName": "Hosting Concepts B.V. d/b/a Registrar.eu",
+   "perTld": {
+    "accountant": {
+     "domains": 23,
+     "reported": true
+    },
+    "accountants": {
+     "domains": 36,
+     "reported": true
+    }
+   },
+   "combined": 59,
+   "share": {
+    "available": true,
+    "numerator": 59,
+    "denominator": 3325,
+    "basisPoints": 177,
+    "percent": "1.77%"
+   },
+   "peerCoverage": {
+    "covered": 2,
+    "selected": 2,
+    "label": "2/2"
+   }
+  },
+  {
+   "rank": 17,
+   "ianaId": 299,
+   "name": "CSC Corporate Domains, Inc.",
+   "nameBasis": "directory_other_time",
+   "reportedName": "CSC Corporate Domains, Inc.",
+   "perTld": {
+    "accountant": {
+     "domains": 31,
+     "reported": true
+    },
+    "accountants": {
+     "domains": 24,
+     "reported": true
+    }
+   },
+   "combined": 55,
+   "share": {
+    "available": true,
+    "numerator": 55,
+    "denominator": 3325,
+    "basisPoints": 165,
+    "percent": "1.65%"
+   },
+   "peerCoverage": {
+    "covered": 2,
+    "selected": 2,
+    "label": "2/2"
+   }
+  },
+  {
+   "rank": 18,
+   "ianaId": 1609,
+   "name": "Synergy Wholesale Accreditations Pty Ltd",
+   "nameBasis": "directory_other_time",
+   "reportedName": "Synergy Wholesale Accreditations Pty Ltd",
+   "perTld": {
+    "accountant": {
+     "domains": 19,
+     "reported": true
+    },
+    "accountants": {
+     "domains": 30,
+     "reported": true
+    }
+   },
+   "combined": 49,
+   "share": {
+    "available": true,
+    "numerator": 49,
+    "denominator": 3325,
+    "basisPoints": 147,
+    "percent": "1.47%"
+   },
+   "peerCoverage": {
+    "covered": 2,
+    "selected": 2,
+    "label": "2/2"
+   }
+  },
+  {
+   "rank": 19,
+   "ianaId": 1291,
+   "name": "Dreamscape Networks International Pte Ltd",
+   "nameBasis": "directory_other_time",
+   "reportedName": "Dreamscape Networks International Pte Ltd",
+   "perTld": {
+    "accountant": {
+     "domains": 15,
+     "reported": true
+    },
+    "accountants": {
+     "domains": 32,
+     "reported": true
+    }
+   },
+   "combined": 47,
+   "share": {
+    "available": true,
+    "numerator": 47,
+    "denominator": 3325,
+    "basisPoints": 141,
+    "percent": "1.41%"
+   },
+   "peerCoverage": {
+    "covered": 2,
+    "selected": 2,
+    "label": "2/2"
+   }
+  },
+  {
+   "rank": 20,
+   "ianaId": 1479,
+   "name": "NameSilo, LLC",
+   "nameBasis": "directory_other_time",
+   "reportedName": "NameSilo, LLC",
+   "perTld": {
+    "accountant": {
+     "domains": 36,
+     "reported": true
+    },
+    "accountants": {
+     "domains": 7,
+     "reported": true
+    }
+   },
+   "combined": 43,
+   "share": {
+    "available": true,
+    "numerator": 43,
+    "denominator": 3325,
+    "basisPoints": 129,
+    "percent": "1.29%"
+   },
+   "peerCoverage": {
+    "covered": 2,
+    "selected": 2,
+    "label": "2/2"
+   }
+  },
+  {
+   "rank": 21,
+   "ianaId": 2,
+   "name": "Network Solutions, LLC",
+   "nameBasis": "directory_other_time",
+   "reportedName": "Network Solutions, LLC",
+   "perTld": {
+    "accountant": {
+     "domains": 14,
+     "reported": true
+    },
+    "accountants": {
+     "domains": 24,
+     "reported": true
+    }
+   },
+   "combined": 38,
+   "share": {
+    "available": true,
+    "numerator": 38,
+    "denominator": 3325,
+    "basisPoints": 114,
+    "percent": "1.14%"
+   },
+   "peerCoverage": {
+    "covered": 2,
+    "selected": 2,
+    "label": "2/2"
+   }
+  },
+  {
+   "rank": 22,
+   "ianaId": 48,
+   "name": "eNom, LLC",
+   "nameBasis": "directory_other_time",
+   "reportedName": "eNom, LLC",
+   "perTld": {
+    "accountant": {
+     "domains": 22,
+     "reported": true
+    },
+    "accountants": {
+     "domains": 16,
+     "reported": true
+    }
+   },
+   "combined": 38,
+   "share": {
+    "available": true,
+    "numerator": 38,
+    "denominator": 3325,
+    "basisPoints": 114,
+    "percent": "1.14%"
+   },
+   "peerCoverage": {
+    "covered": 2,
+    "selected": 2,
+    "label": "2/2"
+   }
+  },
+  {
+   "rank": 23,
+   "ianaId": 447,
+   "name": "Safenames Ltd",
+   "nameBasis": "directory_other_time",
+   "reportedName": "Safenames Ltd",
+   "perTld": {
+    "accountant": {
+     "domains": 14,
+     "reported": true
+    },
+    "accountants": {
+     "domains": 22,
+     "reported": true
+    }
+   },
+   "combined": 36,
+   "share": {
+    "available": true,
+    "numerator": 36,
+    "denominator": 3325,
+    "basisPoints": 108,
+    "percent": "1.08%"
+   },
+   "peerCoverage": {
+    "covered": 2,
+    "selected": 2,
+    "label": "2/2"
+   }
+  },
+  {
+   "rank": 24,
+   "ianaId": 625,
+   "name": "Name.com, Inc.",
+   "nameBasis": "directory_other_time",
+   "reportedName": "Name.com, Inc.",
+   "perTld": {
+    "accountant": {
+     "domains": 9,
+     "reported": true
+    },
+    "accountants": {
+     "domains": 27,
+     "reported": true
+    }
+   },
+   "combined": 36,
+   "share": {
+    "available": true,
+    "numerator": 36,
+    "denominator": 3325,
+    "basisPoints": 108,
+    "percent": "1.08%"
+   },
+   "peerCoverage": {
+    "covered": 2,
+    "selected": 2,
+    "label": "2/2"
+   }
+  },
+  {
+   "rank": 25,
+   "ianaId": 1556,
+   "name": "Chengdu West Dimension Digital Technology Co., Ltd.",
+   "nameBasis": "directory_other_time",
+   "reportedName": "Chengdu West Dimension Digital Technology Co., Ltd.",
+   "perTld": {
+    "accountant": {
+     "domains": 35,
+     "reported": true
+    },
+    "accountants": {
+     "domains": 0,
+     "reported": true
+    }
+   },
+   "combined": 35,
+   "share": {
+    "available": true,
+    "numerator": 35,
+    "denominator": 3325,
+    "basisPoints": 105,
+    "percent": "1.05%"
+   },
+   "peerCoverage": {
+    "covered": 1,
+    "selected": 2,
+    "label": "1/2"
+   }
+  },
+  {
+   "rank": 26,
+   "ianaId": 2475,
+   "name": "RegistrarSEC LLC",
+   "nameBasis": "directory_other_time",
+   "reportedName": "RegistrarSEC LLC",
+   "perTld": {
+    "accountant": {
+     "domains": 19,
+     "reported": true
+    },
+    "accountants": {
+     "domains": 13,
+     "reported": true
+    }
+   },
+   "combined": 32,
+   "share": {
+    "available": true,
+    "numerator": 32,
+    "denominator": 3325,
+    "basisPoints": 96,
+    "percent": "0.96%"
+   },
+   "peerCoverage": {
+    "covered": 2,
+    "selected": 2,
+    "label": "2/2"
+   }
+  },
+  {
+   "rank": 27,
+   "ianaId": 106,
+   "name": "Ascio Technologies, Inc. Danmark - Filial af Ascio technologies, Inc. USA",
+   "nameBasis": "directory_other_time",
+   "reportedName": "Ascio Technologies, Inc. Danmark - Filial af Ascio technologies, Inc. USA",
+   "perTld": {
+    "accountant": {
+     "domains": 8,
+     "reported": true
+    },
+    "accountants": {
+     "domains": 18,
+     "reported": true
+    }
+   },
+   "combined": 26,
+   "share": {
+    "available": true,
+    "numerator": 26,
+    "denominator": 3325,
+    "basisPoints": 78,
+    "percent": "0.78%"
+   },
+   "peerCoverage": {
+    "covered": 2,
+    "selected": 2,
+    "label": "2/2"
+   }
+  },
+  {
+   "rank": 28,
+   "ianaId": 839,
+   "name": "Realtime Register B.V.",
+   "nameBasis": "directory_other_time",
+   "reportedName": "Realtime Register B.V.",
+   "perTld": {
+    "accountant": {
+     "domains": 12,
+     "reported": true
+    },
+    "accountants": {
+     "domains": 14,
+     "reported": true
+    }
+   },
+   "combined": 26,
+   "share": {
+    "available": true,
+    "numerator": 26,
+    "denominator": 3325,
+    "basisPoints": 78,
+    "percent": "0.78%"
+   },
+   "peerCoverage": {
+    "covered": 2,
+    "selected": 2,
+    "label": "2/2"
+   }
+  },
+  {
+   "rank": 29,
+   "ianaId": 1011,
+   "name": "101domain GRS Limited",
+   "nameBasis": "directory_other_time",
+   "reportedName": "101domain GRS Limited",
+   "perTld": {
+    "accountant": {
+     "domains": 11,
+     "reported": true
+    },
+    "accountants": {
+     "domains": 15,
+     "reported": true
+    }
+   },
+   "combined": 26,
+   "share": {
+    "available": true,
+    "numerator": 26,
+    "denominator": 3325,
+    "basisPoints": 78,
+    "percent": "0.78%"
+   },
+   "peerCoverage": {
+    "covered": 2,
+    "selected": 2,
+    "label": "2/2"
+   }
+  },
+  {
+   "rank": 30,
+   "ianaId": 468,
+   "name": "Amazon Registrar, Inc.",
+   "nameBasis": "directory_other_time",
+   "reportedName": "Amazon Registrar, Inc.",
+   "perTld": {
+    "accountant": {
+     "domains": 0,
+     "reported": true
+    },
+    "accountants": {
+     "domains": 24,
+     "reported": true
+    }
+   },
+   "combined": 24,
+   "share": {
+    "available": true,
+    "numerator": 24,
+    "denominator": 3325,
+    "basisPoints": 72,
+    "percent": "0.72%"
+   },
+   "peerCoverage": {
+    "covered": 1,
+    "selected": 2,
+    "label": "1/2"
+   }
+  },
+  {
+   "rank": 31,
+   "ianaId": 470,
+   "name": "Nom-iq Ltd. dba COM LAUDE",
+   "nameBasis": "directory_other_time",
+   "reportedName": "Nom-iq Ltd. dba COM LAUDE",
+   "perTld": {
+    "accountant": {
+     "domains": 15,
+     "reported": true
+    },
+    "accountants": {
+     "domains": 9,
+     "reported": true
+    }
+   },
+   "combined": 24,
+   "share": {
+    "available": true,
+    "numerator": 24,
+    "denominator": 3325,
+    "basisPoints": 72,
+    "percent": "0.72%"
+   },
+   "peerCoverage": {
+    "covered": 2,
+    "selected": 2,
+    "label": "2/2"
+   }
+  },
+  {
+   "rank": 32,
+   "ianaId": 81,
+   "name": "Gandi SAS",
+   "nameBasis": "directory_other_time",
+   "reportedName": "Gandi SAS",
+   "perTld": {
+    "accountant": {
+     "domains": 11,
+     "reported": true
+    },
+    "accountants": {
+     "domains": 11,
+     "reported": true
+    }
+   },
+   "combined": 22,
+   "share": {
+    "available": true,
+    "numerator": 22,
+    "denominator": 3325,
+    "basisPoints": 66,
+    "percent": "0.66%"
+   },
+   "peerCoverage": {
+    "covered": 2,
+    "selected": 2,
+    "label": "2/2"
+   }
+  },
+  {
+   "rank": 33,
+   "ianaId": 141,
+   "name": "Cronon GmbH",
+   "nameBasis": "directory_other_time",
+   "reportedName": "Cronon GmbH",
+   "perTld": {
+    "accountant": {
+     "domains": 11,
+     "reported": true
+    },
+    "accountants": {
+     "domains": 11,
+     "reported": true
+    }
+   },
+   "combined": 22,
+   "share": {
+    "available": true,
+    "numerator": 22,
+    "denominator": 3325,
+    "basisPoints": 66,
+    "percent": "0.66%"
+   },
+   "peerCoverage": {
+    "covered": 2,
+    "selected": 2,
+    "label": "2/2"
+   }
+  },
+  {
+   "rank": 34,
+   "ianaId": 886,
+   "name": "Domain.com, LLC",
+   "nameBasis": "directory_other_time",
+   "reportedName": "Domain.com, LLC",
+   "perTld": {
+    "accountant": {
+     "domains": 7,
+     "reported": true
+    },
+    "accountants": {
+     "domains": 14,
+     "reported": true
+    }
+   },
+   "combined": 21,
+   "share": {
+    "available": true,
+    "numerator": 21,
+    "denominator": 3325,
+    "basisPoints": 63,
+    "percent": "0.63%"
+   },
+   "peerCoverage": {
+    "covered": 2,
+    "selected": 2,
+    "label": "2/2"
+   }
+  },
+  {
+   "rank": 35,
+   "ianaId": 303,
+   "name": "PDR Ltd. d/b/a PublicDomainRegistry.com",
+   "nameBasis": "directory_other_time",
+   "reportedName": "PDR Ltd. d/b/a PublicDomainRegistry.com",
+   "perTld": {
+    "accountant": {
+     "domains": 14,
+     "reported": true
+    },
+    "accountants": {
+     "domains": 5,
+     "reported": true
+    }
+   },
+   "combined": 19,
+   "share": {
+    "available": true,
+    "numerator": 19,
+    "denominator": 3325,
+    "basisPoints": 57,
+    "percent": "0.57%"
+   },
+   "peerCoverage": {
+    "covered": 2,
+    "selected": 2,
+    "label": "2/2"
+   }
+  },
+  {
+   "rank": 36,
+   "ianaId": 49,
+   "name": "GMO Internet, Inc. d/b/a Onamae.com",
+   "nameBasis": "directory_other_time",
+   "reportedName": "GMO Internet, Inc. d/b/a Onamae.com",
+   "perTld": {
+    "accountant": {
+     "domains": 10,
+     "reported": true
+    },
+    "accountants": {
+     "domains": 8,
+     "reported": true
+    }
+   },
+   "combined": 18,
+   "share": {
+    "available": true,
+    "numerator": 18,
+    "denominator": 3325,
+    "basisPoints": 54,
+    "percent": "0.54%"
+   },
+   "peerCoverage": {
+    "covered": 2,
+    "selected": 2,
+    "label": "2/2"
+   }
+  },
+  {
+   "rank": 37,
+   "ianaId": 1636,
+   "name": "HOSTINGER operations, UAB",
+   "nameBasis": "directory_other_time",
+   "reportedName": "HOSTINGER operations, UAB",
+   "perTld": {
+    "accountant": {
+     "domains": 0,
+     "reported": false
+    },
+    "accountants": {
+     "domains": 17,
+     "reported": true
+    }
+   },
+   "combined": 17,
+   "share": {
+    "available": true,
+    "numerator": 17,
+    "denominator": 3325,
+    "basisPoints": 51,
+    "percent": "0.51%"
+   },
+   "peerCoverage": {
+    "covered": 1,
+    "selected": 2,
+    "label": "1/2"
+   }
+  },
+  {
+   "rank": 38,
+   "ianaId": 13,
+   "name": "Netregistry Wholesale Pty Ltd",
+   "nameBasis": "directory_other_time",
+   "reportedName": "Netregistry Wholesale Pty Ltd",
+   "perTld": {
+    "accountant": {
+     "domains": 0,
+     "reported": true
+    },
+    "accountants": {
+     "domains": 16,
+     "reported": true
+    }
+   },
+   "combined": 16,
+   "share": {
+    "available": true,
+    "numerator": 16,
+    "denominator": 3325,
+    "basisPoints": 48,
+    "percent": "0.48%"
+   },
+   "peerCoverage": {
+    "covered": 1,
+    "selected": 2,
+    "label": "1/2"
+   }
+  },
+  {
+   "rank": 39,
+   "ianaId": 609,
+   "name": "Sav.com LLC",
+   "nameBasis": "directory_other_time",
+   "reportedName": "Sav.com LLC",
+   "perTld": {
+    "accountant": {
+     "domains": 3,
+     "reported": true
+    },
+    "accountants": {
+     "domains": 12,
+     "reported": true
+    }
+   },
+   "combined": 15,
+   "share": {
+    "available": true,
+    "numerator": 15,
+    "denominator": 3325,
+    "basisPoints": 45,
+    "percent": "0.45%"
+   },
+   "peerCoverage": {
+    "covered": 2,
+    "selected": 2,
+    "label": "2/2"
+   }
+  },
+  {
+   "rank": 40,
+   "ianaId": 1052,
+   "name": "EuroDNS SA",
+   "nameBasis": "directory_other_time",
+   "reportedName": "EuroDNS SA",
+   "perTld": {
+    "accountant": {
+     "domains": 7,
+     "reported": true
+    },
+    "accountants": {
+     "domains": 7,
+     "reported": true
+    }
+   },
+   "combined": 14,
+   "share": {
+    "available": true,
+    "numerator": 14,
+    "denominator": 3325,
+    "basisPoints": 42,
+    "percent": "0.42%"
+   },
+   "peerCoverage": {
+    "covered": 2,
+    "selected": 2,
+    "label": "2/2"
+   }
+  },
+  {
+   "rank": 41,
+   "ianaId": 1462,
+   "name": "One.com A/S",
+   "nameBasis": "directory_other_time",
+   "reportedName": "One.com A/S",
+   "perTld": {
+    "accountant": {
+     "domains": 0,
+     "reported": true
+    },
+    "accountants": {
+     "domains": 14,
+     "reported": true
+    }
+   },
+   "combined": 14,
+   "share": {
+    "available": true,
+    "numerator": 14,
+    "denominator": 3325,
+    "basisPoints": 42,
+    "percent": "0.42%"
+   },
+   "peerCoverage": {
+    "covered": 1,
+    "selected": 2,
+    "label": "1/2"
+   }
+  },
+  {
+   "rank": 42,
+   "ianaId": 1464,
+   "name": "NameWeb BVBA",
+   "nameBasis": "directory_other_time",
+   "reportedName": "NameWeb BVBA",
+   "perTld": {
+    "accountant": {
+     "domains": 7,
+     "reported": true
+    },
+    "accountants": {
+     "domains": 6,
+     "reported": true
+    }
+   },
+   "combined": 13,
+   "share": {
+    "available": true,
+    "numerator": 13,
+    "denominator": 3325,
+    "basisPoints": 39,
+    "percent": "0.39%"
+   },
+   "peerCoverage": {
+    "covered": 2,
+    "selected": 2,
+    "label": "2/2"
+   }
+  },
+  {
+   "rank": 43,
+   "ianaId": 73,
+   "name": "Abion AB",
+   "nameBasis": "directory_other_time",
+   "reportedName": "Abion AB",
+   "perTld": {
+    "accountant": {
+     "domains": 5,
+     "reported": true
+    },
+    "accountants": {
+     "domains": 7,
+     "reported": true
+    }
+   },
+   "combined": 12,
+   "share": {
+    "available": true,
+    "numerator": 12,
+    "denominator": 3325,
+    "basisPoints": 36,
+    "percent": "0.36%"
+   },
+   "peerCoverage": {
+    "covered": 2,
+    "selected": 2,
+    "label": "2/2"
+   }
+  },
+  {
+   "rank": 44,
+   "ianaId": 440,
+   "name": "Wild West Domains, Inc.",
+   "nameBasis": "directory_other_time",
+   "reportedName": "Wild West Domains, Inc.",
+   "perTld": {
+    "accountant": {
+     "domains": 2,
+     "reported": true
+    },
+    "accountants": {
+     "domains": 10,
+     "reported": true
+    }
+   },
+   "combined": 12,
+   "share": {
+    "available": true,
+    "numerator": 12,
+    "denominator": 3325,
+    "basisPoints": 36,
+    "percent": "0.36%"
+   },
+   "peerCoverage": {
+    "covered": 2,
+    "selected": 2,
+    "label": "2/2"
+   }
+  },
+  {
+   "rank": 45,
+   "ianaId": 1387,
+   "name": "1API GmbH",
+   "nameBasis": "directory_other_time",
+   "reportedName": "1API GmbH",
+   "perTld": {
+    "accountant": {
+     "domains": 7,
+     "reported": true
+    },
+    "accountants": {
+     "domains": 5,
+     "reported": true
+    }
+   },
+   "combined": 12,
+   "share": {
+    "available": true,
+    "numerator": 12,
+    "denominator": 3325,
+    "basisPoints": 36,
+    "percent": "0.36%"
+   },
+   "peerCoverage": {
+    "covered": 2,
+    "selected": 2,
+    "label": "2/2"
+   }
+  },
+  {
+   "rank": 46,
+   "ianaId": 1645,
+   "name": "Diamatrix C.C.",
+   "nameBasis": "directory_other_time",
+   "reportedName": "Diamatrix C.C.",
+   "perTld": {
+    "accountant": {
+     "domains": 9,
+     "reported": true
+    },
+    "accountants": {
+     "domains": 2,
+     "reported": true
+    }
+   },
+   "combined": 11,
+   "share": {
+    "available": true,
+    "numerator": 11,
+    "denominator": 3325,
+    "basisPoints": 33,
+    "percent": "0.33%"
+   },
+   "peerCoverage": {
+    "covered": 2,
+    "selected": 2,
+    "label": "2/2"
+   }
+  },
+  {
+   "rank": 47,
+   "ianaId": 617,
+   "name": "Epik LLC",
+   "nameBasis": "directory_other_time",
+   "reportedName": "Epik LLC",
+   "perTld": {
+    "accountant": {
+     "domains": 8,
+     "reported": true
+    },
+    "accountants": {
+     "domains": 2,
+     "reported": true
+    }
+   },
+   "combined": 10,
+   "share": {
+    "available": true,
+    "numerator": 10,
+    "denominator": 3325,
+    "basisPoints": 30,
+    "percent": "0.30%"
+   },
+   "peerCoverage": {
+    "covered": 2,
+    "selected": 2,
+    "label": "2/2"
+   }
+  },
+  {
+   "rank": 48,
+   "ianaId": 3786,
+   "name": "GoDaddy Corporate Domains, LLC",
+   "nameBasis": "directory_other_time",
+   "reportedName": "GoDaddy Corporate Domains, LLC",
+   "perTld": {
+    "accountant": {
+     "domains": 1,
+     "reported": true
+    },
+    "accountants": {
+     "domains": 9,
+     "reported": true
+    }
+   },
+   "combined": 10,
+   "share": {
+    "available": true,
+    "numerator": 10,
+    "denominator": 3325,
+    "basisPoints": 30,
+    "percent": "0.30%"
+   },
+   "peerCoverage": {
+    "covered": 2,
+    "selected": 2,
+    "label": "2/2"
+   }
+  },
+  {
+   "rank": 49,
+   "ianaId": 1408,
+   "name": "united-domains GmbH",
+   "nameBasis": "directory_other_time",
+   "reportedName": "united-domains GmbH",
+   "perTld": {
+    "accountant": {
+     "domains": 2,
+     "reported": true
+    },
+    "accountants": {
+     "domains": 7,
+     "reported": true
+    }
+   },
+   "combined": 9,
+   "share": {
+    "available": true,
+    "numerator": 9,
+    "denominator": 3325,
+    "basisPoints": 27,
+    "percent": "0.27%"
+   },
+   "peerCoverage": {
+    "covered": 2,
+    "selected": 2,
+    "label": "2/2"
+   }
+  },
+  {
+   "rank": 50,
+   "ianaId": 1448,
+   "name": "Blacknight Internet Solutions Ltd.",
+   "nameBasis": "directory_other_time",
+   "reportedName": "Blacknight Internet Solutions Ltd.",
+   "perTld": {
+    "accountant": {
+     "domains": 5,
+     "reported": true
+    },
+    "accountants": {
+     "domains": 4,
+     "reported": true
+    }
+   },
+   "combined": 9,
+   "share": {
+    "available": true,
+    "numerator": 9,
+    "denominator": 3325,
+    "basisPoints": 27,
+    "percent": "0.27%"
+   },
+   "peerCoverage": {
+    "covered": 2,
+    "selected": 2,
+    "label": "2/2"
+   }
+  },
+  {
+   "rank": 51,
+   "ianaId": 1531,
+   "name": "Automattic, Inc",
+   "nameBasis": "directory_other_time",
+   "reportedName": "Automattic, Inc",
+   "perTld": {
+    "accountant": {
+     "domains": 5,
+     "reported": true
+    },
+    "accountants": {
+     "domains": 4,
+     "reported": true
+    }
+   },
+   "combined": 9,
+   "share": {
+    "available": true,
+    "numerator": 9,
+    "denominator": 3325,
+    "basisPoints": 27,
+    "percent": "0.27%"
+   },
+   "peerCoverage": {
+    "covered": 2,
+    "selected": 2,
+    "label": "2/2"
+   }
+  },
+  {
+   "rank": 52,
+   "ianaId": 460,
+   "name": "Web Commerce Communications Limited dba WebNic.cc",
+   "nameBasis": "directory_other_time",
+   "reportedName": "Web Commerce Communications Limited dba WebNic.cc",
+   "perTld": {
+    "accountant": {
+     "domains": 4,
+     "reported": true
+    },
+    "accountants": {
+     "domains": 3,
+     "reported": true
+    }
+   },
+   "combined": 7,
+   "share": {
+    "available": true,
+    "numerator": 7,
+    "denominator": 3325,
+    "basisPoints": 21,
+    "percent": "0.21%"
+   },
+   "peerCoverage": {
+    "covered": 2,
+    "selected": 2,
+    "label": "2/2"
+   }
+  },
+  {
+   "rank": 53,
+   "ianaId": 2288,
+   "name": "Metaregistrar BV",
+   "nameBasis": "directory_other_time",
+   "reportedName": "Metaregistrar BV",
+   "perTld": {
+    "accountant": {
+     "domains": 5,
+     "reported": true
+    },
+    "accountants": {
+     "domains": 2,
+     "reported": true
+    }
+   },
+   "combined": 7,
+   "share": {
+    "available": true,
+    "numerator": 7,
+    "denominator": 3325,
+    "basisPoints": 21,
+    "percent": "0.21%"
+   },
+   "peerCoverage": {
+    "covered": 2,
+    "selected": 2,
+    "label": "2/2"
+   }
+  },
+  {
+   "rank": 54,
+   "ianaId": 1463,
+   "name": "Global Domains International, Inc. DBA DomainCostClub.com",
+   "nameBasis": "directory_other_time",
+   "reportedName": "Global Domains International, Inc. DBA DomainCostClub.com",
+   "perTld": {
+    "accountant": {
+     "domains": 6,
+     "reported": true
+    },
+    "accountants": {
+     "domains": 0,
+     "reported": true
+    }
+   },
+   "combined": 6,
+   "share": {
+    "available": true,
+    "numerator": 6,
+    "denominator": 3325,
+    "basisPoints": 18,
+    "percent": "0.18%"
+   },
+   "peerCoverage": {
+    "covered": 1,
+    "selected": 2,
+    "label": "1/2"
+   }
+  },
+  {
+   "rank": 55,
+   "ianaId": 9,
+   "name": "Register.com, Inc.",
+   "nameBasis": "directory_other_time",
+   "reportedName": "Register.com, Inc.",
+   "perTld": {
+    "accountant": {
+     "domains": 0,
+     "reported": true
+    },
+    "accountants": {
+     "domains": 5,
+     "reported": true
+    }
+   },
+   "combined": 5,
+   "share": {
+    "available": true,
+    "numerator": 5,
+    "denominator": 3325,
+    "basisPoints": 15,
+    "percent": "0.15%"
+   },
+   "peerCoverage": {
+    "covered": 1,
+    "selected": 2,
+    "label": "1/2"
+   }
+  },
+  {
+   "rank": 56,
+   "ianaId": 79,
+   "name": "EasySpace Ltd.",
+   "nameBasis": "directory_other_time",
+   "reportedName": "EasySpace Ltd.",
+   "perTld": {
+    "accountant": {
+     "domains": 3,
+     "reported": true
+    },
+    "accountants": {
+     "domains": 2,
+     "reported": true
+    }
+   },
+   "combined": 5,
+   "share": {
+    "available": true,
+    "numerator": 5,
+    "denominator": 3325,
+    "basisPoints": 15,
+    "percent": "0.15%"
+   },
+   "peerCoverage": {
+    "covered": 2,
+    "selected": 2,
+    "label": "2/2"
+   }
+  },
+  {
+   "rank": 57,
+   "ianaId": 1001,
+   "name": "Domeneshop AS dba domainnameshop.com",
+   "nameBasis": "directory_other_time",
+   "reportedName": "Domeneshop AS dba domainnameshop.com",
+   "perTld": {
+    "accountant": {
+     "domains": 4,
+     "reported": true
+    },
+    "accountants": {
+     "domains": 1,
+     "reported": true
+    }
+   },
+   "combined": 5,
+   "share": {
+    "available": true,
+    "numerator": 5,
+    "denominator": 3325,
+    "basisPoints": 15,
+    "percent": "0.15%"
+   },
+   "peerCoverage": {
+    "covered": 2,
+    "selected": 2,
+    "label": "2/2"
+   }
+  },
+  {
+   "rank": 58,
+   "ianaId": 1519,
+   "name": "NETIM SAS",
+   "nameBasis": "directory_other_time",
+   "reportedName": "NETIM SAS",
+   "perTld": {
+    "accountant": {
+     "domains": 4,
+     "reported": true
+    },
+    "accountants": {
+     "domains": 1,
+     "reported": true
+    }
+   },
+   "combined": 5,
+   "share": {
+    "available": true,
+    "numerator": 5,
+    "denominator": 3325,
+    "basisPoints": 15,
+    "percent": "0.15%"
+   },
+   "peerCoverage": {
+    "covered": 2,
+    "selected": 2,
+    "label": "2/2"
+   }
+  },
+  {
+   "rank": 59,
+   "ianaId": 1659,
+   "name": "GoDaddy Online Services Cayman Islands Ltd.",
+   "nameBasis": "directory_other_time",
+   "reportedName": "GoDaddy Online Services Cayman Islands Ltd.",
+   "perTld": {
+    "accountant": {
+     "domains": 2,
+     "reported": true
+    },
+    "accountants": {
+     "domains": 3,
+     "reported": true
+    }
+   },
+   "combined": 5,
+   "share": {
+    "available": true,
+    "numerator": 5,
+    "denominator": 3325,
+    "basisPoints": 15,
+    "percent": "0.15%"
+   },
+   "peerCoverage": {
+    "covered": 2,
+    "selected": 2,
+    "label": "2/2"
+   }
+  },
+  {
+   "rank": 60,
+   "ianaId": 3956,
+   "name": "Global Domain Group LLC",
+   "nameBasis": "directory_other_time",
+   "reportedName": "Global Domain Group LLC",
+   "perTld": {
+    "accountant": {
+     "domains": 2,
+     "reported": true
+    },
+    "accountants": {
+     "domains": 3,
+     "reported": true
+    }
+   },
+   "combined": 5,
+   "share": {
+    "available": true,
+    "numerator": 5,
+    "denominator": 3325,
+    "basisPoints": 15,
+    "percent": "0.15%"
+   },
+   "peerCoverage": {
+    "covered": 2,
+    "selected": 2,
+    "label": "2/2"
+   }
+  },
+  {
+   "rank": 61,
+   "ianaId": 113,
+   "name": "CSL Computer Service Langenbach GmbH d/b/a joker.com",
+   "nameBasis": "directory_other_time",
+   "reportedName": "CSL Computer Service Langenbach GmbH d/b/a joker.com",
+   "perTld": {
+    "accountant": {
+     "domains": 2,
+     "reported": true
+    },
+    "accountants": {
+     "domains": 2,
+     "reported": true
+    }
+   },
+   "combined": 4,
+   "share": {
+    "available": true,
+    "numerator": 4,
+    "denominator": 3325,
+    "basisPoints": 12,
+    "percent": "0.12%"
+   },
+   "peerCoverage": {
+    "covered": 2,
+    "selected": 2,
+    "label": "2/2"
+   }
+  },
+  {
+   "rank": 62,
+   "ianaId": 1086,
+   "name": "Marcaria International LLC",
+   "nameBasis": "directory_other_time",
+   "reportedName": "Marcaria International LLC",
+   "perTld": {
+    "accountant": {
+     "domains": 2,
+     "reported": true
+    },
+    "accountants": {
+     "domains": 2,
+     "reported": true
+    }
+   },
+   "combined": 4,
+   "share": {
+    "available": true,
+    "numerator": 4,
+    "denominator": 3325,
+    "basisPoints": 12,
+    "percent": "0.12%"
+   },
+   "peerCoverage": {
+    "covered": 2,
+    "selected": 2,
+    "label": "2/2"
+   }
+  },
+  {
+   "rank": 63,
+   "ianaId": 1505,
+   "name": "Gransy, s.r.o.",
+   "nameBasis": "directory_other_time",
+   "reportedName": "Gransy, s.r.o.",
+   "perTld": {
+    "accountant": {
+     "domains": 3,
+     "reported": true
+    },
+    "accountants": {
+     "domains": 1,
+     "reported": true
+    }
+   },
+   "combined": 4,
+   "share": {
+    "available": true,
+    "numerator": 4,
+    "denominator": 3325,
+    "basisPoints": 12,
+    "percent": "0.12%"
+   },
+   "peerCoverage": {
+    "covered": 2,
+    "selected": 2,
+    "label": "2/2"
+   }
+  },
+  {
+   "rank": 64,
+   "ianaId": 455,
+   "name": "EnCirca, Inc.",
+   "nameBasis": "directory_other_time",
+   "reportedName": "EnCirca, Inc.",
+   "perTld": {
+    "accountant": {
+     "domains": 1,
+     "reported": true
+    },
+    "accountants": {
+     "domains": 2,
+     "reported": true
+    }
+   },
+   "combined": 3,
+   "share": {
+    "available": true,
+    "numerator": 3,
+    "denominator": 3325,
+    "basisPoints": 9,
+    "percent": "0.09%"
+   },
+   "peerCoverage": {
+    "covered": 2,
+    "selected": 2,
+    "label": "2/2"
+   }
+  },
+  {
+   "rank": 65,
+   "ianaId": 463,
+   "name": "Regional Network Information Center, JSC dba RU-CENTER",
+   "nameBasis": "directory_other_time",
+   "reportedName": "Regional Network Information Center, JSC dba RU-CENTER",
+   "perTld": {
+    "accountant": {
+     "domains": 2,
+     "reported": true
+    },
+    "accountants": {
+     "domains": 1,
+     "reported": true
+    }
+   },
+   "combined": 3,
+   "share": {
+    "available": true,
+    "numerator": 3,
+    "denominator": 3325,
+    "basisPoints": 9,
+    "percent": "0.09%"
+   },
+   "peerCoverage": {
+    "covered": 2,
+    "selected": 2,
+    "label": "2/2"
+   }
+  },
+  {
+   "rank": 66,
+   "ianaId": 612,
+   "name": "Blue Razor Domains, LLC",
+   "nameBasis": "directory_other_time",
+   "reportedName": "Blue Razor Domains, LLC",
+   "perTld": {
+    "accountant": {
+     "domains": 1,
+     "reported": true
+    },
+    "accountants": {
+     "domains": 2,
+     "reported": true
+    }
+   },
+   "combined": 3,
+   "share": {
+    "available": true,
+    "numerator": 3,
+    "denominator": 3325,
+    "basisPoints": 9,
+    "percent": "0.09%"
+   },
+   "peerCoverage": {
+    "covered": 2,
+    "selected": 2,
+    "label": "2/2"
+   }
+  },
+  {
+   "rank": 67,
+   "ianaId": 675,
+   "name": "Super Registry Ltd",
+   "nameBasis": "directory_other_time",
+   "reportedName": "Super Registry Ltd",
+   "perTld": {
+    "accountant": {
+     "domains": 2,
+     "reported": true
+    },
+    "accountants": {
+     "domains": 1,
+     "reported": true
+    }
+   },
+   "combined": 3,
+   "share": {
+    "available": true,
+    "numerator": 3,
+    "denominator": 3325,
+    "basisPoints": 9,
+    "percent": "0.09%"
+   },
+   "peerCoverage": {
+    "covered": 2,
+    "selected": 2,
+    "label": "2/2"
+   }
+  },
+  {
+   "rank": 68,
+   "ianaId": 1152,
+   "name": "Go Montenegro Domains, LLC",
+   "nameBasis": "directory_other_time",
+   "reportedName": "Go Montenegro Domains, LLC",
+   "perTld": {
+    "accountant": {
+     "domains": 0,
+     "reported": true
+    },
+    "accountants": {
+     "domains": 3,
+     "reported": true
+    }
+   },
+   "combined": 3,
+   "share": {
+    "available": true,
+    "numerator": 3,
+    "denominator": 3325,
+    "basisPoints": 9,
+    "percent": "0.09%"
+   },
+   "peerCoverage": {
+    "covered": 1,
+    "selected": 2,
+    "label": "1/2"
+   }
+  },
+  {
+   "rank": 69,
+   "ianaId": 1290,
+   "name": "SafeBrands SAS",
+   "nameBasis": "directory_other_time",
+   "reportedName": "SafeBrands SAS",
+   "perTld": {
+    "accountant": {
+     "domains": 3,
+     "reported": true
+    },
+    "accountants": {
+     "domains": 0,
+     "reported": true
+    }
+   },
+   "combined": 3,
+   "share": {
+    "available": true,
+    "numerator": 3,
+    "denominator": 3325,
+    "basisPoints": 9,
+    "percent": "0.09%"
+   },
+   "peerCoverage": {
+    "covered": 1,
+    "selected": 2,
+    "label": "1/2"
+   }
+  },
+  {
+   "rank": 70,
+   "ianaId": 1376,
+   "name": "Instra Corporation Pty Ltd",
+   "nameBasis": "directory_other_time",
+   "reportedName": "Instra Corporation Pty Ltd",
+   "perTld": {
+    "accountant": {
+     "domains": 3,
+     "reported": true
+    },
+    "accountants": {
+     "domains": 0,
+     "reported": true
+    }
+   },
+   "combined": 3,
+   "share": {
+    "available": true,
+    "numerator": 3,
+    "denominator": 3325,
+    "basisPoints": 9,
+    "percent": "0.09%"
+   },
+   "peerCoverage": {
+    "covered": 1,
+    "selected": 2,
+    "label": "1/2"
+   }
+  },
+  {
+   "rank": 71,
+   "ianaId": 1420,
+   "name": "INWX GmbH",
+   "nameBasis": "directory_other_time",
+   "reportedName": "INWX GmbH",
+   "perTld": {
+    "accountant": {
+     "domains": 2,
+     "reported": true
+    },
+    "accountants": {
+     "domains": 1,
+     "reported": true
+    }
+   },
+   "combined": 3,
+   "share": {
+    "available": true,
+    "numerator": 3,
+    "denominator": 3325,
+    "basisPoints": 9,
+    "percent": "0.09%"
+   },
+   "peerCoverage": {
+    "covered": 2,
+    "selected": 2,
+    "label": "2/2"
+   }
+  },
+  {
+   "rank": 72,
+   "ianaId": 2483,
+   "name": "Namecamp Limited",
+   "nameBasis": "directory_other_time",
+   "reportedName": "Namecamp Limited",
+   "perTld": {
+    "accountant": {
+     "domains": 0,
+     "reported": true
+    },
+    "accountants": {
+     "domains": 3,
+     "reported": true
+    }
+   },
+   "combined": 3,
+   "share": {
+    "available": true,
+    "numerator": 3,
+    "denominator": 3325,
+    "basisPoints": 9,
+    "percent": "0.09%"
+   },
+   "peerCoverage": {
+    "covered": 1,
+    "selected": 2,
+    "label": "1/2"
+   }
+  },
+  {
+   "rank": 73,
+   "ianaId": 3240,
+   "name": "Infomaniak Network SA",
+   "nameBasis": "directory_other_time",
+   "reportedName": "Infomaniak Network SA",
+   "perTld": {
+    "accountant": {
+     "domains": 0,
+     "reported": false
+    },
+    "accountants": {
+     "domains": 3,
+     "reported": true
+    }
+   },
+   "combined": 3,
+   "share": {
+    "available": true,
+    "numerator": 3,
+    "denominator": 3325,
+    "basisPoints": 9,
+    "percent": "0.09%"
+   },
+   "peerCoverage": {
+    "covered": 1,
+    "selected": 2,
+    "label": "1/2"
+   }
+  },
+  {
+   "rank": 74,
+   "ianaId": 15,
+   "name": "Corehub, S.R.L.",
+   "nameBasis": "directory_other_time",
+   "reportedName": "Corehub, S.R.L.",
+   "perTld": {
+    "accountant": {
+     "domains": 1,
+     "reported": true
+    },
+    "accountants": {
+     "domains": 1,
+     "reported": true
+    }
+   },
+   "combined": 2,
+   "share": {
+    "available": true,
+    "numerator": 2,
+    "denominator": 3325,
+    "basisPoints": 6,
+    "percent": "0.06%"
+   },
+   "peerCoverage": {
+    "covered": 2,
+    "selected": 2,
+    "label": "2/2"
+   }
+  },
+  {
+   "rank": 75,
+   "ianaId": 1153,
+   "name": "Go France Domains Inc",
+   "nameBasis": "directory_other_time",
+   "reportedName": "Go France Domains Inc",
+   "perTld": {
+    "accountant": {
+     "domains": 0,
+     "reported": true
+    },
+    "accountants": {
+     "domains": 2,
+     "reported": true
+    }
+   },
+   "combined": 2,
+   "share": {
+    "available": true,
+    "numerator": 2,
+    "denominator": 3325,
+    "basisPoints": 6,
+    "percent": "0.06%"
+   },
+   "peerCoverage": {
+    "covered": 1,
+    "selected": 2,
+    "label": "1/2"
+   }
+  },
+  {
+   "rank": 76,
+   "ianaId": 1443,
+   "name": "Vautron Rechenzentrum AG",
+   "nameBasis": "directory_other_time",
+   "reportedName": "Vautron Rechenzentrum AG",
+   "perTld": {
+    "accountant": {
+     "domains": 0,
+     "reported": true
+    },
+    "accountants": {
+     "domains": 2,
+     "reported": true
+    }
+   },
+   "combined": 2,
+   "share": {
+    "available": true,
+    "numerator": 2,
+    "denominator": 3325,
+    "basisPoints": 6,
+    "percent": "0.06%"
+   },
+   "peerCoverage": {
+    "covered": 1,
+    "selected": 2,
+    "label": "1/2"
+   }
+  },
+  {
+   "rank": 77,
+   "ianaId": 1915,
+   "name": "West263 International Limited",
+   "nameBasis": "directory_other_time",
+   "reportedName": "West263 International Limited",
+   "perTld": {
+    "accountant": {
+     "domains": 2,
+     "reported": true
+    },
+    "accountants": {
+     "domains": 0,
+     "reported": true
+    }
+   },
+   "combined": 2,
+   "share": {
+    "available": true,
+    "numerator": 2,
+    "denominator": 3325,
+    "basisPoints": 6,
+    "percent": "0.06%"
+   },
+   "peerCoverage": {
+    "covered": 1,
+    "selected": 2,
+    "label": "1/2"
+   }
+  },
+  {
+   "rank": 78,
+   "ianaId": 1923,
+   "name": "Gname.com Pte. Ltd.",
+   "nameBasis": "directory_other_time",
+   "reportedName": "Gname.com Pte. Ltd.",
+   "perTld": {
+    "accountant": {
+     "domains": 1,
+     "reported": true
+    },
+    "accountants": {
+     "domains": 1,
+     "reported": true
+    }
+   },
+   "combined": 2,
+   "share": {
+    "available": true,
+    "numerator": 2,
+    "denominator": 3325,
+    "basisPoints": 6,
+    "percent": "0.06%"
+   },
+   "peerCoverage": {
+    "covered": 2,
+    "selected": 2,
+    "label": "2/2"
+   }
+  },
+  {
+   "rank": 79,
+   "ianaId": 2374,
+   "name": "Hosting Ukraine LLC.",
+   "nameBasis": "directory_other_time",
+   "reportedName": "Hosting Ukraine LLC.",
+   "perTld": {
+    "accountant": {
+     "domains": 2,
+     "reported": true
+    },
+    "accountants": {
+     "domains": 0,
+     "reported": true
+    }
+   },
+   "combined": 2,
+   "share": {
+    "available": true,
+    "numerator": 2,
+    "denominator": 3325,
+    "basisPoints": 6,
+    "percent": "0.06%"
+   },
+   "peerCoverage": {
+    "covered": 1,
+    "selected": 2,
+    "label": "1/2"
+   }
+  },
+  {
+   "rank": 80,
+   "ianaId": 3765,
+   "name": "NICENIC INTERNATIONAL GROUP CO., LIMITED",
+   "nameBasis": "directory_other_time",
+   "reportedName": "NICENIC INTERNATIONAL GROUP CO., LIMITED",
+   "perTld": {
+    "accountant": {
+     "domains": 0,
+     "reported": true
+    },
+    "accountants": {
+     "domains": 2,
+     "reported": true
+    }
+   },
+   "combined": 2,
+   "share": {
+    "available": true,
+    "numerator": 2,
+    "denominator": 3325,
+    "basisPoints": 6,
+    "percent": "0.06%"
+   },
+   "peerCoverage": {
+    "covered": 1,
+    "selected": 2,
+    "label": "1/2"
+   }
+  },
+  {
+   "rank": 81,
+   "ianaId": 4162,
+   "name": "NameMart Pte. Ltd.",
+   "nameBasis": "directory_other_time",
+   "reportedName": "NameMart Pte. Ltd.",
+   "perTld": {
+    "accountant": {
+     "domains": 2,
+     "reported": true
+    },
+    "accountants": {
+     "domains": 0,
+     "reported": true
+    }
+   },
+   "combined": 2,
+   "share": {
+    "available": true,
+    "numerator": 2,
+    "denominator": 3325,
+    "basisPoints": 6,
+    "percent": "0.06%"
+   },
+   "peerCoverage": {
+    "covered": 1,
+    "selected": 2,
+    "label": "1/2"
+   }
+  },
+  {
+   "rank": 82,
+   "ianaId": 74,
+   "name": "Scaleway SAS",
+   "nameBasis": "directory_other_time",
+   "reportedName": "Scaleway SAS",
+   "perTld": {
+    "accountant": {
+     "domains": 1,
+     "reported": true
+    },
+    "accountants": {
+     "domains": 0,
+     "reported": true
+    }
+   },
+   "combined": 1,
+   "share": {
+    "available": true,
+    "numerator": 1,
+    "denominator": 3325,
+    "basisPoints": 3,
+    "percent": "0.03%"
+   },
+   "peerCoverage": {
+    "covered": 1,
+    "selected": 2,
+    "label": "1/2"
+   }
+  },
+  {
+   "rank": 83,
+   "ianaId": 82,
+   "name": "OnlineNIC, Inc.",
+   "nameBasis": "directory_other_time",
+   "reportedName": "OnlineNIC, Inc.",
+   "perTld": {
+    "accountant": {
+     "domains": 1,
+     "reported": true
+    },
+    "accountants": {
+     "domains": 0,
+     "reported": true
+    }
+   },
+   "combined": 1,
+   "share": {
+    "available": true,
+    "numerator": 1,
+    "denominator": 3325,
+    "basisPoints": 3,
+    "percent": "0.03%"
+   },
+   "peerCoverage": {
+    "covered": 1,
+    "selected": 2,
+    "label": "1/2"
+   }
+  },
+  {
+   "rank": 84,
+   "ianaId": 91,
+   "name": "007Names, Inc.",
+   "nameBasis": "directory_other_time",
+   "reportedName": "007Names, Inc.",
+   "perTld": {
+    "accountant": {
+     "domains": 1,
+     "reported": true
+    },
+    "accountants": {
+     "domains": 0,
+     "reported": true
+    }
+   },
+   "combined": 1,
+   "share": {
+    "available": true,
+    "numerator": 1,
+    "denominator": 3325,
+    "basisPoints": 3,
+    "percent": "0.03%"
+   },
+   "peerCoverage": {
+    "covered": 1,
+    "selected": 2,
+    "label": "1/2"
+   }
+  },
+  {
+   "rank": 85,
+   "ianaId": 143,
+   "name": "Quantum Names LLC",
+   "nameBasis": "directory_other_time",
+   "reportedName": "Quantum Names LLC",
+   "perTld": {
+    "accountant": {
+     "domains": 0,
+     "reported": false
+    },
+    "accountants": {
+     "domains": 1,
+     "reported": true
+    }
+   },
+   "combined": 1,
+   "share": {
+    "available": true,
+    "numerator": 1,
+    "denominator": 3325,
+    "basisPoints": 3,
+    "percent": "0.03%"
+   },
+   "peerCoverage": {
+    "covered": 1,
+    "selected": 2,
+    "label": "1/2"
+   }
+  },
+  {
+   "rank": 86,
+   "ianaId": 291,
+   "name": "DNC Holdings, Inc.",
+   "nameBasis": "directory_other_time",
+   "reportedName": "DNC Holdings, Inc.",
+   "perTld": {
+    "accountant": {
+     "domains": 1,
+     "reported": true
+    },
+    "accountants": {
+     "domains": 0,
+     "reported": true
+    }
+   },
+   "combined": 1,
+   "share": {
+    "available": true,
+    "numerator": 1,
+    "denominator": 3325,
+    "basisPoints": 3,
+    "percent": "0.03%"
+   },
+   "peerCoverage": {
+    "covered": 1,
+    "selected": 2,
+    "label": "1/2"
+   }
+  },
+  {
+   "rank": 87,
+   "ianaId": 456,
+   "name": "Webnames.ca Inc.",
+   "nameBasis": "directory_other_time",
+   "reportedName": "Webnames.ca Inc.",
+   "perTld": {
+    "accountant": {
+     "domains": 0,
+     "reported": true
+    },
+    "accountants": {
+     "domains": 1,
+     "reported": true
+    }
+   },
+   "combined": 1,
+   "share": {
+    "available": true,
+    "numerator": 1,
+    "denominator": 3325,
+    "basisPoints": 3,
+    "percent": "0.03%"
+   },
+   "peerCoverage": {
+    "covered": 1,
+    "selected": 2,
+    "label": "1/2"
+   }
+  },
+  {
+   "rank": 88,
+   "ianaId": 697,
+   "name": "Todaynic.com, Inc.",
+   "nameBasis": "directory_other_time",
+   "reportedName": "Todaynic.com, Inc.",
+   "perTld": {
+    "accountant": {
+     "domains": 1,
+     "reported": true
+    },
+    "accountants": {
+     "domains": 0,
+     "reported": true
+    }
+   },
+   "combined": 1,
+   "share": {
+    "available": true,
+    "numerator": 1,
+    "denominator": 3325,
+    "basisPoints": 3,
+    "percent": "0.03%"
+   },
+   "peerCoverage": {
+    "covered": 1,
+    "selected": 2,
+    "label": "1/2"
+   }
+  },
+  {
+   "rank": 89,
+   "ianaId": 826,
+   "name": "Name.net, Inc.",
+   "nameBasis": "directory_other_time",
+   "reportedName": "Name.net, Inc.",
+   "perTld": {
+    "accountant": {
+     "domains": 0,
+     "reported": false
+    },
+    "accountants": {
+     "domains": 1,
+     "reported": true
+    }
+   },
+   "combined": 1,
+   "share": {
+    "available": true,
+    "numerator": 1,
+    "denominator": 3325,
+    "basisPoints": 3,
+    "percent": "0.03%"
+   },
+   "peerCoverage": {
+    "covered": 1,
+    "selected": 2,
+    "label": "1/2"
+   }
+  },
+  {
+   "rank": 90,
+   "ianaId": 938,
+   "name": "WHC Online Solutions Inc.",
+   "nameBasis": "directory_other_time",
+   "reportedName": "WHC Online Solutions Inc.",
+   "perTld": {
+    "accountant": {
+     "domains": 0,
+     "reported": true
+    },
+    "accountants": {
+     "domains": 1,
+     "reported": true
+    }
+   },
+   "combined": 1,
+   "share": {
+    "available": true,
+    "numerator": 1,
+    "denominator": 3325,
+    "basisPoints": 3,
+    "percent": "0.03%"
+   },
+   "peerCoverage": {
+    "covered": 1,
+    "selected": 2,
+    "label": "1/2"
+   }
+  },
+  {
+   "rank": 91,
+   "ianaId": 1149,
+   "name": "Go China Domains Inc",
+   "nameBasis": "directory_other_time",
+   "reportedName": "Go China Domains Inc",
+   "perTld": {
+    "accountant": {
+     "domains": 1,
+     "reported": true
+    },
+    "accountants": {
+     "domains": 0,
+     "reported": true
+    }
+   },
+   "combined": 1,
+   "share": {
+    "available": true,
+    "numerator": 1,
+    "denominator": 3325,
+    "basisPoints": 3,
+    "percent": "0.03%"
+   },
+   "peerCoverage": {
+    "covered": 1,
+    "selected": 2,
+    "label": "1/2"
+   }
+  },
+  {
+   "rank": 92,
+   "ianaId": 1150,
+   "name": "Go Canada Domains Inc",
+   "nameBasis": "directory_other_time",
+   "reportedName": "Go Canada Domains Inc",
+   "perTld": {
+    "accountant": {
+     "domains": 0,
+     "reported": true
+    },
+    "accountants": {
+     "domains": 1,
+     "reported": true
+    }
+   },
+   "combined": 1,
+   "share": {
+    "available": true,
+    "numerator": 1,
+    "denominator": 3325,
+    "basisPoints": 3,
+    "percent": "0.03%"
+   },
+   "peerCoverage": {
+    "covered": 1,
+    "selected": 2,
+    "label": "1/2"
+   }
+  },
+  {
+   "rank": 93,
+   "ianaId": 1151,
+   "name": "Go Australia Domains Inc",
+   "nameBasis": "directory_other_time",
+   "reportedName": "Go Australia Domains Inc",
+   "perTld": {
+    "accountant": {
+     "domains": 1,
+     "reported": true
+    },
+    "accountants": {
+     "domains": 0,
+     "reported": true
+    }
+   },
+   "combined": 1,
+   "share": {
+    "available": true,
+    "numerator": 1,
+    "denominator": 3325,
+    "basisPoints": 3,
+    "percent": "0.03%"
+   },
+   "peerCoverage": {
+    "covered": 1,
+    "selected": 2,
+    "label": "1/2"
+   }
+  },
+  {
+   "rank": 94,
+   "ianaId": 1449,
+   "name": "URL Solutions Inc.",
+   "nameBasis": "directory_other_time",
+   "reportedName": "URL Solutions Inc.",
+   "perTld": {
+    "accountant": {
+     "domains": 1,
+     "reported": true
+    },
+    "accountants": {
+     "domains": 0,
+     "reported": true
+    }
+   },
+   "combined": 1,
+   "share": {
+    "available": true,
+    "numerator": 1,
+    "denominator": 3325,
+    "basisPoints": 3,
+    "percent": "0.03%"
+   },
+   "peerCoverage": {
+    "covered": 1,
+    "selected": 2,
+    "label": "1/2"
+   }
+  },
+  {
+   "rank": 95,
+   "ianaId": 1509,
+   "name": "TuringSign Inc. d/b/a Cosmotown",
+   "nameBasis": "directory_other_time",
+   "reportedName": "TuringSign Inc. d/b/a Cosmotown",
+   "perTld": {
+    "accountant": {
+     "domains": 1,
+     "reported": true
+    },
+    "accountants": {
+     "domains": 0,
+     "reported": true
+    }
+   },
+   "combined": 1,
+   "share": {
+    "available": true,
+    "numerator": 1,
+    "denominator": 3325,
+    "basisPoints": 3,
+    "percent": "0.03%"
+   },
+   "peerCoverage": {
+    "covered": 1,
+    "selected": 2,
+    "label": "1/2"
+   }
+  },
+  {
+   "rank": 96,
+   "ianaId": 1606,
+   "name": "Registrar of Domain Names REG.RU LLC",
+   "nameBasis": "directory_other_time",
+   "reportedName": "Registrar of Domain Names REG.RU LLC",
+   "perTld": {
+    "accountant": {
+     "domains": 0,
+     "reported": false
+    },
+    "accountants": {
+     "domains": 1,
+     "reported": true
+    }
+   },
+   "combined": 1,
+   "share": {
+    "available": true,
+    "numerator": 1,
+    "denominator": 3325,
+    "basisPoints": 3,
+    "percent": "0.03%"
+   },
+   "peerCoverage": {
+    "covered": 1,
+    "selected": 2,
+    "label": "1/2"
+   }
+  },
+  {
+   "rank": 97,
+   "ianaId": 1728,
+   "name": "IP Twins SAS",
+   "nameBasis": "directory_other_time",
+   "reportedName": "IP Twins SAS",
+   "perTld": {
+    "accountant": {
+     "domains": 0,
+     "reported": false
+    },
+    "accountants": {
+     "domains": 1,
+     "reported": true
+    }
+   },
+   "combined": 1,
+   "share": {
+    "available": true,
+    "numerator": 1,
+    "denominator": 3325,
+    "basisPoints": 3,
+    "percent": "0.03%"
+   },
+   "peerCoverage": {
+    "covered": 1,
+    "selected": 2,
+    "label": "1/2"
+   }
+  },
+  {
+   "rank": 98,
+   "ianaId": 1868,
+   "name": "Eranet International Limited",
+   "nameBasis": "directory_other_time",
+   "reportedName": "Eranet International Limited",
+   "perTld": {
+    "accountant": {
+     "domains": 1,
+     "reported": true
+    },
+    "accountants": {
+     "domains": 0,
+     "reported": true
+    }
+   },
+   "combined": 1,
+   "share": {
+    "available": true,
+    "numerator": 1,
+    "denominator": 3325,
+    "basisPoints": 3,
+    "percent": "0.03%"
+   },
+   "peerCoverage": {
+    "covered": 1,
+    "selected": 2,
+    "label": "1/2"
+   }
+  },
+  {
+   "rank": 99,
+   "ianaId": 3803,
+   "name": "Zoho Corporation Private Limited",
+   "nameBasis": "directory_other_time",
+   "reportedName": "Zoho Corporation Private Limited",
+   "perTld": {
+    "accountant": {
+     "domains": 0,
+     "reported": false
+    },
+    "accountants": {
+     "domains": 1,
+     "reported": true
+    }
+   },
+   "combined": 1,
+   "share": {
+    "available": true,
+    "numerator": 1,
+    "denominator": 3325,
+    "basisPoints": 3,
+    "percent": "0.03%"
+   },
+   "peerCoverage": {
+    "covered": 1,
+    "selected": 2,
+    "label": "1/2"
+   }
+  },
+  {
+   "rank": 100,
+   "ianaId": 3827,
+   "name": "Squarespace Domains LLC",
+   "nameBasis": "directory_other_time",
+   "reportedName": "Squarespace Domains LLC",
+   "perTld": {
+    "accountant": {
+     "domains": 0,
+     "reported": false
+    },
+    "accountants": {
+     "domains": 1,
+     "reported": true
+    }
+   },
+   "combined": 1,
+   "share": {
+    "available": true,
+    "numerator": 1,
+    "denominator": 3325,
+    "basisPoints": 3,
+    "percent": "0.03%"
+   },
+   "peerCoverage": {
+    "covered": 1,
+    "selected": 2,
+    "label": "1/2"
+   }
+  },
+  {
+   "rank": 101,
+   "ianaId": 3896,
+   "name": "Sav.com, LLC - 6",
+   "nameBasis": "directory_other_time",
+   "reportedName": "Sav.com, LLC - 6",
+   "perTld": {
+    "accountant": {
+     "domains": 1,
+     "reported": true
+    },
+    "accountants": {
+     "domains": 0,
+     "reported": true
+    }
+   },
+   "combined": 1,
+   "share": {
+    "available": true,
+    "numerator": 1,
+    "denominator": 3325,
+    "basisPoints": 3,
+    "percent": "0.03%"
+   },
+   "peerCoverage": {
+    "covered": 1,
+    "selected": 2,
+    "label": "1/2"
+   }
+  },
+  {
+   "rank": 102,
+   "ianaId": 4156,
+   "name": "Nicnames, Inc.",
+   "nameBasis": "directory_other_time",
+   "reportedName": "Nicnames, Inc.",
+   "perTld": {
+    "accountant": {
+     "domains": 1,
+     "reported": true
+    },
+    "accountants": {
+     "domains": 0,
+     "reported": true
+    }
+   },
+   "combined": 1,
+   "share": {
+    "available": true,
+    "numerator": 1,
+    "denominator": 3325,
+    "basisPoints": 3,
+    "percent": "0.03%"
+   },
+   "peerCoverage": {
+    "covered": 1,
+    "selected": 2,
+    "label": "1/2"
+   }
+  },
+  {
+   "rank": 103,
+   "ianaId": 10007,
+   "name": "Domain The Net Technologies, Ltd.",
+   "nameBasis": "directory_other_time",
+   "reportedName": "Domain The Net Technologies, Ltd.",
+   "perTld": {
+    "accountant": {
+     "domains": 0,
+     "reported": true
+    },
+    "accountants": {
+     "domains": 1,
+     "reported": true
+    }
+   },
+   "combined": 1,
+   "share": {
+    "available": true,
+    "numerator": 1,
+    "denominator": 3325,
+    "basisPoints": 3,
+    "percent": "0.03%"
+   },
+   "peerCoverage": {
+    "covered": 1,
+    "selected": 2,
+    "label": "1/2"
+   }
+  }
+ ],
+ "excluded": [
+  {
+   "class": "registry",
+   "domains": 101,
+   "rows": 4
+  },
+  {
+   "class": "test",
+   "domains": 0,
+   "rows": 2
+  },
+  {
+   "class": "monitoring",
+   "domains": 2,
+   "rows": 2
+  },
+  {
+   "class": "unidentified",
+   "domains": 0,
+   "rows": 1
+  }
+ ],
+ "reconciliation": {
+  "reportedTotal": 3428,
+  "eligible": 3325,
+  "excluded": 103,
+  "reconciles": true
+ }
+}

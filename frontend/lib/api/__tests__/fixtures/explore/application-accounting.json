@@ -1,0 +1,79 @@
+{
+ "application": {
+  "applicationId": "GEL2647T-T42189",
+  "string": "accounting",
+  "applicant": "Glass Emotion, LLC",
+  "applicantSlug": "glass-emotion-llc-aae6e08038",
+  "type": "New gTLD",
+  "status": "Active",
+  "processingStage": "String Evaluation Processing"
+ },
+ "listed": true,
+ "listAsOf": "2026-12-21T12:00:00Z",
+ "observations": [
+  {
+   "string": "accounting",
+   "applicant": "Glass Emotion, LLC",
+   "type": "New gTLD",
+   "status": "Active",
+   "processingStage": "String Evaluation Processing",
+   "observedAt": "2026-12-21T12:00:00Z",
+   "lastObservedAt": "2026-12-21T12:00:00Z"
+  }
+ ],
+ "sameString": [],
+ "peers": [
+  {
+   "tld": {
+    "name": "accountant",
+    "registryOperator": "dot Accountant Limited",
+    "registryOperatorSlug": "dot-accountant-limited-7d1f32ec30",
+    "delegatedOn": "2015-03-25T00:00:00Z",
+    "contractTerminated": false
+   },
+   "matching": [
+    "Names the same profession as .accounting: accountancy",
+    "English word in ASCII built on the same stem, \"account\"",
+    "A delegated gTLD with monthly per-registrar reports published by ICANN"
+   ],
+   "differences": [
+    "Names one practitioner, in the singular; .accounting names the practice",
+    "Operated by dot Accountant Limited; the applicant for .accounting is Glass Emotion, LLC",
+    "Delegated on 2015-03-25; .accounting is an application of the 2026 round and is not delegated",
+    "The registry operator holds domains as its own registrar: 97 of the 1,621 reported for August 2026 are under IANA ID 9998"
+   ],
+   "reviewed": true,
+   "basis": "application",
+   "latestMonth": "2026-08"
+  },
+  {
+   "tld": {
+    "name": "accountants",
+    "registryOperator": "Binky Moon, LLC",
+    "registryOperatorSlug": "binky-moon-llc-91d9999425",
+    "delegatedOn": "2014-05-07T00:00:00Z",
+    "contractTerminated": false
+   },
+   "matching": [
+    "Names the same profession as .accounting: accountancy",
+    "English word in ASCII built on the same stem, \"account\"",
+    "A delegated gTLD with monthly per-registrar reports published by ICANN"
+   ],
+   "differences": [
+    "Names the practitioners, in the plural; .accounting names the practice",
+    "Operated by Binky Moon, LLC; the applicant for .accounting is Glass Emotion, LLC",
+    "Delegated on 2014-05-07; .accounting is an application of the 2026 round and is not delegated"
+   ],
+   "reviewed": true,
+   "basis": "application",
+   "latestMonth": "2026-08"
+  }
+ ],
+ "comparison": {
+  "tlds": [
+   "accountant",
+   "accountants"
+  ],
+  "month": "2026-08"
+ }
+}
