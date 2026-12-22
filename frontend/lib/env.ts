@@ -54,6 +54,14 @@ export const getTemporalNamespace = () => env('NEXT_PUBLIC_TEMPORAL_NAMESPACE') 
 
 export const getStorageUiUrl = () => env('NEXT_PUBLIC_STORAGE_UI_URL') || '';
 
+/**
+ * Where the browser reaches Explore's public API (cmd/api/explore, ADR 0029):
+ * a different process from the admin API, on its own address. No fallback, as
+ * for the tool URLs above: '' means Explore is not set up here, and the pages
+ * under /explore say so instead of asking localhost in a deployment.
+ */
+export const getExploreApiUrl = () => env('NEXT_PUBLIC_EXPLORE_API_URL') || '';
+
 export const getPostHogToken = () => env('NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN') || '';
 
 export const getPostHogHost = () => env('NEXT_PUBLIC_POSTHOG_HOST') || 'https://us.i.posthog.com';

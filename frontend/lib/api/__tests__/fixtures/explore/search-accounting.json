@@ -1,0 +1,21 @@
+{
+ "applications": [
+  {
+   "application": {
+    "applicationId": "GEL2647T-T42189",
+    "string": "accounting",
+    "applicant": "Glass Emotion, LLC",
+    "applicantSlug": "glass-emotion-llc-aae6e08038",
+    "type": "New gTLD",
+    "status": "Active",
+    "processingStage": "String Evaluation Processing"
+   },
+   "match": "label"
+  }
+ ],
+ "tlds": [],
+ "applicants": [],
+ "operators": [],
+ "registrars": [],
+ "more": []
+}

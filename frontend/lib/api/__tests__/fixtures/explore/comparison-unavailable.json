@@ -1,0 +1,23 @@
+{
+ "status": "unavailable",
+ "selection": [
+  "accountants",
+  "nosuchtld"
+ ],
+ "reason": "unknown_tld",
+ "coverage": [
+  {
+   "tld": "accountants",
+   "months": [
+    "2026-07",
+    "2026-08"
+   ],
+   "latest": "2026-08"
+  },
+  {
+   "tld": "nosuchtld",
+   "months": [],
+   "state": "unknown_tld"
+  }
+ ]
+}
