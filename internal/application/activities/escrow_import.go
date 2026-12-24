@@ -150,6 +150,9 @@ type UnmappedRegistrar struct {
 	DomainCount  int    `json:"domainCount"`
 	HostCount    int    `json:"hostCount"`
 	ContactCount int    `json:"contactCount"`
+	// PendingTransfers: transfers still pending that the registrar requested
+	// (it is the gaining registrar of that many domains).
+	PendingTransfers int `json:"pendingTransfers,omitempty"`
 
 	// Suggestion fields — pre-filled from escrow data for the inline create form.
 	// Operators should review and correct before submitting.
@@ -755,30 +758,24 @@ func (a *EscrowImportActivities) ResolveRegistrars(ctx context.Context, args Res
 		DomainCount  int
 		HostCount    int
 		ContactCount int
-		Email        string
-		Voice        string
-		URL          string
+		// TransferCount: pending transfers the registrar has requested.
+		TransferCount int
+		Email         string
+		Voice         string
+		URL           string
 	}
 	var registrars []regRow
 
-	query := `
-		SELECT r.ID, r.name, r.gurID,
-			COALESCE(dc.cnt, 0) AS domain_count,
-			COALESCE(hc.cnt, 0) AS host_count,
-			COALESCE(cc.cnt, 0) AS contact_count,
-			COALESCE(r.email, '') AS email,
-			COALESCE(r.voice, '') AS voice,
-			COALESCE(r.url, '')   AS url
-		FROM registrars r
-		LEFT JOIN (SELECT clID, COUNT(*) AS cnt FROM domains GROUP BY clID) dc ON dc.clID = r.ID
-		LEFT JOIN (SELECT clID, COUNT(*) AS cnt FROM hosts GROUP BY clID) hc ON hc.clID = r.ID
-		LEFT JOIN (SELECT clID, COUNT(*) AS cnt FROM contacts GROUP BY clID) cc ON cc.clID = r.ID
-	`
+	transfersStaged, err := stagedHasTable(db, services.StagedDomainTransfersTable)
+	if err != nil {
+		return ResolveRegistrarsResult{}, fmt.Errorf("look for staged transfers: %w", err)
+	}
+	query := registrarObjectCountsQuery(transfersStaged)
 	rows, err := db.Query(query)
 	if err != nil {
 		// Fallback: domains/hosts/contacts tables may not exist yet (e.g. registrar-only escrow)
 		activity.GetLogger(ctx).Warn("Could not query with object counts, falling back", "error", err)
-		rows, err = db.Query(`SELECT ID, name, gurID, 0 AS domain_count, 0 AS host_count, 0 AS contact_count, COALESCE(email,'') AS email, COALESCE(voice,'') AS voice, COALESCE(url,'') AS url FROM registrars`)
+		rows, err = db.Query(`SELECT ID, name, gurID, 0 AS domain_count, 0 AS host_count, 0 AS contact_count, 0 AS transfer_count, COALESCE(email,'') AS email, COALESCE(voice,'') AS voice, COALESCE(url,'') AS url FROM registrars`)
 	}
 
 	if err != nil {
@@ -793,7 +790,7 @@ func (a *EscrowImportActivities) ResolveRegistrars(ctx context.Context, args Res
 
 	for rows.Next() {
 		var r regRow
-		if err := rows.Scan(&r.ClID, &r.Name, &r.GurID, &r.DomainCount, &r.HostCount, &r.ContactCount, &r.Email, &r.Voice, &r.URL); err == nil {
+		if err := rows.Scan(&r.ClID, &r.Name, &r.GurID, &r.DomainCount, &r.HostCount, &r.ContactCount, &r.TransferCount, &r.Email, &r.Voice, &r.URL); err == nil {
 			registrars = append(registrars, r)
 		}
 	}
@@ -850,7 +847,10 @@ func (a *EscrowImportActivities) ResolveRegistrars(ctx context.Context, args Res
 	for _, r := range registrars {
 		mappedID := ""
 		sourceName := strings.TrimSpace(r.Name)
-		holdsObjects := r.DomainCount > 0 || r.HostCount > 0 || r.ContactCount > 0
+		// A registrar that has asked for a transfer still pending is about to
+		// sponsor a domain: it is resolved like one that holds something, and
+		// provisioned from the directory when it is not here (ADR 0028).
+		holdsObjects := r.DomainCount > 0 || r.HostCount > 0 || r.ContactCount > 0 || r.TransferCount > 0
 		provisionNote := ""
 		provisionedNow := false
 
@@ -950,24 +950,25 @@ func (a *EscrowImportActivities) ResolveRegistrars(ctx context.Context, args Res
 
 			// Track unmapped registrars that actually manage objects
 			if holdsObjects {
-				activity.GetLogger(ctx).Warn("Registrar unmapped", "name", r.Name, "clid", r.ClID, "gurid", r.GurID, "domain_count", r.DomainCount, "host_count", r.HostCount, "contact_count", r.ContactCount)
+				activity.GetLogger(ctx).Warn("Registrar unmapped", "name", r.Name, "clid", r.ClID, "gurid", r.GurID, "domain_count", r.DomainCount, "host_count", r.HostCount, "contact_count", r.ContactCount, "pending_transfers", r.TransferCount)
 
 				// Enrich with postal info from the already-open SQLite DB so the
 				// operator doesn't have to look it up manually in the form.
 				suggestedPostal := postalFor(r.ClID)
 
 				unmapped = append(unmapped, UnmappedRegistrar{
-					EscrowID:        r.ClID,
-					Name:            r.Name,
-					GurID:           r.GurID,
-					DomainCount:     r.DomainCount,
-					HostCount:       r.HostCount,
-					ContactCount:    r.ContactCount,
-					SuggestedEmail:  r.Email,
-					SuggestedVoice:  r.Voice,
-					SuggestedURL:    r.URL,
-					SuggestedPostal: suggestedPostal,
-					ProvisionNote:   provisionNote,
+					EscrowID:         r.ClID,
+					Name:             r.Name,
+					GurID:            r.GurID,
+					DomainCount:      r.DomainCount,
+					HostCount:        r.HostCount,
+					ContactCount:     r.ContactCount,
+					PendingTransfers: r.TransferCount,
+					SuggestedEmail:   r.Email,
+					SuggestedVoice:   r.Voice,
+					SuggestedURL:     r.URL,
+					SuggestedPostal:  suggestedPostal,
+					ProvisionNote:    provisionNote,
 				})
 			} else {
 				activity.GetLogger(ctx).Warn("Ignoring unmapped empty registrar", "name", r.Name, "clid", r.ClID, "gurid", r.GurID)
@@ -1684,7 +1685,16 @@ type IngestDomainsResult struct {
 	Updated          int64
 	ModifiedDomains  int64
 	SkippedDSRecords int64
-	ReportKey        string // the importer report, "" if it could not be saved
+	// The deposit's transfers in progress (services.RunReport): pending
+	// transfers imported, pendingTransfer statuses not loaded because the
+	// deposit has no importable transfer behind them, pending transfer blocks
+	// skipped, and pending transfers cancelled because a deposit imported
+	// again no longer has them. The items are in the importer report.
+	TransfersImported       int64
+	PendingTransfersDropped int64
+	TransfersSkipped        int64
+	TransfersCancelled      int64
+	ReportKey               string // the importer report, "" if it could not be saved
 }
 
 // IngestDomains imports domains
@@ -1736,6 +1746,10 @@ func (a *EscrowImportActivities) IngestDomains(ctx context.Context, args IngestD
 	})
 	res.ModifiedDomains = int64(len(destImporter.Report.ModifiedDomains))
 	res.SkippedDSRecords = int64(len(destImporter.Report.SkippedDSRecords))
+	res.TransfersImported = destImporter.Report.ImportedTransfers
+	res.PendingTransfersDropped = int64(len(destImporter.Report.DroppedPendingTransfers))
+	res.TransfersSkipped = int64(len(destImporter.Report.SkippedTransfers))
+	res.TransfersCancelled = destImporter.Report.CancelledTransfers
 	return res, err
 }
 
@@ -2634,11 +2648,13 @@ func (a *EscrowImportActivities) QAStagedDatabase(ctx context.Context, args QASt
 
 	// --- Check 8: Pending transfers ---
 	{
-		check, err := checkPendingTransfers(db, report.Summary)
+		checks, err := checkPendingTransfers(db, report.Summary)
 		if err != nil {
 			return QAStagedDatabaseResult{}, err
 		}
-		report.AddCheck(check)
+		for _, check := range checks {
+			report.AddCheck(check)
+		}
 	}
 
 	// --- Registrars that are not ready (ADR 0028, decision 6) ---
