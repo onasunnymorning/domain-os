@@ -1,5 +1,5 @@
 {
-  "as_of": "2026-12-12",
+  "as_of": "2026-12-24",
   "families": [
     {
       "name": "alibaba-cloud",
@@ -58,8 +58,8 @@
     {
       "name": "namecheap",
       "display_name": "Namecheap",
-      "description": "Namecheap.",
-      "iana_ids": [1068]
+      "description": "Namecheap and Spaceship.",
+      "iana_ids": [1068, 3862]
     },
     {
       "name": "newfold",
