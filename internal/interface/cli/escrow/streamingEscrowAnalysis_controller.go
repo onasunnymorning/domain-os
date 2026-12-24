@@ -1,6 +1,7 @@
 package escrow
 
 import (
+	"errors"
 	"log"
 
 	"github.com/onasunnymorning/domain-os/internal/application/services"
@@ -28,6 +29,16 @@ func (c *StreamingEscrowAnalysisController) AnalyzeStreaming() error {
 	// Perform single-pass streaming analysis
 	if err := c.svc.StreamAnalyze(nil); err != nil {
 		return err
+	}
+
+	// The parser logs a missing deposit or header tag and carries on, which
+	// suits the import (its own checks follow). Here nothing follows, so a
+	// file that is not a deposit has to fail the command.
+	if c.svc.Deposit.ID == "" && c.svc.Deposit.Type == "" {
+		return errors.New("no deposit tag found: the file is not an RDE deposit")
+	}
+	if c.svc.Header.TLD == "" && len(c.svc.Header.Count) == 0 {
+		return errors.New("no header tag found: the deposit's object counts cannot be checked")
 	}
 
 	// Display results

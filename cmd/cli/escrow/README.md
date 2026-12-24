@@ -7,7 +7,7 @@ The Escrow CLI tool provides comprehensive functionality for analyzing and conve
 - **XML Analysis**: Parse and analyze RDE escrow deposit files in a single streaming pass, with the parser the import workflow uses (large files, 8GB+, included)
 - **CSV Export**: Export analyzed data to CSV files for further processing
 - **SQLite Database**: Convert CSV files to optimized SQLite database for fast queries
-- **Data Validation**: Comprehensive validation of escrow data integrity
+- **Checks**: object counts against the deposit header, and contacts that domains refer to but the deposit lacks
 
 ## Commands
 
@@ -20,6 +20,13 @@ escrow analyze <escrow-file.xml>
 ```
 
 The deposit is read once, as a stream, by the same parser the import workflow uses. There is no other mode: the older analysis that read the deposit once per object type has been removed. `--streaming` is still accepted and has no effect.
+
+What the command checks:
+- the file has a deposit tag and a header; without either it fails;
+- the number of domains, contacts, hosts, registrars and NNDNs read against the counts in the header (a mismatch is logged as a warning, and so is an object that cannot be decoded; neither fails the command);
+- every contact a domain refers to is in the deposit (missing ones are listed in `-analysis.json`).
+
+It does not check that each object could be imported. The analysis it replaced built a create command for every object and recorded those that failed in `-analysis.json`; it also left unlinked contacts out of `-contacts.csv` and wrote `-create*Commands.json` files. None of that happens now: every contact in the deposit is written, and no command files are. To have a deposit validated, use the escrow validation or import workflow.
 
 **Example:**
 ```bash
@@ -147,8 +154,7 @@ This tool does not import deposits. Imports run through the `EscrowImportWorkflo
 
 ## Error Handling
 
-The tool includes comprehensive error handling and validation:
-- CSV file integrity checks
-- Database transaction safety
-- Memory-efficient streaming processing
-- Detailed error messages and logging
+- CSV line counts are checked against what was written
+- The SQLite conversion runs in transactions
+- The deposit is streamed, never held in memory
+- Problems are logged as they are found
