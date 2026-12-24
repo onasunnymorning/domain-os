@@ -39,9 +39,9 @@ For architectural shape see [`architecture.md`](architecture.md); for architectu
 ## Infrastructure & tooling
 
 - **Containerization**: **Docker** / Docker Compose, with profiles for the local stack.
-- **Local orchestration**: **Tilt**, plus Skaffold and Helm charts under `deploy/`.
+- **Local orchestration**: **Tilt**.
 - **Task runner**: **Makefile**. `make test` starts a throwaway PostgreSQL on port 5433 rather than reusing the dev stack.
-- **CI**: GitHub Actions — tests with race detection, Go-native API integration tests against real PostgreSQL, gitleaks secret scanning, Trivy image scanning, release-please. Note `golangci-lint` runs with `--issues-exit-code=0`, so lint findings do not fail the build.
+- **CI**: GitHub Actions — tests with race detection, Go-native API integration tests against real PostgreSQL, gitleaks secret scanning, Trivy image scanning, release-please. `golangci-lint` findings fail the build, in both the general `Lint` job and the `arch-lint` job.
 - **Go testing**: **Testify** for unit tests; **Ginkgo/Gomega** for the REST integration suites.
 
 ## Key concepts
