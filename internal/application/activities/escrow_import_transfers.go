@@ -29,14 +29,19 @@ const (
 	sqlPendingTransferDomains  = `(SELECT DISTINCT s.domain_name AS name FROM domain_statuses s WHERE ` + sqlIsPendingTransferStatus + `)`
 	sqlIsPendingTransferRow    = `LOWER(TRIM(t.status)) = 'pending'`
 	sqlRegistrarIsMapped       = ` IN (SELECT TRIM(registrar_clid) FROM registrar_mapping WHERE registrar_clid IS NOT NULL AND registrar_clid != '')`
-	// A pending row both of whose registrars are mapped, and one the import
-	// makes a transfer of (entities.Domain.PendingTransferFromDeposit, short
-	// of reading its dates): the acting registrar is the domain's sponsor,
-	// the requesting one is not, and both dates are there.
+	// A pending row both of whose registrars are mapped. The import makes a
+	// transfer of it (entities.Domain.PendingTransferFromDeposit, short of
+	// reading its dates) when the acting registrar is also the domain's
+	// sponsor, the requesting one is not, and both dates are there.
 	sqlRowRegistrarsMapped = `(TRIM(COALESCE(t.re_rr, ''))` + sqlRegistrarIsMapped + ` AND TRIM(COALESCE(t.ac_rr, ''))` + sqlRegistrarIsMapped + `)`
-	sqlRowIsImportable     = sqlRowRegistrarsMapped + ` AND TRIM(COALESCE(t.re_rr, '')) != TRIM(COALESCE(t.ac_rr, ''))
+	// sqlImportableDomains names the domains with a pending row the import
+	// makes a transfer of. A join on the domain, not a correlated subquery:
+	// the staged domains table has no index on name.
+	sqlImportableDomains = `(SELECT t.domain_name FROM ` + services.StagedDomainTransfersTable + ` t JOIN domains sd ON sd.name = t.domain_name
+		WHERE ` + sqlIsPendingTransferRow + ` AND ` + sqlRowRegistrarsMapped + `
+		AND TRIM(COALESCE(t.re_rr, '')) != TRIM(COALESCE(t.ac_rr, ''))
 		AND TRIM(COALESCE(t.re_date, '')) != '' AND TRIM(COALESCE(t.ac_date, '')) != ''
-		AND EXISTS (SELECT 1 FROM domains d WHERE d.name = t.domain_name AND TRIM(COALESCE(d.clid, '')) = TRIM(COALESCE(t.ac_rr, '')))`
+		AND TRIM(COALESCE(sd.clid, '')) = TRIM(COALESCE(t.ac_rr, '')))`
 )
 
 // stagedHasTable reports whether a staging database has the named table.
@@ -154,14 +159,16 @@ func countPendingTransfers(db *sql.DB) (pendingTransferCounts, error) {
 		query string
 	}{
 		{&c.Importable, `SELECT COUNT(*) FROM domains d WHERE d.name IN ` + sqlPendingTransferDomains +
-			` AND d.name IN (SELECT t.domain_name` + pendingRows + ` AND ` + sqlRowIsImportable + `)`},
+			` AND d.name IN ` + sqlImportableDomains},
 		{&c.DomainsWithoutRow, `SELECT COUNT(*) FROM domains d WHERE d.name IN ` + sqlPendingTransferDomains +
 			` AND d.name NOT IN (SELECT t.domain_name` + pendingRows + `)`},
 		{&c.RowsWithoutStatus, `SELECT COUNT(*)` + pendingRows +
 			` AND t.domain_name NOT IN (SELECT d.name FROM domains d WHERE d.name IN ` + sqlPendingTransferDomains + `)`},
 		{&c.RowsUnmappedRegistrar, `SELECT COUNT(*)` + pendingRows + ` AND NOT ` + sqlRowRegistrarsMapped},
-		{&c.RowsActingNotSponsor, `SELECT COUNT(*)` + pendingRows +
-			` AND EXISTS (SELECT 1 FROM domains d WHERE d.name = t.domain_name AND TRIM(COALESCE(d.clid, '')) != TRIM(COALESCE(t.ac_rr, '')))`},
+		// A join, not a correlated subquery: the staged domains table has no
+		// index on name, and a subquery would scan it once per pending row.
+		{&c.RowsActingNotSponsor, `SELECT COUNT(*) FROM ` + table + ` t JOIN domains d ON d.name = t.domain_name WHERE ` + sqlIsPendingTransferRow +
+			` AND TRIM(COALESCE(d.clid, '')) != TRIM(COALESCE(t.ac_rr, ''))`},
 	} {
 		if err := count(q.dst, q.query); err != nil {
 			return c, err
@@ -270,12 +277,11 @@ func checkPendingTransfers(db *sql.DB, summary map[string]int64) ([]QACheck, err
 func sampleDroppedPendingTransfers(db *sql.DB, staged bool) ([]map[string]string, error) {
 	query := `SELECT d.name, 0, '', '', '' FROM domains d WHERE d.name IN ` + sqlPendingTransferDomains + ` ORDER BY d.name LIMIT ?`
 	if staged {
-		const pendingRows = ` FROM ` + services.StagedDomainTransfersTable + ` t WHERE ` + sqlIsPendingTransferRow
 		query = `SELECT d.name, t.id IS NOT NULL, COALESCE(t.re_rr, ''), COALESCE(t.ac_rr, ''), COALESCE(t.ac_date, '')
 			FROM domains d
 			LEFT JOIN ` + services.StagedDomainTransfersTable + ` t ON t.domain_name = d.name AND ` + sqlIsPendingTransferRow + `
 			WHERE d.name IN ` + sqlPendingTransferDomains + `
-				AND d.name NOT IN (SELECT t.domain_name` + pendingRows + ` AND ` + sqlRowIsImportable + `)
+				AND d.name NOT IN ` + sqlImportableDomains + `
 			ORDER BY t.id IS NOT NULL, d.name LIMIT ?`
 	}
 	rows, err := db.Query(query, dataqa.MaxSampledItems)
