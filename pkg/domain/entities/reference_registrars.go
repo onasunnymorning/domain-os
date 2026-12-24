@@ -208,4 +208,7 @@ type RegistrarReference struct {
 	// ICANNRegistrars is the freshness of the list, nil when never fetched,
 	// which is how a caller tells "not accredited" from "not known yet".
 	ICANNRegistrars *ReferenceSetStatus `json:"icannRegistrars"`
+	// Lookup is what the public services said about the registrar when it
+	// was last looked up, nil when it never was.
+	Lookup *RegistrarLookup `json:"lookup"`
 }

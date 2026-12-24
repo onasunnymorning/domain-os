@@ -3,7 +3,9 @@ package config
 import (
 	"errors"
 	"fmt"
+	"net"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -52,6 +54,16 @@ type Reference struct {
 	// RegistryReportsInterval is how often refresh-registry-reports asks
 	// for the reports that are due.
 	RegistryReportsInterval time.Duration
+	// RegistrarLookupRDAP lets a registrar lookup ask the RDAP services
+	// IANA's files name: the registry's and the registrar's own.
+	RegistrarLookupRDAP bool
+	// RegistrarLookupWHOISServer is the registry WHOIS service a registrar
+	// lookup asks for a registrar's record by name, as host:port; empty
+	// when off.
+	RegistrarLookupWHOISServer string
+	// RegistrarLookupInterval is how old a registrar's stored lookup may
+	// get before it is asked for again.
+	RegistrarLookupInterval time.Duration
 }
 
 const (
@@ -94,6 +106,17 @@ const (
 	MinRegistryReportsInterval = 24 * time.Hour
 	// registryReportsContactMax bounds the contact sent in a User-Agent.
 	registryReportsContactMax = 200
+	// DefaultRegistrarWHOISServer is Verisign's WHOIS service for
+	// .com and .net, the one registry WHOIS that answers for a registrar by
+	// name with its address.
+	DefaultRegistrarWHOISServer = "whois.verisign-grs.com:43"
+	// DefaultRegistrarLookupInterval is how old a registrar's stored lookup
+	// may get when REGISTRAR_LOOKUP_INTERVAL is unset or invalid
+	// (entities.DefaultRegistrarLookupInterval).
+	DefaultRegistrarLookupInterval = 7 * 24 * time.Hour
+	// MinRegistrarLookupInterval is the shortest interval accepted
+	// (entities.MinRegistrarLookupInterval).
+	MinRegistrarLookupInterval = 24 * time.Hour
 	// ReferenceSourceOff is the value that disables a source.
 	ReferenceSourceOff = "off"
 	// DefaultReferenceRefreshInterval is how often the sources are fetched
@@ -108,8 +131,11 @@ const (
 
 // LoadReference reads the sources' URLs (ICANN_GTLDS_URL, IANA_TLDS_URL,
 // IANA_RDAP_BOOTSTRAP_URL, IANA_RDAP_URL, PUBLIC_SUFFIX_LIST_URL,
-// IANA_REGISTRARS_URL, ICANN_REGISTRARS_URL, ICANN_SPEC5_URL) and the two intervals
-// (REFERENCE_REFRESH_INTERVAL, IANA_RDAP_INTERVAL). The error, if any, says
+// IANA_REGISTRARS_URL, ICANN_REGISTRARS_URL, ICANN_SPEC5_URL), the two
+// intervals (REFERENCE_REFRESH_INTERVAL, IANA_RDAP_INTERVAL) and what a
+// registrar lookup may ask (REGISTRAR_LOOKUP_RDAP,
+// REGISTRAR_LOOKUP_WHOIS_SERVER, REGISTRAR_LOOKUP_INTERVAL). The error, if
+// any, says
 // why a set interval was not used as written; the returned configuration is
 // always usable.
 func LoadReference() (Reference, error) {
@@ -136,7 +162,64 @@ func LoadReference() (Reference, error) {
 	cfg.RegistryReportsContact, contactErr = parseRegistryReportsContact(os.Getenv("ICANN_REGISTRY_REPORTS_CONTACT"))
 	cfg.RegistryReportsSpacing, spacingErr = parseRegistryReportsSpacing(os.Getenv("ICANN_REGISTRY_REPORTS_SPACING"))
 	cfg.RegistryReportsInterval, reportsErr = parseRegistryReportsInterval(os.Getenv("ICANN_REGISTRY_REPORTS_INTERVAL"))
-	return cfg, errors.Join(refreshErr, rdapErr, contactErr, spacingErr, reportsErr)
+	var lookupRDAPErr, whoisErr, lookupErr error
+	cfg.RegistrarLookupRDAP, lookupRDAPErr = parseRegistrarLookupRDAP(os.Getenv("REGISTRAR_LOOKUP_RDAP"))
+	cfg.RegistrarLookupWHOISServer, whoisErr = parseRegistrarLookupWHOISServer(os.Getenv("REGISTRAR_LOOKUP_WHOIS_SERVER"))
+	cfg.RegistrarLookupInterval, lookupErr = parseRegistrarLookupInterval(os.Getenv("REGISTRAR_LOOKUP_INTERVAL"))
+	return cfg, errors.Join(refreshErr, rdapErr, contactErr, spacingErr, reportsErr, lookupRDAPErr, whoisErr, lookupErr)
+}
+
+// parseRegistrarLookupRDAP reads REGISTRAR_LOOKUP_RDAP: on when unset or
+// on (true, yes, 1), off when it says off (false, no, 0). Anything else is
+// an error, and off: whoever set it meant to say something, and the worker
+// does not ask addresses it was not clearly allowed to.
+func parseRegistrarLookupRDAP(raw string) (bool, error) {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "", "on", "true", "yes", "1":
+		return true, nil
+	case ReferenceSourceOff, "false", "no", "0":
+		return false, nil
+	default:
+		return false, fmt.Errorf("REGISTRAR_LOOKUP_RDAP=%q is neither on nor off; registrar lookups ask no RDAP service", raw)
+	}
+}
+
+// parseRegistrarLookupWHOISServer reads REGISTRAR_LOOKUP_WHOIS_SERVER: a
+// host, or host:port, with port 43 when none is given; empty when it says
+// off. A value that is neither is an error, and the service is then off:
+// a WHOIS query is not sent to an address nobody can read.
+func parseRegistrarLookupWHOISServer(raw string) (string, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return DefaultRegistrarWHOISServer, nil
+	}
+	if strings.EqualFold(raw, ReferenceSourceOff) {
+		return "", nil
+	}
+	server := raw
+	if !strings.Contains(server, ":") {
+		server += ":43"
+	}
+	host, port, err := net.SplitHostPort(server)
+	if n, perr := strconv.Atoi(port); err != nil || host == "" || perr != nil || n < 1 || n > 65535 || strings.ContainsAny(raw, " /@") {
+		return "", fmt.Errorf("REGISTRAR_LOOKUP_WHOIS_SERVER=%q is not a host or host:port; the WHOIS service is off", raw)
+	}
+	return server, nil
+}
+
+func parseRegistrarLookupInterval(raw string) (time.Duration, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return DefaultRegistrarLookupInterval, nil
+	}
+	d, err := time.ParseDuration(raw)
+	if err != nil || d <= 0 {
+		return DefaultRegistrarLookupInterval, fmt.Errorf("REGISTRAR_LOOKUP_INTERVAL=%q is not a positive duration; using %s", raw, DefaultRegistrarLookupInterval)
+	}
+	if d < MinRegistrarLookupInterval {
+		return MinRegistrarLookupInterval, fmt.Errorf("REGISTRAR_LOOKUP_INTERVAL=%q is below the minimum; using %s", raw, MinRegistrarLookupInterval)
+	}
+	return d, nil
 }
 
 // parseRegistryReportsContact reads ICANN_REGISTRY_REPORTS_CONTACT: an

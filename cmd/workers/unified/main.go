@@ -153,6 +153,7 @@ func main() {
 	scheduledWorker.RegisterWorkflow(workflows.RefreshTMCH)
 	scheduledWorker.RegisterWorkflow(workflows.RefreshReferenceData)
 	scheduledWorker.RegisterWorkflow(workflows.RefreshRegistryReports)
+	scheduledWorker.RegisterWorkflow(workflows.LookupRegistrarReference)
 	scheduledWorker.RegisterWorkflowWithOptions(workflows.Spec5SweepWorkflow, workflow.RegisterOptions{Name: workflows.Spec5SweepTypeName})
 	scheduledWorker.RegisterWorkflow(workflows.ReconcileRegistrars)
 	scheduledWorker.RegisterWorkflowWithOptions(workflows.EscrowIntakeSweepWorkflow, workflow.RegisterOptions{Name: workflows.EscrowIntakeSweepTypeName})
@@ -218,7 +219,15 @@ func main() {
 	scheduledWorker.RegisterActivity(activities.NewReferenceActivities(db, reference.Config{
 		GTLDsURL: referenceCfg.GTLDsURL, RootTLDsURL: referenceCfg.RootTLDsURL, RDAPBootstrapURL: referenceCfg.RDAPBootstrapURL, RootRDAPURL: referenceCfg.RootRDAPURL,
 		PublicSuffixListURL: referenceCfg.PublicSuffixListURL, AccreditedRegistrarsURL: referenceCfg.ICANNRegistrarsURL,
-	}, referenceCfg.RootRDAPInterval))
+	}, referenceCfg.RootRDAPInterval, reference.RegistrarLookupConfig{
+		RDAP: referenceCfg.RegistrarLookupRDAP, WHOISServer: referenceCfg.RegistrarLookupWHOISServer,
+	}, referenceCfg.RegistrarLookupInterval))
+	if !referenceCfg.RegistrarLookupRDAP {
+		log.Printf("unified-worker registrar lookups ask no RDAP service (REGISTRAR_LOOKUP_RDAP=off)")
+	}
+	if referenceCfg.RegistrarLookupWHOISServer == "" {
+		log.Printf("unified-worker registrar lookups ask no WHOIS service (REGISTRAR_LOOKUP_WHOIS_SERVER is off or not a host)")
+	}
 	for _, off := range []struct{ source, url, setting string }{
 		{"icann-gtlds", referenceCfg.GTLDsURL, "ICANN_GTLDS_URL"},
 		{"iana-tlds", referenceCfg.RootTLDsURL, "IANA_TLDS_URL"},
