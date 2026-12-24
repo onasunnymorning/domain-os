@@ -106,12 +106,12 @@ The workflow exposes a `progress` query handler that returns the current `Expiry
 ### 4. Batch Check Auto-Renew Eligibility
 - **Activity**: `BatchCheckAutoRenewEligibility` (struct method on `LifecycleActivities`)
 - **Timeout**: 30 minutes (start-to-close), 2 minutes (heartbeat)
-- **Description**: Partitions the batch into auto-renew and expiry candidates via `DomainService.PartitionExpiredDomains` — batched DB lookups with per-TLD phase caching and per-ClID registrar caching. Domains needing no transition are reported as Skipped. Replaces the deprecated per-domain HTTP activity `CheckDomainsCanAutoRenew`.
+- **Description**: Partitions the batch into auto-renew and expiry candidates via `DomainService.PartitionExpiredDomains` — batched DB lookups with per-TLD phase caching and per-ClID registrar caching. Domains needing no transition are reported as Skipped, and domains of a registrar that is not connected and past a bound as Held. Replaces the deprecated per-domain HTTP activity `CheckDomainsCanAutoRenew`.
 
 ### 5. Batch Auto-Renew
 - **Activity**: `BatchAutoRenewDomains` (struct method on `LifecycleActivities`)
 - **Timeout**: 30 minutes (start-to-close), 2 minutes (heartbeat)
-- **Description**: Auto-renews all eligible domains for 1 year in chunks with heartbeats. **Idempotent**: domains whose expiry date is already in the future (renewed by a previous attempt) are skipped, preventing duplicate renewals and duplicate billing events on retry.
+- **Description**: Auto-renews all eligible domains for 1 year in chunks with heartbeats. **Idempotent**: domains whose expiry date is already in the future (renewed by a previous attempt) are skipped, preventing duplicate renewals and duplicate billing events on retry. The held domains it is handed are not renewed and come back as Held.
 
 ### 6. Batch Expire
 - **Activity**: `BatchExpireDomains` (struct method on `LifecycleActivities`)

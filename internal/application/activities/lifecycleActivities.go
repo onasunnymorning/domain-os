@@ -96,6 +96,7 @@ func (a *LifecycleActivities) BatchCheckAutoRenewEligibility(ctx context.Context
 		EligibleForExpiry:    []string{},
 		Skipped:              []string{},
 		Failures:             []services.BatchFailure{},
+		Held:                 []string{},
 	}
 
 	if len(domainNames) == 0 {
@@ -114,6 +115,7 @@ func (a *LifecycleActivities) BatchCheckAutoRenewEligibility(ctx context.Context
 		result.EligibleForExpiry = append(result.EligibleForExpiry, part.EligibleForExpiry...)
 		result.Skipped = append(result.Skipped, part.Skipped...)
 		result.Failures = append(result.Failures, part.Failures...)
+		result.Held = append(result.Held, part.Held...)
 
 		activity.RecordHeartbeat(ctx, fmt.Sprintf("checked %d/%d domains", end, len(domainNames)))
 
@@ -155,6 +157,8 @@ func (a *LifecycleActivities) BatchAutoRenewDomains(ctx context.Context, correla
 		batchResult := a.DomainService.BatchAutoRenewDomains(ctx, chunk, years)
 		result.Succeeded = append(result.Succeeded, batchResult.Succeeded...)
 		result.Failed = append(result.Failed, batchResult.Failed...)
+		result.Skipped = append(result.Skipped, batchResult.Skipped...)
+		result.Held = append(result.Held, batchResult.Held...)
 
 		// Heartbeat between chunks so Temporal knows we're alive
 		activity.RecordHeartbeat(ctx, fmt.Sprintf("auto-renewed %d/%d domains", end, len(domainNames)))
@@ -189,6 +193,7 @@ func (a *LifecycleActivities) BatchExpireDomains(ctx context.Context, correlatio
 		batchResult := a.DomainService.BatchExpireDomains(ctx, chunk)
 		result.Succeeded = append(result.Succeeded, batchResult.Succeeded...)
 		result.Failed = append(result.Failed, batchResult.Failed...)
+		result.Skipped = append(result.Skipped, batchResult.Skipped...)
 
 		activity.RecordHeartbeat(ctx, fmt.Sprintf("expired %d/%d domains", end, len(domainNames)))
 
