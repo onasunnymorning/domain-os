@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { referenceApi, type GTLDContract, type ReferenceSetStatus, type RootTLD, type TLDReference } from '@/lib/api/reference';
 import { ReferenceOperatorSuggestions } from '../ReferenceOperatorSuggestions';
 import { RootContactSuggestions } from '../RootContactSuggestions';
+import { RootDetailSuggestions } from '../RootDetailSuggestions';
 import { TLDEcosystemCard } from '../TLDEcosystemCard';
 import { TLDReferenceHint } from '../TLDReferenceHint';
 
@@ -334,6 +335,61 @@ describe('RootContactSuggestions', () => {
   ])('renders nothing when %s', async (_, rootTld) => {
     lookupTLD.mockResolvedValue(reference({ name: 'be', gtldContract: null, rootTld, ianaTlds: rootList }));
     const { container } = show(<RootContactSuggestions tld="be" onPickEmail={vi.fn()} />);
+    await waitFor(() => expect(lookupTLD).toHaveBeenCalled());
+    expect(container).toBeEmptyDOMElement();
+  });
+});
+
+describe('RootDetailSuggestions', () => {
+  const withPhones = {
+    ...be,
+    record: {
+      ...be.record!,
+      administrative: { organisation: 'DNS Belgium vzw/asbl', phone: '+32 16 28 49 70' },
+      technical: { organisation: 'Back-end BV', phone: '+31 26 3525500' },
+    },
+  };
+
+  it("offers the TLD's registration site for the website, and fills in nothing unasked", async () => {
+    lookupTLD.mockResolvedValue(reference({ name: 'be', gtldContract: null, rootTld: be, ianaTlds: rootList }));
+    const onPick = vi.fn();
+    show(<RootDetailSuggestions tld="be" field="url" onPick={onPick} />);
+
+    expect(await screen.findByText(/Suggestion from IANA's record of/)).toBeInTheDocument();
+    expect(screen.getByText(/Source: IANA RDAP record, read 2 days ago/)).toBeInTheDocument();
+    expect(onPick).not.toHaveBeenCalled();
+
+    await userEvent.click(screen.getByRole('button', { name: /Registration site/ }));
+    expect(onPick).toHaveBeenCalledWith('https://www.dnsbelgium.be');
+  });
+
+  it("offers each contact's phone in the registry's form, with its organisation", async () => {
+    lookupTLD.mockResolvedValue(reference({ name: 'be', gtldContract: null, rootTld: withPhones, ianaTlds: rootList }));
+    const onPick = vi.fn();
+    show(<RootDetailSuggestions tld="be" field="phone" onPick={onPick} />);
+
+    expect(await screen.findByText('Administrative contact: DNS Belgium vzw/asbl')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: /Technical contact: Back-end BV/ }));
+    expect(onPick).toHaveBeenCalledWith('+31.263525500');
+  });
+
+  it('offers one number once, and leaves out a number with no country code group', async () => {
+    const record = { ...be.record!, administrative: { phone: '+32 16 28 49 70' }, technical: { phone: '+32.16284970' } };
+    lookupTLD.mockResolvedValue(reference({ name: 'be', gtldContract: null, rootTld: { ...be, record }, ianaTlds: rootList }));
+    show(<RootDetailSuggestions tld="be" field="phone" onPick={vi.fn()} />);
+    expect(await screen.findByText('Administrative contact: no organisation given')).toBeInTheDocument();
+    expect(screen.getAllByRole('button')).toHaveLength(1);
+  });
+
+  it.each([
+    ['the record was never read', 'url', { ...be, record: null }],
+    ['the record has no registration site', 'url', { ...be, record: { ...be.record!, registryUrl: undefined } }],
+    ['the site is not a web address', 'url', { ...be, record: { ...be.record!, registryUrl: 'javascript:alert(1)' } }],
+    ['no contact has a phone', 'phone', be],
+    ['the phone cannot be put in the registry form', 'phone', { ...be, record: { ...be.record!, administrative: { phone: '016284970' } } }],
+  ] as const)('renders nothing when %s', async (_, field, rootTld) => {
+    lookupTLD.mockResolvedValue(reference({ name: 'be', gtldContract: null, rootTld, ianaTlds: rootList }));
+    const { container } = show(<RootDetailSuggestions tld="be" field={field} onPick={vi.fn()} />);
     await waitFor(() => expect(lookupTLD).toHaveBeenCalled());
     expect(container).toBeEmptyDOMElement();
   });

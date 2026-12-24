@@ -19,6 +19,7 @@ import {
   operatorNameTokens,
   rankByOperatorName,
   referenceDate,
+  referencePhoneToE164,
   referenceSourceLabel,
   sameOperatorName,
 } from '../reference';
@@ -269,5 +270,21 @@ describe('2026 round applications', () => {
   it('names the source as ICANN\'s', () => {
     expect(referenceSourceLabel('icann-gtld-applications')).toBe('ICANN applications CSV');
     expect(REFERENCE_SOURCES['icann-gtld-applications'].about).toMatch(/Uploaded by an administrator/);
+  });
+});
+
+describe('referencePhoneToE164', () => {
+  it.each([
+    ['+32 16 28 49 70', '+32.16284970'],
+    ['+7 495 730 29 71', '+7.4957302971'],
+    ['tel:+1-310-301-5800', '+1.3103015800'],
+    ['+32.16284970', '+32.16284970'],
+    ['+3216284970', ''],
+    ['016 28 49 70', ''],
+    ['+32 1234567890123456', ''],
+    ['', ''],
+    [undefined, ''],
+  ])('%s becomes %s', (given, want) => {
+    expect(referencePhoneToE164(given)).toBe(want);
   });
 });

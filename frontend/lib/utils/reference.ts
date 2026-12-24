@@ -338,3 +338,17 @@ export function referenceErrorMessage(err: unknown, fallback: string): string {
   }
   return msg || fallback;
 }
+
+/**
+ * A phone number as IANA writes it ("+32 16 28 49 70") in the form the
+ * registry stores ("+32.16284970"): the country code is the first group
+ * after the plus. Returns '' when the number has no such group, since the
+ * country code cannot be told apart from the rest without one.
+ */
+export function referencePhoneToE164(value?: string | null): string {
+  const text = (value ?? '').trim().replace(/^tel:/i, '');
+  const m = /^\+(\d{1,3})[\s.\-]+([\d\s.\-()]+)$/.exec(text);
+  if (!m) return '';
+  const rest = m[2].replace(/\D/g, '');
+  return rest.length >= 1 && rest.length <= 14 ? `+${m[1]}.${rest}` : '';
+}
