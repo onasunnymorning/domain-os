@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useCallback, useEffect, useRef } from 'react';
+import { useState, useCallback, useEffect, useMemo, useRef } from 'react';
 import {
   Plus,
   Check,
@@ -37,7 +37,7 @@ import {
 } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
 import { toast } from 'sonner';
-import { getRegistrars, getIANARegistrarByGurID } from '@/lib/api/registrars';
+import { getRegistrars, getRegistrarByClID, getIANARegistrarByGurID } from '@/lib/api/registrars';
 import { signalWorkflow, terminateWorkflow } from '@/lib/api/workflows';
 import { apiClient } from '@/lib/api/client';
 import type { RegistrarListItem } from '@/lib/types/registrar';
@@ -541,6 +541,53 @@ function InlineCreateForm({
 }
 
 // ---------------------------------------------------------------------------
+// Saved selections
+//
+// The form unmounts whenever the operator looks at another workflow or closes
+// the panel, while the import itself keeps waiting. The choices are kept in the
+// browser, per workflow, until the workflow is told what to do with them.
+// ---------------------------------------------------------------------------
+
+const overridesStorageKey = (workflowId: string) =>
+  `registrarOverrides:${workflowId}`;
+
+function loadSavedOverrides(workflowId: string): Record<string, string> {
+  try {
+    const raw = localStorage.getItem(overridesStorageKey(workflowId));
+    if (!raw) return {};
+    const saved: unknown = JSON.parse(raw);
+    if (!saved || typeof saved !== 'object' || Array.isArray(saved)) return {};
+    const kept: Record<string, string> = {};
+    for (const [name, clid] of Object.entries(saved)) {
+      if (typeof clid === 'string' && clid) kept[name] = clid;
+    }
+    return kept;
+  } catch {
+    return {}; // storage unavailable or not JSON: start empty
+  }
+}
+
+function saveOverrides(workflowId: string, overrides: Record<string, string>) {
+  try {
+    if (Object.keys(overrides).length === 0) {
+      localStorage.removeItem(overridesStorageKey(workflowId));
+    } else {
+      localStorage.setItem(overridesStorageKey(workflowId), JSON.stringify(overrides));
+    }
+  } catch {
+    // Saving is a convenience; the form works without it.
+  }
+}
+
+function clearSavedOverrides(workflowId: string) {
+  try {
+    localStorage.removeItem(overridesStorageKey(workflowId));
+  } catch {
+    // nothing to clear
+  }
+}
+
+// ---------------------------------------------------------------------------
 // Main Component
 // ---------------------------------------------------------------------------
 
@@ -549,7 +596,56 @@ export function RegistrarOverrideForm({
   unmappedRegistrars,
   onSignalSent,
 }: RegistrarOverrideFormProps) {
-  const [overrides, setOverrides] = useState<Record<string, string>>({});
+  const [chosen, setOverrides] = useState<Record<string, string>>(() =>
+    loadSavedOverrides(workflowId)
+  );
+  // Only a choice for a registrar that is still unmapped counts. The rest stay
+  // saved, so a list that arrives late or changes does not throw choices away.
+  const overrides = useMemo(() => {
+    const names = new Set(unmappedRegistrars.map((r) => r.name));
+    return Object.fromEntries(
+      Object.entries(chosen).filter(([name]) => names.has(name))
+    );
+  }, [chosen, unmappedRegistrars]);
+  // Once the workflow has been answered the choices are spent: stop saving them.
+  const settledRef = useRef(false);
+
+  useEffect(() => {
+    if (settledRef.current) return;
+    saveOverrides(workflowId, chosen);
+  }, [workflowId, chosen]);
+
+  // A restored choice may be days old. One whose registrar no longer exists
+  // is dropped here, where the operator can still choose again: the import
+  // would reject it and go on without asking a second time.
+  const restoredRef = useRef(chosen);
+  useEffect(() => {
+    let cancelled = false;
+    const clids = [...new Set(Object.values(restoredRef.current))];
+    clids.forEach(async (clid) => {
+      try {
+        await getRegistrarByClID(clid);
+      } catch (err: unknown) {
+        const status = (err as { response?: { status?: number } })?.response?.status;
+        if (cancelled || status !== 404) return; // any other failure proves nothing
+        setOverrides((prev) =>
+          Object.fromEntries(Object.entries(prev).filter(([, v]) => v !== clid))
+        );
+        toast.warning('Saved override removed', {
+          description: `Registrar ${clid} no longer exists. Choose another target.`,
+        });
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const settle = () => {
+    settledRef.current = true;
+    clearSavedOverrides(workflowId);
+  };
+
   const [expandedCreate, setExpandedCreate] = useState<string | null>(null);
   const [sending, setSending] = useState<'apply' | 'skip' | 'stop' | null>(null);
   const [emptyExpanded, setEmptyExpanded] = useState(false);
@@ -583,6 +679,7 @@ export function RegistrarOverrideForm({
       toast.success('Registrar overrides sent', {
         description: `${overrideCount} override(s) applied — workflow continuing`,
       });
+      settle();
       onSignalSent();
     } catch (err: any) {
       const msg =
@@ -603,6 +700,7 @@ export function RegistrarOverrideForm({
       toast.success('Overrides skipped', {
         description: 'Workflow continuing without registrar overrides',
       });
+      settle();
       onSignalSent();
     } catch (err: any) {
       const msg =
@@ -623,6 +721,7 @@ export function RegistrarOverrideForm({
       toast.success('Import stopped', {
         description: 'The workflow has been terminated. You can re-run it when ready.',
       });
+      settle();
       onSignalSent();
     } catch (err: any) {
       const msg =
