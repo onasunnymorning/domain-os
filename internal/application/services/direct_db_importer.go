@@ -29,6 +29,11 @@ type RunReport struct {
 	SkippedHosts     []SkippedItem  `json:"skipped_hosts"`
 	ModifiedDomains  []ModifiedItem `json:"modified_domains"`
 	SkippedDSRecords []SkippedItem  `json:"skipped_ds_records"`
+	// The rows of the deposit's contact postal info and contact statuses that
+	// ImportContacts left out, each under its contact's ID
+	// (direct_db_importer_contacts.go).
+	SkippedContactPostalInfo []SkippedItem `json:"skipped_contact_postal_info"`
+	SkippedContactStatuses   []SkippedItem `json:"skipped_contact_statuses"`
 	// The deposit's transfers in progress (direct_db_importer_transfers.go):
 	// how many became a pending transfer, how many pending transfers of
 	// domains the deposit no longer has in transfer were cancelled, the
@@ -60,6 +65,8 @@ func (r *RunReport) Merge(other RunReport) {
 	r.SkippedHosts = append(r.SkippedHosts, other.SkippedHosts...)
 	r.ModifiedDomains = append(r.ModifiedDomains, other.ModifiedDomains...)
 	r.SkippedDSRecords = append(r.SkippedDSRecords, other.SkippedDSRecords...)
+	r.SkippedContactPostalInfo = append(r.SkippedContactPostalInfo, other.SkippedContactPostalInfo...)
+	r.SkippedContactStatuses = append(r.SkippedContactStatuses, other.SkippedContactStatuses...)
 	r.ImportedTransfers += other.ImportedTransfers
 	r.CancelledTransfers += other.CancelledTransfers
 	r.DroppedPendingTransfers = append(r.DroppedPendingTransfers, other.DroppedPendingTransfers...)
@@ -256,6 +263,15 @@ func parseJiscTime(s string) (time.Time, error) {
 // unmapped CLIDs or RoID generation failures — these will NOT be in Postgres, so
 // any domain referencing them as registrant/admin/tech/billing will fail the FK gate.
 //
+// A contact is imported with the postal info and the statuses the staged DB
+// holds for it, and a re-import makes both what the deposit has: replaced,
+// and cleared where it has none. A staged DB without the postal info table
+// (StagedContactPostalInfoTable) or the statuses table was built before they
+// were staged, or by a caller that has none: it says nothing about them, so
+// the postal info or statuses already stored are left as they are, and a new
+// contact gets no postal info, or the ok status. Rows that are left out are in
+// the report (SkippedContactPostalInfo, SkippedContactStatuses).
+//
 // It starts after from (the zero cursor for a fresh run) with from's counts,
 // and reports a cursor to heartbeat after every committed batch.
 func (s *DirectDBImporter) ImportContacts(ctx context.Context, sqliteDB *sql.DB, clidMap map[string]string, from ImportCursor, heartbeat func(ImportCursor)) (int64, int64, int64, int64, error) {
@@ -276,6 +292,26 @@ func (s *DirectDBImporter) ImportContacts(ctx context.Context, sqliteDB *sql.DB,
 		log.Printf("IngestContacts: Failed to count total rows: %v", err)
 	}
 
+	postalStaged, err := stagedTableExists(sqliteDB, StagedContactPostalInfoTable)
+	if err != nil {
+		return total, inserted, updated, skipped, fmt.Errorf("IngestContacts: check for staged postal info: %w", err)
+	}
+	if !postalStaged {
+		log.Printf("IngestContacts: the staging database holds no contact postal info; postal info already stored is left as it is")
+	}
+	statusesStaged, err := stagedTableExists(sqliteDB, StagedContactStatusesTable)
+	if err != nil {
+		return total, inserted, updated, skipped, fmt.Errorf("IngestContacts: check for staged contact statuses: %w", err)
+	}
+	if !statusesStaged {
+		log.Printf("IngestContacts: the staging database holds no contact statuses; statuses already stored are left as they are")
+	}
+	upsertSet := contactUpsertSet(postalStaged, statusesStaged)
+
+	type rawContact struct {
+		id, voice, fax, email, clid, crrr, crdate, uprr, upDate sql.NullString
+	}
+
 	for {
 		rows, err := sqliteDB.Query(`SELECT id, roid, voice, fax, email, clid, crrr, crdate, uprr, "update" FROM contacts WHERE id > ? ORDER BY id LIMIT ?`, lastKey, batchSize)
 		if err != nil {
@@ -283,19 +319,45 @@ func (s *DirectDBImporter) ImportContacts(ctx context.Context, sqliteDB *sql.DB,
 			return total, inserted, updated, skipped, err
 		}
 
-		var batch []*dbModels.Contact
-		currentBatchMaxKey := ""
-
-		rowCount := 0
+		var rawContacts []rawContact
 		for rows.Next() {
-			rowCount++
-			var id, roid, voice, fax, email, clid, crrr, crdate, uprr, upDate sql.NullString
-			if err := rows.Scan(&id, &roid, &voice, &fax, &email, &clid, &crrr, &crdate, &uprr, &upDate); err != nil {
+			var r rawContact
+			var roid sql.NullString // the deposit's ROID is not kept: see below
+			if err := rows.Scan(&r.id, &roid, &r.voice, &r.fax, &r.email, &r.clid, &r.crrr, &r.crdate, &r.uprr, &r.upDate); err != nil {
 				rows.Close()
 				log.Printf("IngestContacts: Scan failed: %v", err)
 				return total, inserted, updated, skipped, err
 			}
-			currentBatchMaxKey = id.String
+			rawContacts = append(rawContacts, r)
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return total, inserted, updated, skipped, fmt.Errorf("IngestContacts: read staged contacts: %w", err)
+		}
+
+		if len(rawContacts) == 0 {
+			break
+		}
+		first := rawContacts[0].id.String
+		currentBatchMaxKey := rawContacts[len(rawContacts)-1].id.String
+
+		var batchReport RunReport
+		var postalInfo map[string][2]*entities.ContactPostalInfo
+		if postalStaged {
+			if postalInfo, batchReport.SkippedContactPostalInfo, err = readStagedContactPostalInfo(sqliteDB, first, currentBatchMaxKey); err != nil {
+				return total, inserted, updated, skipped, err
+			}
+		}
+		var statuses map[string]entities.ContactStatus
+		if statusesStaged {
+			if statuses, batchReport.SkippedContactStatuses, err = readStagedContactStatuses(sqliteDB, first, currentBatchMaxKey); err != nil {
+				return total, inserted, updated, skipped, err
+			}
+		}
+
+		var batch []*dbModels.Contact
+		for _, r := range rawContacts {
+			id, voice, fax, email, clid, crrr, crdate, uprr, upDate := r.id, r.voice, r.fax, r.email, r.clid, r.crrr, r.crdate, r.uprr, r.upDate
 
 			// Strict Mapping Logic
 			mapClid := func(r string) (string, bool) {
@@ -325,19 +387,19 @@ func (s *DirectDBImporter) ImportContacts(ctx context.Context, sqliteDB *sql.DB,
 			// auth_info on conflict, so re-running a batch cannot replace one already stored.
 			authInfo, aerr := entities.GenerateAuthInfo()
 			if aerr != nil {
-				rows.Close()
 				return total, inserted, updated, skipped, fmt.Errorf("generate authInfo for contact import: %w", aerr)
 			}
 
 			c := &entities.Contact{
-				ID:        entities.ClIDType(id.String),
-				RoID:      entities.RoidType(roid.String),
-				Email:     email.String,
-				ClID:      entities.ClIDType(mappedClID),
-				AuthInfo:  authInfo,
-				CreatedAt: time.Now().UTC(),
-				UpdatedAt: time.Now().UTC(),
+				ID:         entities.ClIDType(id.String),
+				Email:      email.String,
+				ClID:       entities.ClIDType(mappedClID),
+				AuthInfo:   authInfo,
+				CreatedAt:  time.Now().UTC(),
+				UpdatedAt:  time.Now().UTC(),
+				PostalInfo: postalInfo[id.String],
 			}
+			batchReport.SkippedContactStatuses = append(batchReport.SkippedContactStatuses, applyDepositContactStatus(c, statuses[id.String])...)
 
 			// Parse dates
 			if crdate.Valid {
@@ -368,7 +430,7 @@ func (s *DirectDBImporter) ImportContacts(ctx context.Context, sqliteDB *sql.DB,
 				c.Fax = entities.E164Type(fax.String)
 			}
 
-			// Generate valid RoID for persistence
+			// Every imported contact gets a new ROID of this registry's (ADR 0017).
 			newID := s.IDGen.GenerateID()
 			if r, err := entities.NewRoidType(newID, entities.RoidTypeContact, s.Repository); err == nil {
 				c.RoID = r
@@ -379,13 +441,6 @@ func (s *DirectDBImporter) ImportContacts(ctx context.Context, sqliteDB *sql.DB,
 			}
 
 			batch = append(batch, dbModels.ToDBContact(c))
-		}
-		rows.Close()
-
-		if len(batch) == 0 {
-			if currentBatchMaxKey == "" {
-				break
-			}
 		}
 
 		if len(batch) > 0 {
@@ -398,7 +453,7 @@ func (s *DirectDBImporter) ImportContacts(ctx context.Context, sqliteDB *sql.DB,
 				res, err = tx.Model(&batch).
 					ExcludeColumn("doms_where_registrant", "doms_where_admin", "doms_where_tech", "doms_where_billing").
 					OnConflict("(id) DO UPDATE").
-					Set("voice = EXCLUDED.voice, fax = EXCLUDED.fax, email = EXCLUDED.email, cl_id = EXCLUDED.cl_id, cr_rr = EXCLUDED.cr_rr, up_rr = EXCLUDED.up_rr, updated_at = EXCLUDED.updated_at").
+					Set(upsertSet).
 					Insert()
 				return err
 			})
@@ -413,19 +468,20 @@ func (s *DirectDBImporter) ImportContacts(ctx context.Context, sqliteDB *sql.DB,
 			}
 			total += batchLen
 		}
+		// Merged once the batch is committed, so one that fails and is run
+		// again is not reported twice.
+		s.Report.Merge(batchReport)
 
 		if (total)%10000 == 0 {
 			log.Printf("IngestContacts: Processed %d / %d records (Inserted: %d, Updated: %d, Skipped: %d)", total, totalRows, inserted, updated, skipped)
 		}
 
 		lastKey = currentBatchMaxKey
-		if lastKey == "" && len(batch) > 0 {
-			lastKey = batch[len(batch)-1].ID
-		}
 
 		heartbeat(ImportCursor{Version: ImportCursorVersion, LastKey: lastKey, Processed: total, Total: totalRows, Skipped: skipped})
 	}
-	log.Printf("IngestContacts: Finished. Total: %d, Inserted: %d, Updated: %d, Skipped: %d", total, inserted, updated, skipped)
+	log.Printf("IngestContacts: Finished. Total: %d, Inserted: %d, Updated: %d, Skipped: %d, postal info rows left out: %d, statuses left out: %d",
+		total, inserted, updated, skipped, len(s.Report.SkippedContactPostalInfo), len(s.Report.SkippedContactStatuses))
 	return total, inserted, updated, skipped, nil
 }
 

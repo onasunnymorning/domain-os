@@ -18,9 +18,9 @@ import (
 // left behind on purpose: an ingest step reads the staged database only, so a
 // table missing from this list is data the import drops without a word.
 var stagedAuxTables = []string{
-	"host_addresses", "domain_hosts", "domain_statuses", "contact_statuses", "host_statuses",
+	"host_addresses", "domain_hosts", "domain_statuses", services.StagedContactStatusesTable, "host_statuses",
 	"domain_nameservers", "domain_rgp_statuses", "nndns", "registrars", "registrar_mapping", "registrar_postal_info",
-	services.StagedDSRecordsTable,
+	services.StagedDSRecordsTable, services.StagedContactPostalInfoTable,
 }
 
 // buildStagedDatabase creates the staged database at stagedPath from the base
@@ -94,6 +94,14 @@ func buildStagedDatabase(srcPath, stagedPath string, logger stagingLogger) error
 	// the table.
 	if _, err := db.Exec(`CREATE INDEX IF NOT EXISTS idx_staged_domain_ds_records_domain ON ` + services.StagedDSRecordsTable + `(domain_name)`); err != nil && !strings.Contains(err.Error(), "no such table") {
 		return fmt.Errorf("index staged DS records failed: %w", err)
+	}
+
+	// The same for a batch of contacts' postal info and statuses, by contact ID.
+	for _, t := range []string{services.StagedContactPostalInfoTable, services.StagedContactStatusesTable} {
+		// #nosec G201 -- t is a compile-time constant
+		if _, err := db.Exec(fmt.Sprintf("CREATE INDEX IF NOT EXISTS idx_staged_%s_contact ON %s(contact_id)", t, t)); err != nil && !strings.Contains(err.Error(), "no such table") {
+			return fmt.Errorf("index staged %s failed: %w", t, err)
+		}
 	}
 
 	// Detach

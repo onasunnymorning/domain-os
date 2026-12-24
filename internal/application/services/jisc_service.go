@@ -291,6 +291,7 @@ func (s *JiscService) createEscrowSchema() error {
 		FOREIGN KEY (contact_id) REFERENCES contacts(id)
 	);
 
+	CREATE INDEX IF NOT EXISTS idx_contact_postal_contact ON contact_postal_info(contact_id);
 	CREATE INDEX IF NOT EXISTS idx_domains_name ON domains(name);
 	CREATE INDEX IF NOT EXISTS idx_domains_registrar ON domains(clid);
 	

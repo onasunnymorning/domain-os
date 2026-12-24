@@ -39,11 +39,13 @@ func (s *EscrowImportWorkflowTestSuite) Test_EscrowImport_Success() {
 	s.env.OnActivity(acts.QAStagedDatabase, mock.Anything, mock.Anything).Return(activities.QAStagedDatabaseResult{Passed: true, QAReportKey: "escrow/com/20260624/test-wf/qa-report.json"}, nil)
 
 	// Ingestion mocks
-	s.env.OnActivity(acts.IngestContacts, mock.Anything, mock.Anything).Return(activities.IngestContactsResult{Total: 10, Inserted: 8, Updated: 2}, nil)
-	s.env.OnActivity(acts.ValidateRegistrantRefs, mock.Anything, mock.Anything).Return(activities.ValidateRegistrantRefsResult{}, nil)
 	// The ingest phases save their importer reports in the run folder, which the
 	// summary then names.
 	const runPrefix = "escrow/com/20260624/test-wf"
+	s.env.OnActivity(acts.IngestContacts, mock.Anything, mock.MatchedBy(func(a activities.IngestContactsArgs) bool {
+		return a.RunPrefix == runPrefix
+	})).Return(activities.IngestContactsResult{Total: 10, Inserted: 8, Updated: 2, SkippedPostalInfo: 4, SkippedStatuses: 1, ReportKey: runPrefix + "/run-report-contacts.json"}, nil)
+	s.env.OnActivity(acts.ValidateRegistrantRefs, mock.Anything, mock.Anything).Return(activities.ValidateRegistrantRefsResult{}, nil)
 	s.env.OnActivity(acts.IngestHosts, mock.Anything, mock.MatchedBy(func(a activities.IngestHostsArgs) bool {
 		return a.RunPrefix == runPrefix
 	})).Return(activities.IngestHostsResult{Total: 5, Inserted: 5, Updated: 0, SkippedHosts: 1, ReportKey: runPrefix + "/run-report-hosts.json"}, nil)
@@ -85,9 +87,13 @@ func (s *EscrowImportWorkflowTestSuite) Test_EscrowImport_Success() {
 	s.Equal(int64(2), result.IngestedCounts["domains_modified"])
 	s.Equal(int64(3), result.IngestedCounts["ds_records_skipped"])
 
+	s.Equal(int64(4), result.IngestedCounts["contact_postal_info_skipped"])
+	s.Equal(int64(1), result.IngestedCounts["contact_statuses_skipped"])
+
 	s.Equal(map[string]string{
-		"hosts":   runPrefix + "/run-report-hosts.json",
-		"domains": runPrefix + "/run-report-domains.json",
+		"contacts": runPrefix + "/run-report-contacts.json",
+		"hosts":    runPrefix + "/run-report-hosts.json",
+		"domains":  runPrefix + "/run-report-domains.json",
 	}, summary.ImporterReportKeys)
 	s.Equal(int64(3), summary.IngestedCounts["ds_records_skipped"])
 }

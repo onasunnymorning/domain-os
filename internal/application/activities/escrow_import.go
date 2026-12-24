@@ -1272,6 +1272,7 @@ func stageMappedTable(db *sql.DB, logger stagingLogger, table string, strictCols
 // IngestContactsArgs parameters
 type IngestContactsArgs struct {
 	StagedDBKey string
+	RunPrefix   string // where the importer report is saved; see importerReportKey
 }
 
 // IngestContactsResult outcome
@@ -1280,6 +1281,12 @@ type IngestContactsResult struct {
 	Inserted int64
 	Updated  int64
 	Skipped  int64 // contacts present in staged DB but excluded (unmapped CLID / RoID failure)
+	// The rows of the deposit's postal info and contact statuses that were
+	// left out of their contact (services.RunReport). The items are in the
+	// importer report.
+	SkippedPostalInfo int64
+	SkippedStatuses   int64
+	ReportKey         string // the importer report, "" if it could not be saved
 }
 
 // IngestContacts imports contacts from the staged DB into the registry
@@ -1324,12 +1331,16 @@ func (a *EscrowImportActivities) IngestContacts(ctx context.Context, args Ingest
 		activity.RecordHeartbeat(ctx, c)
 	}
 
-	total, inserted, updated, skipped, err := destImporter.ImportContacts(ctx, db, clidMap, cursor, heartbeat)
-	if err != nil {
-		return IngestContactsResult{Total: total, Inserted: inserted, Updated: updated, Skipped: skipped}, err
-	}
-
-	return IngestContactsResult{Total: total, Inserted: inserted, Updated: updated, Skipped: skipped}, nil
+	var res IngestContactsResult
+	reportKey := importerReportKey(args.RunPrefix, args.StagedDBKey, "contacts")
+	res.ReportKey, err = runWithImporterReport(ctx, s3c, reportKey, cursor.LastKey != "", destImporter.Report, activity.GetLogger(ctx).Warn, func() error {
+		var err error
+		res.Total, res.Inserted, res.Updated, res.Skipped, err = destImporter.ImportContacts(ctx, db, clidMap, cursor, heartbeat)
+		return err
+	})
+	res.SkippedPostalInfo = int64(len(destImporter.Report.SkippedContactPostalInfo))
+	res.SkippedStatuses = int64(len(destImporter.Report.SkippedContactStatuses))
+	return res, err
 }
 
 // ValidateRegistrantRefsArgs parameters
@@ -2598,6 +2609,15 @@ func (a *EscrowImportActivities) QAStagedDatabase(ctx context.Context, args QASt
 	// --- DS records ---
 	{
 		check, err := checkStagedDSRecords(db, report.Summary)
+		if err != nil {
+			return QAStagedDatabaseResult{}, err
+		}
+		report.AddCheck(check)
+	}
+
+	// --- Contact postal info ---
+	{
+		check, err := checkStagedContactPostalInfo(db, report.Summary)
 		if err != nil {
 			return QAStagedDatabaseResult{}, err
 		}

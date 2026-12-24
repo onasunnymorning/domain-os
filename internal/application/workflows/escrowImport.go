@@ -460,6 +460,7 @@ func EscrowImportWorkflow(ctx workflow.Context, params EscrowImportParams) (Escr
 	var cRes activities.IngestContactsResult
 	if err := workflow.ExecuteActivity(ctxIngest, acts.IngestContacts, activities.IngestContactsArgs{
 		StagedDBKey: stageOut.StagedDBKey,
+		RunPrefix:   assetsOut.RunPrefix,
 	}).Get(ctxIngest, &cRes); err != nil {
 		state.Phase = "failed"
 		state.Error = err.Error()
@@ -469,6 +470,11 @@ func EscrowImportWorkflow(ctx workflow.Context, params EscrowImportParams) (Escr
 	counts["contacts_inserted"] = cRes.Inserted
 	counts["contacts_updated"] = cRes.Updated
 	counts["contacts_skipped"] = cRes.Skipped
+	counts["contact_postal_info_skipped"] = cRes.SkippedPostalInfo
+	counts["contact_statuses_skipped"] = cRes.SkippedStatuses
+	if cRes.ReportKey != "" {
+		importerReports["contacts"] = cRes.ReportKey
+	}
 	state.Ingested = counts
 
 	// Validate all domain contact references (registrant, admin, tech, billing) exist in Postgres
