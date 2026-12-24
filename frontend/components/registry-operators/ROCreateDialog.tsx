@@ -10,6 +10,7 @@ import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription, SheetFo
 import { TLDCreateDialog } from '@/components/tlds/TLDCreateDialog';
 import { ReferenceOperatorSuggestions } from '@/components/reference/ReferenceOperatorSuggestions';
 import { RootContactSuggestions } from '@/components/reference/RootContactSuggestions';
+import { RootDetailSuggestions } from '@/components/reference/RootDetailSuggestions';
 import type { ReferenceOperator } from '@/lib/api/reference';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -395,6 +396,10 @@ export function ROCreateDialog({ open, onOpenChange }: ROCreateDialogProps) {
     }
   }, [pendingSheetSubmit, sheetOpen, state.step, handleSubmit]);
 
+  // The operator was picked from ICANN's list: IANA's record of its first
+  // gTLD is where the website and phone suggestions come from.
+  const referenceTld = referenceOperator?.tlds[0]?.name;
+
   const stepOrder: Step[] = ['name', 'ryid', 'email', 'confirm', 'submitting', 'done'];
   const currentIndex = stepOrder.indexOf(state.step);
 
@@ -704,6 +709,7 @@ export function ROCreateDialog({ open, onOpenChange }: ROCreateDialogProps) {
                 placeholder="https://acme-registry.com"
                 type="url"
               />
+              {referenceTld && <RootDetailSuggestions tld={referenceTld} field="url" onPick={setOptUrl} />}
             </div>
             <div className="space-y-2">
               <Label htmlFor="ro-voice">Phone</Label>
@@ -714,6 +720,7 @@ export function ROCreateDialog({ open, onOpenChange }: ROCreateDialogProps) {
                 placeholder="+1.1234567890"
               />
               <p className="text-xs text-muted-foreground">E.164 format</p>
+              {referenceTld && <RootDetailSuggestions tld={referenceTld} field="phone" onPick={setOptVoice} />}
             </div>
             <div className="space-y-2">
               <Label htmlFor="ro-fax">Fax</Label>
