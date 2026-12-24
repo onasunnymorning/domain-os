@@ -170,14 +170,14 @@ On first deploy to a fresh environment:
 
 | Feature | Component | Description |
 |---------|-----------|-------------|
-| **Card Grid** | `WorkflowCard` | One card per workflow type, showing name, description, tag pills, queue badge, and a launch button |
-| **Tag Filtering** | `WorkflowTagFilter` | Pill-style toggles above the grid. Additive OR filtering. Count per tag. |
+| **Workflow List** | `WorkflowRow` | One row per workflow type, grouped into On demand and Scheduled: name, one-line description, interval, area and a launch button. A row opens to show the full description, schedule and its setting, task queue, steps, tags and docs. |
+| **Search and Filters** | `WorkflowFilters` | Search box (`/` focuses it, Enter opens the first match to launch), a kind switch (All, On demand, Scheduled) and one toggle per area. All three narrow the list together. The rules are pure functions in `frontend/lib/workflows/catalog.ts`. |
 | **Launch Form** | `WorkflowLaunchForm` | Dialog with dynamic form per workflow type (e.g., TLD input for cleanup, batch size for sync) |
 | **Control Center** | `WorkflowControlCenter` | Floating pill (bottom-right) + Sheet drawer. Always visible across all pages. Shows running/completed/failed status. |
 | **Progress Stepper** | `WorkflowStepper` | Vertical step visualization inside the Control Center drawer |
 | **HITL Review** | `WorkflowArtifactViewer` | Artifact links + Approve/Reject buttons for signal-gated workflows |
 | **Temporal Link** | `WorkflowTemporalLink` | Parametrized deep-link to Temporal UI (`{TEMPORAL_UI_URL}/namespaces/{ns}/workflows/{id}/{runId}`) |
-| **⌘K Search** | `GlobalSearch` | Workflows searchable by name, description, tags. Navigates to `/workflows?highlight=key` |
+| **⌘K Search** | `GlobalSearch` | Workflows searchable by name, description, tags. Navigates to `/workflows?highlight=key`, which opens that workflow's row and scrolls to it |
 
 ### State Management
 
@@ -211,9 +211,9 @@ DashboardLayout
 ├── Sidebar (includes "Workflows" link)
 ├── <main> (page content)
 │   └── /workflows page
-│       ├── WorkflowTagFilter
-│       └── WorkflowCard[] grid
-│           └── WorkflowLaunchForm (Dialog, on card click)
+│       ├── WorkflowFilters
+│       └── WorkflowRow[] list, grouped by kind
+│           └── WorkflowLaunchForm (Dialog, on launch)
 └── WorkflowControlCenter (floating, always mounted)
     └── Sheet drawer
         ├── WorkflowRun list
@@ -325,8 +325,9 @@ All endpoints are under `/workflows` and have full Swagger annotations.
 | `frontend/lib/stores/useWorkflowStore.ts` | Zustand global state |
 | `frontend/lib/api/workflows.ts` | API client functions |
 | `frontend/lib/hooks/useActiveWorkflows.ts` | Polling hook |
-| `frontend/components/workflows/WorkflowCard.tsx` | Card component |
-| `frontend/components/workflows/WorkflowTagFilter.tsx` | Tag filter bar |
+| `frontend/lib/workflows/catalog.ts` | Search, kind and area filtering, grouping, schedule wording |
+| `frontend/components/workflows/WorkflowRow.tsx` | List row and its detail |
+| `frontend/components/workflows/WorkflowFilters.tsx` | Search box, kind switch, area toggles |
 | `frontend/components/workflows/WorkflowLaunchForm.tsx` | Dynamic launch form |
 | `frontend/components/workflows/WorkflowStepper.tsx` | Step progress |
 | `frontend/components/workflows/WorkflowControlCenter.tsx` | Floating pill + drawer |
