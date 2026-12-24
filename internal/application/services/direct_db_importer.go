@@ -29,6 +29,16 @@ type RunReport struct {
 	SkippedHosts     []SkippedItem  `json:"skipped_hosts"`
 	ModifiedDomains  []ModifiedItem `json:"modified_domains"`
 	SkippedDSRecords []SkippedItem  `json:"skipped_ds_records"`
+	// The deposit's transfers in progress (direct_db_importer_transfers.go):
+	// how many became a pending transfer, how many pending transfers of
+	// domains the deposit no longer has in transfer were cancelled, the
+	// domains imported without their pendingTransfer status because the
+	// deposit has no importable transfer for them, and the pending transfer
+	// blocks of domains that are not pendingTransfer.
+	ImportedTransfers       int64         `json:"imported_transfers"`
+	CancelledTransfers      int64         `json:"cancelled_transfers"`
+	DroppedPendingTransfers []SkippedItem `json:"dropped_pending_transfers"`
+	SkippedTransfers        []SkippedItem `json:"skipped_transfers"`
 }
 
 type SkippedItem struct {
@@ -50,6 +60,10 @@ func (r *RunReport) Merge(other RunReport) {
 	r.SkippedHosts = append(r.SkippedHosts, other.SkippedHosts...)
 	r.ModifiedDomains = append(r.ModifiedDomains, other.ModifiedDomains...)
 	r.SkippedDSRecords = append(r.SkippedDSRecords, other.SkippedDSRecords...)
+	r.ImportedTransfers += other.ImportedTransfers
+	r.CancelledTransfers += other.CancelledTransfers
+	r.DroppedPendingTransfers = append(r.DroppedPendingTransfers, other.DroppedPendingTransfers...)
+	r.SkippedTransfers = append(r.SkippedTransfers, other.SkippedTransfers...)
 }
 
 // DirectDBImporter handles high-speed imports directly into Postgres
@@ -650,7 +664,8 @@ func explainNameUnderTLDViolation(err error, tld string) error {
 }
 
 // ImportDomains bulk-upserts domains (and, when staged, their DS records) from
-// a staged SQLite DB into Postgres as tld. Returns (total, inserted, updated,
+// a staged SQLite DB into Postgres as tld, with the transfers in progress
+// among them (direct_db_importer_transfers.go). Returns (total, inserted, updated,
 // error). It starts after from (the zero cursor for a fresh run) with from's
 // counts, and reports a cursor to heartbeat after every committed batch.
 func (s *DirectDBImporter) ImportDomains(ctx context.Context, sqliteDB *sql.DB, tld string, clidMap map[string]string, from ImportCursor, heartbeat func(ImportCursor)) (int64, int64, int64, error) {
@@ -683,6 +698,14 @@ func (s *DirectDBImporter) ImportDomains(ctx context.Context, sqliteDB *sql.DB, 
 	if err != nil {
 		return total, inserted, updated, fmt.Errorf("IngestDomains: check for staged RGP statuses: %w", err)
 	}
+	transfersStaged, err := stagedTableExists(sqliteDB, StagedDomainTransfersTable)
+	if err != nil {
+		return total, inserted, updated, fmt.Errorf("IngestDomains: check for staged transfers: %w", err)
+	}
+	if !transfersStaged {
+		log.Printf("IngestDomains: the staging database holds no transfer data; a pendingTransfer domain is imported without that status")
+	}
+	registrarsHere := map[string]bool{}
 	policy := s.endOfLifePolicy(ctx, tld)
 
 	for {
@@ -804,6 +827,14 @@ func (s *DirectDBImporter) ImportDomains(ctx context.Context, sqliteDB *sql.DB, 
 			}
 		}
 
+		stagedTransfers := map[string]stagedTransfer{}
+		if transfersStaged {
+			if stagedTransfers, err = readStagedPendingTransfers(sqliteDB, first, last); err != nil {
+				return total, inserted, updated, err
+			}
+		}
+		var transfers []importedTransfer
+
 		var entitiesBatch []*entities.Domain
 
 		for _, r := range rawDomains {
@@ -882,7 +913,15 @@ func (s *DirectDBImporter) ImportDomains(ctx context.Context, sqliteDB *sql.DB, 
 				d.UpRr = entities.ClIDType(m)
 			}
 
+			row, hasRow := stagedTransfers[r.Name]
+			if tr := planTransfer(d, row, hasRow, mapClid, &batchReport); tr != nil {
+				transfers = append(transfers, importedTransfer{domain: d, transfer: tr})
+			}
+
 			entitiesBatch = append(entitiesBatch, d)
+		}
+		if transfers, err = s.requireRequestingRegistrars(ctx, transfers, registrarsHere, &batchReport); err != nil {
+			return total, inserted, updated, err
 		}
 
 		if len(entitiesBatch) > 0 {
@@ -914,6 +953,9 @@ func (s *DirectDBImporter) ImportDomains(ctx context.Context, sqliteDB *sql.DB, 
 				// import a deposit that silently skipped part of itself.
 				if affected := int64(res.RowsAffected()); affected < batchLen {
 					return fmt.Errorf("%d of %d domains already exist under a different TLD than %q and were not imported; the deposit's names do not belong to this TLD", batchLen-affected, batchLen, tld)
+				}
+				if batchReport.ImportedTransfers, batchReport.CancelledTransfers, err = writePendingTransfers(tx, entitiesBatch, transfers, importedAt); err != nil {
+					return err
 				}
 				if !dsStaged {
 					return nil
