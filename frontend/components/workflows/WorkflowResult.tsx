@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useCallback } from 'react';
 import { useQuery } from '@tanstack/react-query';
+import { isAxiosError } from 'axios';
 import { Download, AlertCircle, AlertTriangle, CheckCircle2, Info, Loader2, XCircle } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { cn } from '@/lib/utils';
@@ -654,7 +655,9 @@ export function WorkflowResult({ workflowId, workflowType, status, signalName, o
     queryFn: () => getWorkflowResult(workflowId),
     refetchInterval: status === 'RUNNING' ? 3000 : false,
     staleTime: status === 'RUNNING' ? 0 : Infinity,
-    retry: 1,
+    // A workflow that is gone stays gone: asking again only repeats the 404.
+    retry: (failureCount, err) =>
+      !(isAxiosError(err) && err.response?.status === 404) && failureCount < 1,
   });
 
   useEffect(() => {

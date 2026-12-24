@@ -42,45 +42,44 @@ apiClient.interceptors.request.use(
   (error) => Promise.reject(error)
 );
 
-// Response interceptor for errors
+/**
+ * One line describing a failed request: method, URL, status and the API's own
+ * message when it sent one.
+ *
+ * It is a string, and logged as a warning, on purpose. The Next.js dev overlay
+ * raises every console.error as an issue and prints an object argument as
+ * `{}`, so an object logged as an error interrupted the page for each failed
+ * request and said nothing about it. Response headers are left out: nothing
+ * here needs them.
+ */
+export const describeApiError = (error: unknown): string => {
+  const err = (error ?? {}) as {
+    message?: string;
+    config?: { method?: string; url?: string };
+    request?: unknown;
+    response?: { status?: number; statusText?: string; data?: unknown };
+  };
+  const request = [err.config?.method?.toUpperCase(), err.config?.url].filter(Boolean).join(' ');
+  const prefix = request ? `API ${request}` : 'API request';
+
+  if (err.response) {
+    const data = err.response.data as { error?: unknown; message?: unknown } | undefined;
+    const detail = [data?.message, data?.error].find((v) => typeof v === 'string' && v !== '');
+    const status = [err.response.status, err.response.statusText].filter(Boolean).join(' ');
+    return `${prefix} failed: ${status || 'error response'}${detail ? ` (${detail})` : ''}`;
+  }
+  if (err.request) {
+    return `${prefix} failed: no response received from server`;
+  }
+  return `${prefix} failed: ${err.message || 'request could not be sent'}`;
+};
+
+// Response interceptor for errors. It only reports: the caller still gets the
+// rejection and decides what to show. A 401 is handled by ProtectedRoute.
 apiClient.interceptors.response.use(
   (response) => response,
   (error) => {
-    // Log detailed error information for debugging
-    if (error.response) {
-      // Server responded with error status
-      console.error('API Error Response:', {
-        status: error.response.status,
-        statusText: error.response.statusText,
-        method: error.config?.method?.toUpperCase(),
-        url: error.config?.url,
-        data: error.response.data,
-        headers: error.response.headers,
-      });
-
-      // Log the actual error message from the API if available
-      if (error.response.data?.message) {
-        console.error('API Error Message:', error.response.data.message);
-      }
-      if (error.response.data?.error) {
-        console.error('API Error Details:', error.response.data.error);
-      }
-    } else if (error.request) {
-      // Request was made but no response received
-      console.error('API No Response:', {
-        method: error.config?.method?.toUpperCase(),
-        url: error.config?.url,
-        message: 'No response received from server',
-      });
-    } else {
-      // Something else happened
-      console.error('API Request Error:', error.message);
-    }
-
-    if (error.response?.status === 401) {
-      // Unauthorized - handled by ProtectedRoute in the UI
-      console.warn('Unauthorized request detected');
-    }
+    console.warn(describeApiError(error));
     return Promise.reject(error);
   }
 );
