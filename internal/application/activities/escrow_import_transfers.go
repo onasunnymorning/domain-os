@@ -104,8 +104,10 @@ func countPendingTransfers(db *sql.DB) (pendingTransferCounts, error) {
 			` AND t.domain_name NOT IN (SELECT d.name FROM domains d WHERE d.name IN ` + sqlPendingTransferDomains + `)`},
 		{&c.RowsUnmappedRegistrar, `SELECT COUNT(*)` + pendingRows +
 			` AND NOT (TRIM(COALESCE(t.re_rr, ''))` + sqlRegistrarIsMapped + ` AND TRIM(COALESCE(t.ac_rr, ''))` + sqlRegistrarIsMapped + `)`},
-		{&c.RowsActingNotSponsor, `SELECT COUNT(*)` + pendingRows +
-			` AND EXISTS (SELECT 1 FROM domains d WHERE d.name = t.domain_name AND TRIM(COALESCE(d.clid, '')) != TRIM(COALESCE(t.ac_rr, '')))`},
+		// A join, not a correlated subquery: the staged domains table has no
+		// index on name, and a subquery would scan it once per pending row.
+		{&c.RowsActingNotSponsor, `SELECT COUNT(*) FROM ` + table + ` t JOIN domains d ON d.name = t.domain_name WHERE ` + sqlIsPendingTransferRow +
+			` AND TRIM(COALESCE(d.clid, '')) != TRIM(COALESCE(t.ac_rr, ''))`},
 	} {
 		if err := count(q.dst, q.query); err != nil {
 			return c, err
