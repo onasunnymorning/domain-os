@@ -264,9 +264,16 @@ the running total.
    deposit's transfers and fails the import's quality gate on a
    `pendingTransfer` domain with no pending transfer, and #619 imports the
    pending ones.
-5. **470 domains cannot be purged**: "host removal failed: host not found".
-   All but six of their 1,772 host links are to hosts sponsored by another
-   registrar. The cause in the code has not been traced. **Not fixed yet.**
+5. **A domain with three or more nameservers cannot be purged**: "host
+   removal failed: host not found". `RemoveAllDomainHosts` ranges over
+   `dom.Hosts` while `Domain.RemoveHost` removes from that same slice, so
+   from the third host on it asks for a host already removed. All 470
+   domains left by the purge run had three or more hosts and none had fewer;
+   about 7,500 of the 95,500 domains then `pendingDelete` are in that case.
+   It is not specific to the import. **Not fixed yet.**
+   The batch purge also writes no tombstone: only the single-domain
+   `PurgeDomain` does, best-effort, and the worker's `DomainService` has no
+   tombstone repository. `domain_tombstones` was empty after 15,106 purges.
 6. **The event relay cannot keep up and overwrites its own archive.** A run
    relays at most 10 batches of 200 every five minutes, about 24,000 events
    an hour, against about 51,000 an hour written by the expiry loop alone:
@@ -328,6 +335,3 @@ the running total.
 - **A failed batch activity still leaves the run green**, folded into the
   result as one failure. With the dead-letter mechanism and per-run
   metrics, this is the part of "visible failure" still missing.
-- **Tombstones.** `domain_tombstones` was empty after 15,106 purges; they
-  are built from `domain.purged` events by a backfill workflow that no
-  schedule starts. Whether that is intended was not established.
