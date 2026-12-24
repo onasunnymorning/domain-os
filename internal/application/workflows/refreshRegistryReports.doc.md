@@ -139,6 +139,8 @@ The workflow exposes a `progress` query handler returning the current `RefreshRe
 {"workflowType": "refresh-registry-reports", "params": {"tlds": ["accountants", "accountant"], "from": "2026-07", "to": "2026-08"}}
 ```
 
+The Launchpad's launch dialog does the same. Under **What to fetch** it offers **What is due**, which sends no parameters, and **Backfill**, which asks for the TLDs (separated by commas or spaces) and a month range and sends them as `tlds`, `from` and `to`. It counts the reports as they are typed and does not launch more than 500.
+
 `tlds` may also be one string with commas. Without parameters the launch is the scheduled run, started by hand. A selection that cannot be asked for is answered 400 and starts nothing. Running a backfill again makes the same requests and stores nothing new.
 
 ## Related

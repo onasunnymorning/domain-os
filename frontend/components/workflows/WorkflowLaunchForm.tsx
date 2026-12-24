@@ -347,6 +347,138 @@ function EscrowSanitizeForm({
   );
 }
 
+/** ICANN's limits for one run of refresh-registry-reports (ADR 0029). */
+const REGISTRY_REPORTS_MAX = 500;
+const REGISTRY_REPORTS_SPACING_SECONDS = 10;
+
+/** The TLDs typed into the backfill form, once each, without dots or blanks. */
+export function registryReportTLDs(raw: string | undefined): string[] {
+  const names = (raw ?? '')
+    .split(/[\s,]+/)
+    .map((name) => name.trim().replace(/^\./, '').toLowerCase())
+    .filter(Boolean);
+  return Array.from(new Set(names));
+}
+
+/** How many months "2026-07".."2026-08" covers, both included; 0 when unreadable or reversed. */
+export function registryReportMonths(from: string | undefined, to: string | undefined): number {
+  const read = (value: string | undefined) => {
+    const match = /^(\d{4})-(\d{2})$/.exec(value ?? '');
+    return match ? Number(match[1]) * 12 + Number(match[2]) - 1 : null;
+  };
+  const first = read(from);
+  if (first === null) return 0;
+  const last = to ? read(to) : first;
+  if (last === null || last < first) return 0;
+  return last - first + 1;
+}
+
+/** The latest month that has ended, in UTC, as "YYYY-MM": the latest a report can cover. */
+function lastEndedMonth(now: Date = new Date()): string {
+  const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1));
+  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
+}
+
+/** How many reports the backfill form asks for as it stands. */
+function registryReportCount(params: Params): number {
+  return registryReportTLDs(params.tldsText).length * registryReportMonths(params.from, params.to);
+}
+
+/**
+ * The parameters of a refresh-registry-reports launch. With none the server
+ * runs what the schedule runs: the months due for the TLDs that already have
+ * a report stored.
+ */
+export function registryReportParams(params: Params): Params {
+  if (params.mode !== 'backfill') return {};
+  return {
+    tlds: registryReportTLDs(params.tldsText),
+    from: params.from,
+    ...(params.to ? { to: params.to } : {}),
+  };
+}
+
+function RegistryReportsForm({
+  params,
+  onChange,
+}: {
+  params: Params;
+  onChange: (p: Params) => void;
+}) {
+  const mode: 'due' | 'backfill' = params.mode ?? 'due';
+  const count = registryReportCount(params);
+  const minutes = Math.ceil((count * REGISTRY_REPORTS_SPACING_SECONDS) / 60);
+  const latest = lastEndedMonth();
+  return (
+    <div className="grid gap-4">
+      <div className="grid gap-2">
+        <Label htmlFor="registry-reports-mode">What to fetch</Label>
+        <Select value={mode} onValueChange={(value) => onChange({ ...params, mode: value })}>
+          <SelectTrigger id="registry-reports-mode">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="due">What is due</SelectItem>
+            <SelectItem value="backfill">Backfill</SelectItem>
+          </SelectContent>
+        </Select>
+        <p className="text-muted-foreground text-xs">
+          {mode === 'due'
+            ? 'Asks for the months after the latest one stored, for every TLD that already has a report. A TLD with no report stored is not asked for: backfill it first.'
+            : 'Asks for every month of the range for every TLD named. A TLD is followed by the schedule once a report is stored for it.'}
+        </p>
+      </div>
+      {mode === 'backfill' && (
+        <>
+          <div className="grid gap-2">
+            <Label htmlFor="registry-reports-tlds">TLDs</Label>
+            <Input
+              id="registry-reports-tlds"
+              placeholder="e.g. accountant, accountants"
+              value={params.tldsText ?? ''}
+              onChange={(e) => onChange({ ...params, tldsText: e.target.value })}
+            />
+          </div>
+          <div className="grid grid-cols-2 gap-4">
+            <div className="grid gap-2">
+              <Label htmlFor="registry-reports-from">From</Label>
+              <Input
+                id="registry-reports-from"
+                type="month"
+                max={latest}
+                value={params.from ?? ''}
+                onChange={(e) => onChange({ ...params, from: e.target.value })}
+              />
+            </div>
+            <div className="grid gap-2">
+              <Label htmlFor="registry-reports-to">To (optional)</Label>
+              <Input
+                id="registry-reports-to"
+                type="month"
+                max={latest}
+                value={params.to ?? ''}
+                onChange={(e) => onChange({ ...params, to: e.target.value })}
+              />
+            </div>
+          </div>
+          <p
+            className={cn(
+              'text-xs',
+              count > REGISTRY_REPORTS_MAX ? 'text-destructive' : 'text-muted-foreground'
+            )}
+          >
+            {count === 0
+              ? `Both months are included and must have ended (${latest} at the latest). ICANN publishes a month about three months after it ends.`
+              : count > REGISTRY_REPORTS_MAX
+                ? `${count} reports: one run asks for at most ${REGISTRY_REPORTS_MAX}. Narrow the range or the TLDs.`
+                : `${count} ${count === 1 ? 'report' : 'reports'}, one request every ${REGISTRY_REPORTS_SPACING_SECONDS} seconds: about ${minutes} ${minutes === 1 ? 'minute' : 'minutes'}.`}
+          </p>
+        </>
+      )}
+    </div>
+  );
+}
+
 function ZeroParamConfirmation({ name }: { name: string }) {
   return (
     <p className="text-muted-foreground text-sm">
@@ -379,6 +511,8 @@ function FormBody({
       return <EscrowValidationForm params={params} onChange={onChange} />;
     case 'escrow-sanitize':
       return <EscrowSanitizeForm params={params} onChange={onChange} />;
+    case 'refresh-registry-reports':
+      return <RegistryReportsForm params={params} onChange={onChange} />;
     default:
       return <ZeroParamConfirmation name={workflowName} />;
   }
@@ -405,6 +539,11 @@ function canSubmit(workflowKey: string, params: Params): boolean {
       );
     case 'escrow-sanitize':
       return Boolean(params[SCOPE_KEY] && params.sourceValidationRunId);
+    case 'refresh-registry-reports': {
+      if (params.mode !== 'backfill') return true;
+      const count = registryReportCount(params);
+      return count > 0 && count <= REGISTRY_REPORTS_MAX;
+    }
     default:
       return true;
   }
@@ -436,6 +575,8 @@ async function launch(workflowKey: string, params: Params): Promise<WorkflowStar
         sourceValidationRunId: params.sourceValidationRunId,
         syntheticSuffix: params.syntheticSuffix?.trim() || undefined,
       });
+    case 'refresh-registry-reports':
+      return launchWorkflow(workflowKey, registryReportParams(params));
     default:
       return launchWorkflow(workflowKey, params);
   }
