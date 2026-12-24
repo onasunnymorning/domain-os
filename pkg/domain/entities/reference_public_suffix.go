@@ -48,8 +48,21 @@ var (
 // ReferenceSourceDaily reports whether a source's publisher asks to be
 // fetched no more than once a day. A refresh leaves such a source alone when
 // it was already asked on the same day (ReferenceAskedOnDay), whoever
-// started the refresh.
+// started the refresh. ICANN's list of accredited registrars is one too: its
+// site builds the export for each request, so nothing says whether it
+// changed, and a day is as often as the list is worth asking for.
 func ReferenceSourceDaily(source string) bool {
+	return source == ReferenceSourcePublicSuffixList || source == ReferenceSourceICANNRegistrars
+}
+
+// ReferenceSourceFailureUsesDay reports whether a request to a once-a-day
+// source that failed still counts as the day's one request. It does for the
+// Public Suffix List, whose maintainers ask for no more than one request a
+// day whatever comes of it. It does not for ICANN's list of accredited
+// registrars: the once a day there is this registry's own economy, ICANN's
+// site does answer 502 now and then, and a list that failed to arrive is
+// worth asking for again.
+func ReferenceSourceFailureUsesDay(source string) bool {
 	return source == ReferenceSourcePublicSuffixList
 }
 

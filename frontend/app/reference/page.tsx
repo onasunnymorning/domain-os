@@ -35,7 +35,7 @@ import {
   GTLD_APPLICATIONS_PAGE,
   GTLD_APPLICATIONS_SOURCE,
   PUBLIC_SUFFIX_LIST_LABEL,
-  PUBLIC_SUFFIX_LIST_SOURCE,
+  REFERENCE_DAILY_SOURCES,
   REFERENCE_SOURCES,
   canLookUpReference,
   uploadedFileName,
@@ -68,12 +68,15 @@ function describeRefresh(result: ReferenceRefreshResult): { failed: boolean; tex
   ).length;
   // Said plainly: the list was not asked, so "nothing newer" would claim more than is known.
   // A request that failed today is not repeated either, and the source says so in its error.
-  const left = result.sources.find((s) => s.source === PUBLIC_SUFFIX_LIST_SOURCE && s.outcome === "skipped");
-  const skipped = !left
-    ? ""
-    : left.error
-      ? ` The ${PUBLIC_SUFFIX_LIST_LABEL} was asked for earlier today and that request failed; it is asked at most once a day, so it will be asked again tomorrow.`
-      : ` The ${PUBLIC_SUFFIX_LIST_LABEL} was already asked for today, so it was not asked again.`;
+  const skipped = result.sources
+    .filter((s) => REFERENCE_DAILY_SOURCES.has(s.source) && s.outcome === "skipped")
+    .map((s) => {
+      const label = REFERENCE_SOURCES[s.source]?.label ?? s.source;
+      return s.error
+        ? ` The ${label} was asked for earlier today and that request failed; it is asked at most once a day, so it will be asked again tomorrow.`
+        : ` The ${label} was already asked for today, so it was not asked again.`;
+    })
+    .join("");
   if (considered === 0) {
     return {
       failed: false,
@@ -106,7 +109,7 @@ function SourceRow({ s }: { s: ReferenceSourceStatus }) {
           <Badge variant="secondary">Uploaded by an administrator</Badge>
         ) : s.enabled ? (
           <Badge variant="secondary">
-            {s.source === PUBLIC_SUFFIX_LIST_SOURCE ? "Fetched at most once a day" : "Fetched on schedule"}
+            {REFERENCE_DAILY_SOURCES.has(s.source) ? "Fetched at most once a day" : "Fetched on schedule"}
           </Badge>
         ) : (
           <Badge variant="outline">Turned off</Badge>

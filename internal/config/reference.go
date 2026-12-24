@@ -28,6 +28,9 @@ type Reference struct {
 	PublicSuffixListURL string
 	// IANARegistrarsURL is IANA's registrar ID registry; empty when off.
 	IANARegistrarsURL string
+	// ICANNRegistrarsURL is ICANN's list of accredited registrars, as the
+	// CSV its site exports; empty when off.
+	ICANNRegistrarsURL string
 	// ICANNSpec5URL is ICANN's reserved names of Specification 5; empty
 	// when off.
 	ICANNSpec5URL   string
@@ -60,7 +63,10 @@ const (
 	// ask that it be pulled from.
 	DefaultPublicSuffixListURL = "https://publicsuffix.org/list/public_suffix_list.dat"
 	DefaultIANARegistrarsURL   = "https://www.iana.org/assignments/registrar-ids/registrar-ids.xml"
-	DefaultICANNSpec5URL       = "https://www.icann.org/sites/default/files/packages/reserved-names/ReservedNames.xml"
+	// DefaultICANNRegistrarsURL is the "Download CSV" of ICANN's list of
+	// accredited registrars.
+	DefaultICANNRegistrarsURL = "https://www.icann.org/en/contracted-parties/accredited-registrars/list-of-accredited-registrars/csvdownload"
+	DefaultICANNSpec5URL      = "https://www.icann.org/sites/default/files/packages/reserved-names/ReservedNames.xml"
 	// DefaultReferenceRDAPInterval is how old a TLD's record from IANA's
 	// RDAP service may get when IANA_RDAP_INTERVAL is unset or invalid. The
 	// walk is one request per TLD, about 1,440 of them, and a delegation
@@ -102,7 +108,7 @@ const (
 
 // LoadReference reads the sources' URLs (ICANN_GTLDS_URL, IANA_TLDS_URL,
 // IANA_RDAP_BOOTSTRAP_URL, IANA_RDAP_URL, PUBLIC_SUFFIX_LIST_URL,
-// IANA_REGISTRARS_URL, ICANN_SPEC5_URL) and the two intervals
+// IANA_REGISTRARS_URL, ICANN_REGISTRARS_URL, ICANN_SPEC5_URL) and the two intervals
 // (REFERENCE_REFRESH_INTERVAL, IANA_RDAP_INTERVAL). The error, if any, says
 // why a set interval was not used as written; the returned configuration is
 // always usable.
@@ -114,6 +120,7 @@ func LoadReference() (Reference, error) {
 		RootRDAPURL:         referenceURL("IANA_RDAP_URL", DefaultIANARDAPURL),
 		PublicSuffixListURL: referenceURL("PUBLIC_SUFFIX_LIST_URL", DefaultPublicSuffixListURL),
 		IANARegistrarsURL:   referenceURL("IANA_REGISTRARS_URL", DefaultIANARegistrarsURL),
+		ICANNRegistrarsURL:  referenceURL("ICANN_REGISTRARS_URL", DefaultICANNRegistrarsURL),
 		ICANNSpec5URL:       referenceURL("ICANN_SPEC5_URL", DefaultICANNSpec5URL),
 		RegistryReportsURL:  referenceURL("ICANN_REGISTRY_REPORTS_URL", DefaultICANNRegistryReportsURL),
 	}

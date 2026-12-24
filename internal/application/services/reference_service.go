@@ -265,6 +265,13 @@ func (s *ReferenceService) refreshSource(ctx context.Context, source string, for
 			ferr = s.repo.ReplaceIANARegistrars(ctx, set, force)
 		}
 		err = ferr
+	case entities.ReferenceSourceICANNRegistrars:
+		set, ferr := s.fetcher.FetchAccreditedRegistrars(ctx)
+		if ferr == nil {
+			fetched = set.Status()
+			ferr = s.repo.ReplaceAccreditedRegistrars(ctx, set)
+		}
+		err = ferr
 	case entities.ReferenceSourceICANNSpec5:
 		// Never conditional: part of this list is compiled in, and a
 		// release that changes it has to be stored whether or not ICANN
@@ -278,7 +285,7 @@ func (s *ReferenceService) refreshSource(ctx context.Context, source string, for
 	default:
 		err = fmt.Errorf("%w: %s", entities.ErrReferenceSourceUnknown, source)
 	}
-	if entities.ReferenceSourceDaily(source) {
+	if entities.ReferenceSourceFailureUsesDay(source) {
 		s.noteAsked(ctx, source, err)
 	}
 
@@ -537,6 +544,25 @@ func (s *ReferenceService) publicSuffixFacts(ctx context.Context, name string, t
 		}
 	}
 	return entities.NewPublicSuffixFacts(name, rules, zones), nil
+}
+
+// LookupRegistrar returns what the sources say about a registrar, from what
+// is stored: it never asks a publisher.
+func (s *ReferenceService) LookupRegistrar(ctx context.Context, gurID int) (*entities.RegistrarReference, error) {
+	if gurID <= 0 {
+		return nil, fmt.Errorf("%w: %d is not an IANA registrar ID", entities.ErrReferenceEntryInvalid, gurID)
+	}
+	ref := &entities.RegistrarReference{GurID: gurID}
+	var err error
+	if ref.ICANNRegistrars, err = s.repo.SourceStatus(ctx, entities.ReferenceSourceICANNRegistrars); err != nil {
+		return nil, err
+	}
+	if ref.ICANNRegistrars != nil {
+		if ref.AccreditedRegistrar, err = s.repo.GetAccreditedRegistrar(ctx, gurID); err != nil {
+			return nil, err
+		}
+	}
+	return ref, nil
 }
 
 // SearchOperators returns one page of the organisations the sources know:

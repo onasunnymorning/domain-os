@@ -34,6 +34,9 @@ type Config struct {
 	PublicSuffixListURL string
 	// RegistrarsURL is IANA's registrar ID registry, registrar-ids.xml.
 	RegistrarsURL string
+	// AccreditedRegistrarsURL is ICANN's list of accredited registrars, as
+	// the CSV its site exports.
+	AccreditedRegistrarsURL string
 	// Spec5URL is ICANN's reserved names of Specification 5,
 	// ReservedNames.xml.
 	Spec5URL string
@@ -115,6 +118,8 @@ func (s *Sources) url(source string) string {
 		return s.cfg.PublicSuffixListURL
 	case entities.ReferenceSourceIANARegistrars:
 		return s.cfg.RegistrarsURL
+	case entities.ReferenceSourceICANNRegistrars:
+		return s.cfg.AccreditedRegistrarsURL
 	case entities.ReferenceSourceICANNSpec5:
 		return s.cfg.Spec5URL
 	default:

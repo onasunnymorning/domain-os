@@ -37,6 +37,7 @@ type fakeReference struct {
 	oneErr error
 	asked  []string
 	fakeReferenceUpload
+	fakeReferenceRegistrars
 }
 
 func (f *fakeReference) RefreshSource(_ context.Context, source string, force bool) (*queries.ReferenceSourceRefresh, error) {

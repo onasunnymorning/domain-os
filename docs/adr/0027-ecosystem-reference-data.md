@@ -102,6 +102,26 @@ The request is conditional on the entity tag the server gave with the stored cop
 
 `vendor/golang.org/x/net/publicsuffix` is in the tree as a dependency of other code. It is a snapshot of the list compiled in when that module was released, with no age the registry could show, and it is not used for any of this.
 
+## ICANN's list of accredited registrars
+
+`icann-registrars` is ICANN's [list of accredited registrars](https://www.icann.org/en/contracted-parties/accredited-registrars/list-of-accredited-registrars), as the CSV the page's "Download CSV" exports: 3,330 registrars on 2026-12-24. It exists for one form. The directory of [ADR 0028](0028-registrar-directory-and-connection.md) holds a registrar's name, status and RDAP base URL and nothing else, so onboarding one meant typing in its country, website and contacts. This list has three of those.
+
+**What is kept per registrar.** Its IANA ID and name; its country or territory as ICANN writes it, and the ISO 3166-1 alpha-2 code that stands for; its website; and the public contact ICANN lists, as a name, a phone and an email. The table is `reference_icann_registrars`, keyed by IANA ID, apart from `iana_registrars` and from the registry's own registrars. ICANN writes `null` for what it does not have, and that is stored as nothing.
+
+**The public contact is not the abuse contact.** It is whoever the registrar named to ICANN: a compliance desk, a support line, sometimes a person. The registry needs a registrar's abuse contact, which this list does not have. The contact is stored and returned under its own name, and a form may offer it and must not present it as the abuse contact. The phone is kept as published, which is in no one format (`+1 4805058800`, `+972 +972-7600500`, `+1 888 694 7448`); turning it into the form EPP wants is for whatever suggests it.
+
+**The country code is worked out, and may be missing.** ICANN writes countries out, some in its own way: "Hong Kong, China", "Taipei, Chinese", "United Kingdom of Great Britain and Northern Ireland". `entities.CountryCodeForName` knows those and every other spelling the list used on 2026-12-24; a spelling it does not know keeps its name and gets no code, and the entry stands.
+
+**Its age is the fetch time, and it is asked once a day.** ICANN's site builds the export for each request: the response has no `Last-Modified` and no entity tag, and nothing in the file is dated. The request is therefore never conditional, every answer is stored as the latest word, and both times in `reference_sets` are the fetch time. So that a refresh does not download and rewrite the list every time someone presses "Fetch now", it is asked at most once a UTC day (`entities.ReferenceSourceDaily`), like the Public Suffix List, and reported as `skipped` otherwise. Unlike that list, a request that failed does not use up the day (`entities.ReferenceSourceFailureUsesDay`): the rule here is the registry's own economy and not the publisher's request, and ICANN's site does answer 502 now and then, so a retry asks again. The site's `robots.txt` disallows nothing and asks for ten seconds between requests; this is one request a day.
+
+**What is refused.** The file is refused whole, and what is stored stands, when it is not UTF-8 CSV, lacks one of the five columns (which is what an error page is), ends inside a quoted field, holds no usable row, or loses more rows than it keeps. A row with no numeric IANA ID or no name, or one of the wrong length, is left out and counted; an ID listed twice keeps its first row. A website that is not an `http` or `https` URL, and an email that is not one, are dropped and the entry stands. The list is not guarded against shrinking as the directory is: nothing acts on it, and ICANN does end hundreds of accreditations at a time.
+
+**What a lookup says.** `GET /reference/registrars/{gurid}` returns the entry as `accreditedRegistrar` with the list's freshness in `icannRegistrars`, from what is stored. A registrar that is not on the list has `accreditedRegistrar: null`: its accreditation has ended, or it is one of IANA's reserved IDs. Until the list has been fetched both are `null`, which is "not known yet" and not a no.
+
+**How it is used.** Nothing reads it yet but the lookup. It is the first of the sources meant to fill the form that onboards a registrar from the directory, each field labelled with where it came from, for an administrator to confirm; the registrar's abuse contact and address need sources this list is not.
+
+**The setting.** `ICANN_REGISTRARS_URL`, on the worker and the API; `off` disables the source and the lookup then says nothing is known.
+
 ## The two lists the registry acts on
 
 Two older lists are fetched the same way and are **not** suggestions: the directory of IANA registrars (`iana-registrars`, IANA's `registrar-ids.xml`; ADR 0028) and the reserved labels of Specification 5 (`icann-spec5`, ICANN's `ReservedNames.xml` with the lists of it that ICANN does not publish as a file). Registration reads the labels, and the daily reconcile compares the registrars against the directory. They became sources so that they are fetched by the same bounded fetcher, carry the same freshness and are refreshed from the same place; decisions 1, 2 and 5 hold for them only in part:

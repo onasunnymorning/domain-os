@@ -1,6 +1,6 @@
 {
   "schema_version": "4",
-  "generated": "2026-12-22T14:04:47Z",
+  "generated": "2026-12-24T01:50:58Z",
   "services": {
     "admin-api": {
       "image": "gprins/domain-os-api",
@@ -338,6 +338,11 @@
             "name": "IANA_REGISTRARS_URL",
             "default": "https://www.iana.org/assignments/registrar-ids/registrar-ids.xml",
             "description": "Where IANA publishes registrar-ids.xml, the registry of registrar IDs and their accreditation status (public). The reconcile-registrars job on the worker and POST /reference/refresh on the API fetch it. Set to off to disable the source: the stored directory is then used as it is"
+          },
+          {
+            "name": "ICANN_REGISTRARS_URL",
+            "default": "https://www.icann.org/en/contracted-parties/accredited-registrars/list-of-accredited-registrars/csvdownload",
+            "description": "Where ICANN's site exports its list of accredited registrars as CSV: each registrar's country, public contact and website (public). It only suggests what to fill in when a registrar is onboarded. It is asked at most once a day whatever REFERENCE_REFRESH_INTERVAL says. Set to off to disable the source: onboarding then offers nothing from it"
           },
           {
             "name": "ICANN_SPEC5_URL",
@@ -1425,6 +1430,11 @@
             "name": "IANA_REGISTRARS_URL",
             "default": "https://www.iana.org/assignments/registrar-ids/registrar-ids.xml",
             "description": "Where IANA publishes registrar-ids.xml, the registry of registrar IDs and their accreditation status (public). The reconcile-registrars job on the worker and POST /reference/refresh on the API fetch it. Set to off to disable the source: the stored directory is then used as it is"
+          },
+          {
+            "name": "ICANN_REGISTRARS_URL",
+            "default": "https://www.icann.org/en/contracted-parties/accredited-registrars/list-of-accredited-registrars/csvdownload",
+            "description": "Where ICANN's site exports its list of accredited registrars as CSV: each registrar's country, public contact and website (public). It only suggests what to fill in when a registrar is onboarded. It is asked at most once a day whatever REFERENCE_REFRESH_INTERVAL says. Set to off to disable the source: onboarding then offers nothing from it"
           },
           {
             "name": "ICANN_SPEC5_URL",

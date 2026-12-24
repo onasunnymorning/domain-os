@@ -323,6 +323,7 @@ func main() {
 		GTLDsURL: referenceCfg.GTLDsURL, RootTLDsURL: referenceCfg.RootTLDsURL, RDAPBootstrapURL: referenceCfg.RDAPBootstrapURL, RootRDAPURL: referenceCfg.RootRDAPURL,
 		PublicSuffixListURL: referenceCfg.PublicSuffixListURL,
 		RegistrarsURL:       referenceCfg.IANARegistrarsURL, Spec5URL: referenceCfg.ICANNSpec5URL,
+		AccreditedRegistrarsURL: referenceCfg.ICANNRegistrarsURL,
 	}, nil)
 	referenceService := appservices.NewReferenceService(postgres.NewReferenceRepository(gormDB), referenceSources,
 		appservices.WithGTLDApplicationsParser(reference.ParseGTLDApplicationsCSV))

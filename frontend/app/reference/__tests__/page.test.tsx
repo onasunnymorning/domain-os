@@ -296,6 +296,37 @@ describe('Reference Data page, Public Suffix List', () => {
     );
   });
 
+  it('names the accredited registrar list, and says it too is asked once a day', async () => {
+    const registrars: ReferenceSourceStatus = {
+      source: 'icann-registrars',
+      enabled: true,
+      stored: { source: 'icann-registrars', generatedAt: hoursAgo(3), fetchedAt: hoursAgo(3), url: 'https://www.icann.org/list/csvdownload', entries: 3330 },
+    };
+    status.mockResolvedValue([gtlds, suffixes, registrars]);
+    refresh.mockResolvedValue({
+      startedAt: hoursAgo(0),
+      completedAt: hoursAgo(0),
+      sources: [
+        { source: 'icann-gtlds', outcome: 'unchanged' },
+        { source: 'public-suffix-list', outcome: 'skipped', status: suffixes.stored ?? undefined },
+        { source: 'icann-registrars', outcome: 'skipped', status: registrars.stored ?? undefined },
+      ],
+    });
+    show();
+
+    const row = await screen.findByRole('row', { name: /Accredited registrar list/ });
+    expect(within(row).getByText('Fetched at most once a day')).toBeInTheDocument();
+    expect(within(row).getByText(/not its abuse contact/)).toBeInTheDocument();
+    expect(within(row).getByText('3,330')).toBeInTheDocument();
+
+    await userEvent.click(await screen.findByRole('button', { name: /Fetch now/ }));
+    await waitFor(() =>
+      expect(toast.success).toHaveBeenCalledWith(
+        'Nothing newer has been published. The stored data is current. The Public Suffix List (community list) was already asked for today, so it was not asked again. The Accredited registrar list was already asked for today, so it was not asked again.'
+      )
+    );
+  });
+
   it('says so when the list is left alone because today\'s request failed', async () => {
     status.mockResolvedValue([gtlds, suffixes]);
     refresh.mockResolvedValue({
