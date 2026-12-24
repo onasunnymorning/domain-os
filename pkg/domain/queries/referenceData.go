@@ -135,3 +135,49 @@ type RegistrarLookupRefresh struct {
 	// looked up.
 	Lookup *entities.RegistrarLookup `json:"lookup"`
 }
+
+// What became of a request to have a registrar looked up.
+const (
+	// RegistrarLookupStarted: the worker was handed the lookup.
+	RegistrarLookupStarted = "started"
+	// RegistrarLookupRunning: a lookup of the registrar was already running,
+	// and the request joined it.
+	RegistrarLookupRunning = "running"
+)
+
+// RegistrarLookupRun names the workflow run that looks a registrar up.
+type RegistrarLookupRun struct {
+	WorkflowID string `json:"workflowId"`
+	RunID      string `json:"runId"`
+	// Running says the run was already there when it was asked for.
+	Running bool `json:"-"`
+}
+
+// RegistrarLookupRequest is what a request to have a registrar looked up
+// did: RegistrarLookupStarted, RegistrarLookupRunning, ReferenceSkipped
+// when the registrar was looked up within entities.RegistrarLookupSpacing,
+// or ReferenceDisabled when this process cannot start a lookup.
+type RegistrarLookupRequest struct {
+	GurID   int    `json:"gurId"`
+	Outcome string `json:"outcome"`
+	// DueAt is when a lookup will next be accepted, for a request that was
+	// skipped.
+	DueAt *time.Time `json:"dueAt,omitempty"`
+	// Run is the workflow run, for a request that started or joined one.
+	Run *RegistrarLookupRun `json:"run,omitempty"`
+}
+
+// RegistrarSuggestion is what to fill in when a registrar is onboarded,
+// with what it was worked out from.
+type RegistrarSuggestion struct {
+	// Known says IANA's list has a registrar with this ID.
+	Known bool `json:"known"`
+	// Suggestion is one proposal per field of the onboarding form.
+	Suggestion *entities.RegistrarOnboardingSuggestion `json:"suggestion"`
+	// Reference is what the sources say, which the suggestion is worked
+	// out from: ICANN's entry and the stored lookup.
+	Reference *entities.RegistrarReference `json:"reference"`
+	// LookupAllowedAt is when a request to look the registrar up will next
+	// be accepted; nil when one would be accepted now.
+	LookupAllowedAt *time.Time `json:"lookupAllowedAt"`
+}

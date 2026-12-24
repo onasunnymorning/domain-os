@@ -152,7 +152,9 @@ The registrar's own domain is read from the website ICANN lists for it: the host
 
 **What a lookup says.** `GET /reference/registrars/{gurid}` returns the stored lookup as `lookup`, `null` when the registrar was never looked up. It never starts one.
 
-**What holds today.** The workflow, the activity, the store and the read are in place. Nothing starts the workflow yet but Temporal's own tools: the endpoint an administrator's request goes through comes next.
+**How a lookup is asked for.** `POST /reference/registrars/{gurid}/lookup`, under `registry:policy:admin`, hands the lookup to the worker and returns at once with `started`, or `running` when a lookup of that registrar was already under way: a registrar's lookup runs under one workflow ID (`lookup-registrar-{gurid}`), so a second request joins the first instead of asking the services twice. The API refuses only what the worker would refuse whatever is asked: an ID IANA's list does not have (404), and a registrar looked up within the last hour (`skipped`, with when the next request is accepted). Whether a stored lookup is due is the worker's to decide, since the interval is its setting; `force=true` asks it for one that is not. When the workflow service cannot be reached the answer is 503 and says no more than that: the cause, which names where that service is, goes to the log.
+
+**What holds today.** The workflow, the activity, the store, the read and the route that starts a lookup are in place, and the onboarding form has the button that asks for one.
 
 **The settings**, on the worker only: `REGISTRAR_LOOKUP_RDAP` (`on`, or `off` to ask no RDAP service; a value that is neither is taken as `off`), `REGISTRAR_LOOKUP_WHOIS_SERVER` (a host or `host:port`, or `off`), `REGISTRAR_LOOKUP_INTERVAL`. With both services off a lookup asks nothing and says `disabled`.
 
@@ -166,7 +168,11 @@ The registrar's own domain is read from the website ICANN lists for it: the host
 
 **Values are put in the registrar's form, or left out.** A phone becomes `+CC.number`, with the dot placed by the country calling codes and not by the publisher (Verisign's WHOIS writes Gandi's as `+3.3170377880`); a number with no international prefix is left out, since its country would be a guess. A bare host gets `https://`; a published `http://` is kept, since nothing here knows whether the site answers on the other. A state that is the country's name is dropped. The suggestion says whether the proposed address can be stored as `int` (all ASCII) or needs `loc`.
 
-**What holds today.** The function and its normalisers (`NormalizeReferencePhone`, `NormalizeReferenceURL`, `NormalizeReferenceEmail`) exist and nothing calls them yet: the route that serves a suggestion and the form that shows it come next.
+**How it is read.** `GET /reference/registrars/{gurid}/suggestion`, open to any authenticated caller as the other reads are, returns the suggestion beside the reference it was worked out from, whether IANA's list has the registrar, and when a request to look it up will next be accepted. It answers from what is stored and starts nothing: opening the form asks no third party. A registrar nothing is known of gets every field with nothing proposed, not an error.
+
+**How the form uses it.** The onboarding form shows, in each field the administrator has not touched, the value proposed for it, with a line under the field saying where it came from and what it is worth; the other values are buttons under the field. What they typed is never replaced: a lookup that finishes while the form is open fills only untouched fields. Opening the form reads the suggestion and asks nobody; a lookup is made when the administrator presses the button for it, and the form then reads the suggestion again until the lookup is stored, watching the run meanwhile: one that ends without storing anything (the worker asks no service, or what is stored is recent enough, or it failed) is reported as that and not waited for. The form sends the address as `int` when it is all ASCII and as `loc` otherwise, and the button that sends it says "Confirm and onboard". The form works by hand when the suggestion cannot be read.
+
+**What holds today.** The function, its normalisers (`NormalizeReferencePhone`, `NormalizeReferenceURL`, `NormalizeReferenceEmail`), the route and the form are in place.
 
 ## The two lists the registry acts on
 
