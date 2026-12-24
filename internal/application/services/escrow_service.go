@@ -908,7 +908,7 @@ func (svc *XMLEscrowService) ExtractDomains(returnCommands bool) ([]commands.Cre
 				// Write the transfer information to the transfer file
 				if dom.TrnData.TrStatus.State != "" {
 					transferCounter++
-					_ = transferWriter.Write([]string{dom.Name.String(), dom.TrnData.TrStatus.State, dom.TrnData.ReRr.RegID, dom.TrnData.ReDate, dom.TrnData.ReRr.RegID, dom.TrnData.AcDate, dom.TrnData.ExDate}) // reported by Error() after Flush
+					_ = transferWriter.Write(domainTransferCSVRecord(&dom)) // reported by Error() after Flush
 				}
 
 				// Update counters in Registrar Map

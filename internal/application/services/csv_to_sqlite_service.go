@@ -133,11 +133,37 @@ type csvImportSpec struct {
 	createSQL string
 }
 
-// stagedDSRecordsTable holds the deposit's DS records. It exists only when the
+// StagedDSRecordsTable holds the deposit's DS records. It exists only when the
 // DNSSEC CSV was staged: the streaming analyzer once wrote a placeholder row
 // per signed domain rather than the records, and an empty table built from that
 // would read as "no DS records" and clear them on import.
-const stagedDSRecordsTable = "domain_ds_records"
+const StagedDSRecordsTable = "domain_ds_records"
+
+// StagedDomainTransfersTable holds the deposit's transfer blocks
+// (<rdeDomain:trnData>, RFC 9022 §5.1.1.1), one row per domain that has one.
+// Like the DS records table it exists only when the transfers CSV was staged,
+// so a staging database built before transfers were loaded can be told apart
+// from a deposit with no transfer in it.
+//
+// Its columns are named as the deposit's elements are. re_rr is the registrar
+// that requested the transfer, the gaining one; ac_rr is the registrar that
+// has to act on it, the domain's sponsor, or the one that did (RFC 5731
+// §3.2.4 has the same two as reID and acID).
+const StagedDomainTransfersTable = "domain_transfers"
+
+// DomainTransfersCSVHeader is the header of <base>-domainTransfers.csv. Until
+// December 2026 the two registrars were headed RelinquishingRegistrar and
+// AcquiringRegistrar, which is the wrong way round: the first is reRr, the
+// registrar that gains the domain. The columns' order has not changed, so a
+// file with the old header loads the same.
+var DomainTransfersCSVHeader = []string{"DomainName", "TransferStatus", "RequestingRegistrar", "RequestDate", "ActingRegistrar", "ActionDate", "ExpiryDate"}
+
+// domainTransferCSVRecord is d's transfer block as a row of
+// <base>-domainTransfers.csv.
+func domainTransferCSVRecord(d *entities.RDEDomain) []string {
+	t := d.TrnData
+	return []string{d.Name.String(), t.TrStatus.State, t.ReRr.RegID, t.ReDate, t.AcRr.RegID, t.AcDate, t.ExDate}
+}
 
 // escrowImports lists the CSV phases in load order. Contacts come first so the
 // downstream domain rows reference contacts that are already present.
@@ -209,12 +235,12 @@ func escrowImports() []csvImportSpec {
 		{
 			suffix:    "-DomainDnssec.csv",
 			label:     "domain DS records",
-			insertSQL: `INSERT INTO ` + stagedDSRecordsTable + ` (domain_name, key_tag, algorithm, digest_type, digest) VALUES (?, ?, ?, ?, ?)`,
+			insertSQL: `INSERT INTO ` + StagedDSRecordsTable + ` (domain_name, key_tag, algorithm, digest_type, digest) VALUES (?, ?, ?, ?, ?)`,
 			minFields: 5,
 			// The numbers stay text: the importer validates each record and
 			// reports the bad ones, which it cannot do for a row lost here.
 			createSQL: `
-				CREATE TABLE IF NOT EXISTS ` + stagedDSRecordsTable + ` (
+				CREATE TABLE IF NOT EXISTS ` + StagedDSRecordsTable + ` (
 					id INTEGER PRIMARY KEY AUTOINCREMENT,
 					domain_name TEXT NOT NULL,
 					key_tag TEXT,
@@ -223,9 +249,31 @@ func escrowImports() []csvImportSpec {
 					digest TEXT,
 					FOREIGN KEY (domain_name) REFERENCES domains(name)
 				);
-				CREATE INDEX IF NOT EXISTS idx_domain_ds_records_domain ON ` + stagedDSRecordsTable + `(domain_name);`,
+				CREATE INDEX IF NOT EXISTS idx_domain_ds_records_domain ON ` + StagedDSRecordsTable + `(domain_name);`,
 			bind: func(r []string) []any {
 				return []any{strings.ToLower(r[0]), r[1], r[2], r[3], r[4]}
+			},
+		},
+		{
+			suffix:    "-domainTransfers.csv",
+			label:     "domain transfers",
+			insertSQL: `INSERT INTO ` + StagedDomainTransfersTable + ` (domain_name, status, re_rr, re_date, ac_rr, ac_date, ex_date) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+			minFields: 7,
+			createSQL: `
+				CREATE TABLE IF NOT EXISTS ` + StagedDomainTransfersTable + ` (
+					id INTEGER PRIMARY KEY AUTOINCREMENT,
+					domain_name TEXT NOT NULL,
+					status TEXT,
+					re_rr TEXT,
+					re_date TEXT,
+					ac_rr TEXT,
+					ac_date TEXT,
+					ex_date TEXT,
+					FOREIGN KEY (domain_name) REFERENCES domains(name)
+				);
+				CREATE INDEX IF NOT EXISTS idx_domain_transfers_domain ON ` + StagedDomainTransfersTable + `(domain_name);`,
+			bind: func(r []string) []any {
+				return []any{strings.ToLower(r[0]), strings.TrimSpace(r[1]), strings.TrimSpace(r[2]), r[3], strings.TrimSpace(r[4]), r[5], r[6]}
 			},
 		},
 		{

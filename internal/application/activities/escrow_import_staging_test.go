@@ -1,0 +1,204 @@
+package activities
+
+import (
+	"database/sql"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/onasunnymorning/domain-os/internal/application/services"
+)
+
+// notStaged are the tables of the base database that buildStagedDatabase
+// leaves behind on purpose, each with the reason. Anything else the base
+// database holds has to reach the staged one.
+var notStaged = map[string]string{
+	"contact_postal_info": "no ingest step or QA check reads it: IngestContacts imports no postal info",
+}
+
+// baseDatabaseForStaging builds a base database (ryde.db) the way
+// BuildStagingDatabase does, from made-up CSVs, and returns its path. The
+// DNSSEC CSV is written unless withoutDNSSEC.
+func baseDatabaseForStaging(t *testing.T, dir string, withoutDNSSEC bool) string {
+	t.Helper()
+	base := filepath.Join(dir, "escrow")
+	write := func(suffix string, lines ...string) {
+		t.Helper()
+		require.NoError(t, os.WriteFile(base+suffix, []byte(strings.Join(lines, "\n")+"\n"), 0o600))
+	}
+	write("-contacts.csv", "id,roid,voice,fax,email,clid,crrr,crdate,uprr,update",
+		"c1,C1-EX,,,c1@example.test,E1,E1,2020-01-01T00:00:00Z,,")
+	write("-contactPostalInfo.csv", "contact_id,type,name,org,street1,street2,street3,city,sp,pc,cc",
+		"c1,int,A Name,,1 Some Street,,,Somewhere,,1000,BE")
+	write("-domains.csv", "name,roid,uname,idntableid,originalname,registrant,clid,crrr,crdate,exdate,uprr,update",
+		"signed.example,D1-EX,signed.example,,,c1,E1,E1,2020-01-01T00:00:00Z,2030-01-01T00:00:00Z,,",
+		"unsigned.example,D2-EX,unsigned.example,,,c1,E1,E1,2020-01-01T00:00:00Z,2030-01-01T00:00:00Z,,")
+	if !withoutDNSSEC {
+		write("-DomainDnssec.csv", "DomainName,KeyTag,Algorithm,DigestType,Digest",
+			"signed.example,12345,13,2,49FD46E6C4B45C55D4AC49FD46E6C4B45C55D4AC49FD46E6C4B45C55D4AC49FD",
+			"signed.example,54321,8,2,AB12AB12AB12AB12AB12AB12AB12AB12AB12AB12AB12AB12AB12AB12AB12AB12")
+	}
+	write("-domainTransfers.csv", "name,status,reRr,reDate,acRr,acDate,exDate",
+		"unsigned.example,pending,E2,2026-03-01T10:00:00Z,E1,2026-03-06T10:00:00Z,2031-01-01T00:00:00Z")
+
+	path := filepath.Join(dir, "ryde.db")
+	svc := services.NewCSVToSQLiteService(base)
+	require.NoError(t, svc.ConvertToSQLite(path, nil))
+	require.NoError(t, svc.Close())
+
+	db, err := sql.Open("sqlite", path)
+	require.NoError(t, err)
+	defer db.Close()
+	_, err = db.Exec(`INSERT INTO registrar_mapping (escrow_id, registrar_clid) VALUES ('E1', 'sponsor'), ('E2', 'gaining')`)
+	require.NoError(t, err)
+	return path
+}
+
+// tableRowCounts returns the row count of every table in the database at path.
+func tableRowCounts(t *testing.T, path string) map[string]int {
+	t.Helper()
+	db, err := sql.Open("sqlite", path)
+	require.NoError(t, err)
+	defer db.Close()
+	rows, err := db.Query(`SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'`)
+	require.NoError(t, err)
+	var names []string
+	for rows.Next() {
+		var name string
+		require.NoError(t, rows.Scan(&name))
+		names = append(names, name)
+	}
+	require.NoError(t, rows.Err())
+	require.NoError(t, rows.Close())
+	counts := map[string]int{}
+	for _, name := range names {
+		var n int
+		require.NoError(t, db.QueryRow(`SELECT COUNT(*) FROM "`+name+`"`).Scan(&n))
+		counts[name] = n
+	}
+	return counts
+}
+
+// The ingest steps and the QA gate read the staged database only. The DS
+// records were loaded into the base database and never copied, so every
+// domain was imported without them and nothing said so.
+func TestBuildStagedDatabase_StagesDSRecords(t *testing.T) {
+	dir := t.TempDir()
+	srcPath := baseDatabaseForStaging(t, dir, false)
+	stagedPath := filepath.Join(dir, "staged-ryde.db")
+	require.NoError(t, buildStagedDatabase(srcPath, stagedPath, discardLogger{}))
+
+	db, err := sql.Open("sqlite", stagedPath)
+	require.NoError(t, err)
+	defer db.Close()
+	// The table is services.StagedDSRecordsTable, spelled out so that the test
+	// SQL is constant.
+	require.Equal(t, "domain_ds_records", services.StagedDSRecordsTable)
+	rows, err := db.Query(`SELECT domain_name, key_tag, algorithm, digest_type, digest FROM domain_ds_records ORDER BY id`)
+	require.NoError(t, err, "the staged database has the DS records table")
+	defer rows.Close()
+	var got [][5]string
+	for rows.Next() {
+		var r [5]string
+		require.NoError(t, rows.Scan(&r[0], &r[1], &r[2], &r[3], &r[4]))
+		got = append(got, r)
+	}
+	require.NoError(t, rows.Err())
+	assert.Equal(t, [][5]string{
+		{"signed.example", "12345", "13", "2", "49FD46E6C4B45C55D4AC49FD46E6C4B45C55D4AC49FD46E6C4B45C55D4AC49FD"},
+		{"signed.example", "54321", "8", "2", "AB12AB12AB12AB12AB12AB12AB12AB12AB12AB12AB12AB12AB12AB12AB12AB12"},
+	}, got)
+
+	// The importer reads them a batch of domains at a time, by name.
+	var indexed int
+	require.NoError(t, db.QueryRow(`SELECT COUNT(*) FROM pragma_index_list(?) l JOIN pragma_index_info(l.name) i WHERE i.name = 'domain_name'`,
+		services.StagedDSRecordsTable).Scan(&indexed))
+	assert.Positive(t, indexed, "the staged DS records are indexed by domain name")
+}
+
+// A table the base database has and the staged one lacks is data that no
+// ingest step will see. Each one is either staged or named in notStaged.
+func TestBuildStagedDatabase_StagesEveryTable(t *testing.T) {
+	dir := t.TempDir()
+	srcPath := baseDatabaseForStaging(t, dir, false)
+	stagedPath := filepath.Join(dir, "staged-ryde.db")
+	require.NoError(t, buildStagedDatabase(srcPath, stagedPath, discardLogger{}))
+
+	base := tableRowCounts(t, srcPath)
+	staged := tableRowCounts(t, stagedPath)
+	// The tables that exist only when their CSV was staged are part of this.
+	require.Contains(t, base, services.StagedDSRecordsTable)
+	require.Contains(t, base, services.StagedDomainTransfersTable)
+	for table, n := range base {
+		if reason, ok := notStaged[table]; ok {
+			assert.NotContains(t, staged, table, "%s is listed as not staged (%s) and is staged: remove it from notStaged", table, reason)
+			continue
+		}
+		if assert.Contains(t, staged, table, "the base database has %s and the staged database does not", table) {
+			assert.Equal(t, n, staged[table], "rows of %s", table)
+		}
+	}
+
+	// Registrar IDs are still mapped on the way.
+	db, err := sql.Open("sqlite", stagedPath)
+	require.NoError(t, err)
+	defer db.Close()
+	var sponsor, gaining string
+	require.NoError(t, db.QueryRow(`SELECT clid FROM domains WHERE name = 'signed.example'`).Scan(&sponsor))
+	require.NoError(t, db.QueryRow(`SELECT re_rr FROM `+services.StagedDomainTransfersTable).Scan(&gaining))
+	assert.Equal(t, "sponsor", sponsor)
+	assert.Equal(t, "gaining", gaining)
+}
+
+// The DS records table is absent from the staged database when the base
+// database has none: that is how the importer tells "no DNSSEC data was
+// staged" (leave stored DS records alone) from "no domain is signed" (clear
+// them).
+func TestBuildStagedDatabase_NoDSRecordsTableWhenNotStaged(t *testing.T) {
+	dir := t.TempDir()
+	srcPath := baseDatabaseForStaging(t, dir, true)
+	stagedPath := filepath.Join(dir, "staged-ryde.db")
+	require.NoError(t, buildStagedDatabase(srcPath, stagedPath, discardLogger{}))
+
+	assert.NotContains(t, tableRowCounts(t, srcPath), services.StagedDSRecordsTable)
+	assert.NotContains(t, tableRowCounts(t, stagedPath), services.StagedDSRecordsTable)
+}
+
+func TestCheckStagedDSRecords(t *testing.T) {
+	t.Run("the staged database has the DS records", func(t *testing.T) {
+		dir := t.TempDir()
+		stagedPath := filepath.Join(dir, "staged-ryde.db")
+		require.NoError(t, buildStagedDatabase(baseDatabaseForStaging(t, dir, false), stagedPath, discardLogger{}))
+		db, err := sql.Open("sqlite", stagedPath)
+		require.NoError(t, err)
+		defer db.Close()
+
+		summary := map[string]int64{}
+		check, err := checkStagedDSRecords(db, summary)
+		require.NoError(t, err)
+		assert.True(t, check.Passed)
+		assert.Equal(t, "The deposit holds 2 DS record(s) for 1 domain(s)", check.Message)
+		assert.Equal(t, map[string]int64{"ds_records": 2, "domains_signed": 1}, summary)
+	})
+
+	t.Run("the staged database has no DS records table", func(t *testing.T) {
+		dir := t.TempDir()
+		stagedPath := filepath.Join(dir, "staged-ryde.db")
+		require.NoError(t, buildStagedDatabase(baseDatabaseForStaging(t, dir, true), stagedPath, discardLogger{}))
+		db, err := sql.Open("sqlite", stagedPath)
+		require.NoError(t, err)
+		defer db.Close()
+
+		summary := map[string]int64{}
+		check, err := checkStagedDSRecords(db, summary)
+		require.NoError(t, err)
+		assert.False(t, check.Passed)
+		assert.Equal(t, "warning", check.Severity, "it does not fail the gate: the staged database cannot say whether a domain is signed")
+		assert.Contains(t, check.Message, "holds no DNSSEC data")
+		assert.Empty(t, summary)
+	})
+}

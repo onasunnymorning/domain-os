@@ -150,6 +150,9 @@ type UnmappedRegistrar struct {
 	DomainCount  int    `json:"domainCount"`
 	HostCount    int    `json:"hostCount"`
 	ContactCount int    `json:"contactCount"`
+	// PendingTransfers: transfers still pending that the registrar requested
+	// (it is the gaining registrar of that many domains).
+	PendingTransfers int `json:"pendingTransfers,omitempty"`
 
 	// Suggestion fields — pre-filled from escrow data for the inline create form.
 	// Operators should review and correct before submitting.
@@ -755,30 +758,24 @@ func (a *EscrowImportActivities) ResolveRegistrars(ctx context.Context, args Res
 		DomainCount  int
 		HostCount    int
 		ContactCount int
-		Email        string
-		Voice        string
-		URL          string
+		// TransferCount: pending transfers the registrar has requested.
+		TransferCount int
+		Email         string
+		Voice         string
+		URL           string
 	}
 	var registrars []regRow
 
-	query := `
-		SELECT r.ID, r.name, r.gurID,
-			COALESCE(dc.cnt, 0) AS domain_count,
-			COALESCE(hc.cnt, 0) AS host_count,
-			COALESCE(cc.cnt, 0) AS contact_count,
-			COALESCE(r.email, '') AS email,
-			COALESCE(r.voice, '') AS voice,
-			COALESCE(r.url, '')   AS url
-		FROM registrars r
-		LEFT JOIN (SELECT clID, COUNT(*) AS cnt FROM domains GROUP BY clID) dc ON dc.clID = r.ID
-		LEFT JOIN (SELECT clID, COUNT(*) AS cnt FROM hosts GROUP BY clID) hc ON hc.clID = r.ID
-		LEFT JOIN (SELECT clID, COUNT(*) AS cnt FROM contacts GROUP BY clID) cc ON cc.clID = r.ID
-	`
+	transfersStaged, err := stagedHasTable(db, services.StagedDomainTransfersTable)
+	if err != nil {
+		return ResolveRegistrarsResult{}, fmt.Errorf("look for staged transfers: %w", err)
+	}
+	query := registrarObjectCountsQuery(transfersStaged)
 	rows, err := db.Query(query)
 	if err != nil {
 		// Fallback: domains/hosts/contacts tables may not exist yet (e.g. registrar-only escrow)
 		activity.GetLogger(ctx).Warn("Could not query with object counts, falling back", "error", err)
-		rows, err = db.Query(`SELECT ID, name, gurID, 0 AS domain_count, 0 AS host_count, 0 AS contact_count, COALESCE(email,'') AS email, COALESCE(voice,'') AS voice, COALESCE(url,'') AS url FROM registrars`)
+		rows, err = db.Query(`SELECT ID, name, gurID, 0 AS domain_count, 0 AS host_count, 0 AS contact_count, 0 AS transfer_count, COALESCE(email,'') AS email, COALESCE(voice,'') AS voice, COALESCE(url,'') AS url FROM registrars`)
 	}
 
 	if err != nil {
@@ -793,7 +790,7 @@ func (a *EscrowImportActivities) ResolveRegistrars(ctx context.Context, args Res
 
 	for rows.Next() {
 		var r regRow
-		if err := rows.Scan(&r.ClID, &r.Name, &r.GurID, &r.DomainCount, &r.HostCount, &r.ContactCount, &r.Email, &r.Voice, &r.URL); err == nil {
+		if err := rows.Scan(&r.ClID, &r.Name, &r.GurID, &r.DomainCount, &r.HostCount, &r.ContactCount, &r.TransferCount, &r.Email, &r.Voice, &r.URL); err == nil {
 			registrars = append(registrars, r)
 		}
 	}
@@ -850,7 +847,10 @@ func (a *EscrowImportActivities) ResolveRegistrars(ctx context.Context, args Res
 	for _, r := range registrars {
 		mappedID := ""
 		sourceName := strings.TrimSpace(r.Name)
-		holdsObjects := r.DomainCount > 0 || r.HostCount > 0 || r.ContactCount > 0
+		// A registrar that has asked for a transfer still pending is about to
+		// sponsor a domain: it is resolved like one that holds something, and
+		// provisioned from the directory when it is not here (ADR 0028).
+		holdsObjects := r.DomainCount > 0 || r.HostCount > 0 || r.ContactCount > 0 || r.TransferCount > 0
 		provisionNote := ""
 		provisionedNow := false
 
@@ -950,24 +950,25 @@ func (a *EscrowImportActivities) ResolveRegistrars(ctx context.Context, args Res
 
 			// Track unmapped registrars that actually manage objects
 			if holdsObjects {
-				activity.GetLogger(ctx).Warn("Registrar unmapped", "name", r.Name, "clid", r.ClID, "gurid", r.GurID, "domain_count", r.DomainCount, "host_count", r.HostCount, "contact_count", r.ContactCount)
+				activity.GetLogger(ctx).Warn("Registrar unmapped", "name", r.Name, "clid", r.ClID, "gurid", r.GurID, "domain_count", r.DomainCount, "host_count", r.HostCount, "contact_count", r.ContactCount, "pending_transfers", r.TransferCount)
 
 				// Enrich with postal info from the already-open SQLite DB so the
 				// operator doesn't have to look it up manually in the form.
 				suggestedPostal := postalFor(r.ClID)
 
 				unmapped = append(unmapped, UnmappedRegistrar{
-					EscrowID:        r.ClID,
-					Name:            r.Name,
-					GurID:           r.GurID,
-					DomainCount:     r.DomainCount,
-					HostCount:       r.HostCount,
-					ContactCount:    r.ContactCount,
-					SuggestedEmail:  r.Email,
-					SuggestedVoice:  r.Voice,
-					SuggestedURL:    r.URL,
-					SuggestedPostal: suggestedPostal,
-					ProvisionNote:   provisionNote,
+					EscrowID:         r.ClID,
+					Name:             r.Name,
+					GurID:            r.GurID,
+					DomainCount:      r.DomainCount,
+					HostCount:        r.HostCount,
+					ContactCount:     r.ContactCount,
+					PendingTransfers: r.TransferCount,
+					SuggestedEmail:   r.Email,
+					SuggestedVoice:   r.Voice,
+					SuggestedURL:     r.URL,
+					SuggestedPostal:  suggestedPostal,
+					ProvisionNote:    provisionNote,
 				})
 			} else {
 				activity.GetLogger(ctx).Warn("Ignoring unmapped empty registrar", "name", r.Name, "clid", r.ClID, "gurid", r.GurID)
@@ -1202,108 +1203,9 @@ func (a *EscrowImportActivities) ApplyRegistrarMappings(ctx context.Context, arg
 	// Ensure we start fresh, especially if local storage emulator keeps stale files
 	_ = os.Remove(stagedPath)
 
-	db, err := sql.Open("sqlite", stagedPath)
-	if err != nil {
-		return ApplyRegistrarMappingsResult{}, fmt.Errorf("open staged db failed: %w", err)
+	if err := buildStagedDatabase(srcPath, stagedPath, activity.GetLogger(ctx)); err != nil {
+		return ApplyRegistrarMappingsResult{}, err
 	}
-	defer db.Close()
-
-	// Attach Source DB
-	if _, err := db.Exec(fmt.Sprintf("ATTACH DATABASE '%s' AS src", srcPath)); err != nil {
-		return ApplyRegistrarMappingsResult{}, fmt.Errorf("attach failed: %w", err)
-	}
-
-	// Build a pre-normalized mapping lookup table (once).
-	// This eliminates the TRIM()/COLLATE NOCASE overhead that was defeating index
-	// usage on the PRIMARY KEY. ~500 rows, instant to build.
-	if _, err := db.Exec(`
-		CREATE TEMP TABLE _mapping AS 
-		SELECT TRIM(LOWER(escrow_id)) AS eid, registrar_clid 
-		FROM src.registrar_mapping
-		WHERE registrar_clid IS NOT NULL AND registrar_clid != ''
-	`); err != nil {
-		return ApplyRegistrarMappingsResult{}, fmt.Errorf("build mapping lookup failed: %w", err)
-	}
-	if _, err := db.Exec(`CREATE INDEX _idx_mapping_eid ON _mapping(eid)`); err != nil {
-		return ApplyRegistrarMappingsResult{}, fmt.Errorf("index mapping lookup failed: %w", err)
-	}
-
-	// stageTable copies a table from src and applies registrar mappings in a single UPDATE.
-	// - strictCols (clID): preserved as-is if unmapped (COALESCE fallback)
-	// - nullableCols (crRr, upRr): set to NULL if unmapped
-	stageTable := func(table string, strictCols []string, nullableCols []string) error {
-		_, err := db.Exec(fmt.Sprintf("CREATE TABLE %s AS SELECT * FROM src.%s", table, table))
-		if err != nil {
-			if strings.Contains(err.Error(), "no such table") {
-				return nil
-			}
-			return err
-		}
-
-		// Build a single UPDATE that maps all columns at once.
-		var setClauses []string
-		for _, col := range strictCols {
-			// Strict: preserve original value if no mapping found
-			setClauses = append(setClauses, fmt.Sprintf(
-				`%s = COALESCE((SELECT registrar_clid FROM _mapping WHERE eid = TRIM(LOWER(%s.%s))), %s.%s)`,
-				col, table, col, table, col))
-		}
-		for _, col := range nullableCols {
-			// Nullable: set to NULL if no mapping found
-			setClauses = append(setClauses, fmt.Sprintf(
-				`%s = (SELECT registrar_clid FROM _mapping WHERE eid = TRIM(LOWER(%s.%s)))`,
-				col, table, col))
-		}
-		// #nosec G201 -- the interpolated text is a compile-time literal (table/column names, or a run of "?" placeholders); every value is bound as a parameter
-		if len(setClauses) > 0 {
-			query := fmt.Sprintf("UPDATE %s SET %s", table, strings.Join(setClauses, ", "))
-			if res, err := db.Exec(query); err != nil {
-				activity.GetLogger(ctx).Warn("ApplyRegistrarMappings: UPDATE failed", "table", table, "error", err)
-			} else {
-				af, _ := res.RowsAffected()
-				activity.GetLogger(ctx).Info("ApplyRegistrarMappings: mapped registrar IDs", "table", table, "affected", af)
-			}
-		}
-
-		// Add clID index on staged table — benefits downstream QA queries
-		for _, col := range strictCols {
-			// #nosec G201 -- table and col are compile-time literals from the stageTable call sites
-			if _, err := db.Exec(fmt.Sprintf("CREATE INDEX IF NOT EXISTS idx_staged_%s_%s ON %s(%s)", table, col, table, col)); err != nil {
-				activity.GetLogger(ctx).Warn("ApplyRegistrarMappings: index creation failed", "table", table, "column", col, "error", err)
-			}
-		}
-
-		return nil
-	}
-
-	// Stage entity tables (single indexed-lookup UPDATE each)
-	if err := stageTable("contacts", []string{"clID"}, []string{"crRr", "upRr"}); err != nil {
-		return ApplyRegistrarMappingsResult{}, fmt.Errorf("stage contacts failed: %w", err)
-	}
-	if err := stageTable("hosts", []string{"clID"}, []string{"crRr", "upRr"}); err != nil {
-		return ApplyRegistrarMappingsResult{}, fmt.Errorf("stage hosts failed: %w", err)
-	}
-	if err := stageTable("domains", []string{"clID"}, []string{"crRr", "upRr"}); err != nil {
-		return ApplyRegistrarMappingsResult{}, fmt.Errorf("stage domains failed: %w", err)
-	}
-
-	// Copy auxiliary tables without updates
-	knownTables := []string{"host_addresses", "domain_hosts", "domain_statuses", "contact_statuses", "host_statuses", "domain_nameservers", "domain_rgp_statuses", "nndns", "registrars", "registrar_mapping", "registrar_postal_info"}
-	for _, t := range knownTables {
-		if _, err := db.Exec(fmt.Sprintf("CREATE TABLE IF NOT EXISTS %s AS SELECT * FROM src.%s", t, t)); err != nil {
-			if strings.Contains(err.Error(), "no such table") {
-				activity.GetLogger(ctx).Warn("⚠️ ApplyRegistrarMappings: missing aux table in source, skipping", "table", t)
-				continue
-			}
-			return ApplyRegistrarMappingsResult{}, fmt.Errorf("stage aux table %s failed: %w", t, err)
-		}
-	}
-
-	// Detach
-	_, _ = db.Exec("DETACH DATABASE src") // best-effort cleanup of a scratch object
-
-	// Close the DB to ensure WAL is flushed to the main file
-	db.Close()
 
 	// Upload Staged DB
 	if err := s3c.UploadFile(ctx, stagedKey, stagedPath, "application/octet-stream"); err != nil {
@@ -1311,6 +1213,60 @@ func (a *EscrowImportActivities) ApplyRegistrarMappings(ctx context.Context, arg
 	}
 
 	return ApplyRegistrarMappingsResult{StagedDBKey: stagedKey}, nil
+}
+
+// stagingLogger is the part of the activity logger stageMappedTable uses.
+type stagingLogger interface {
+	Info(msg string, keyvals ...interface{})
+	Warn(msg string, keyvals ...interface{})
+}
+
+// stageMappedTable copies a table from the attached src database and applies registrar mappings in a single UPDATE.
+// - strictCols (clID): preserved as-is if unmapped (COALESCE fallback)
+// - nullableCols (crRr, upRr): set to NULL if unmapped
+func stageMappedTable(db *sql.DB, logger stagingLogger, table string, strictCols []string, nullableCols []string) error {
+	_, err := db.Exec(fmt.Sprintf("CREATE TABLE %s AS SELECT * FROM src.%s", table, table))
+	if err != nil {
+		if strings.Contains(err.Error(), "no such table") {
+			return nil
+		}
+		return err
+	}
+
+	// Build a single UPDATE that maps all columns at once.
+	var setClauses []string
+	for _, col := range strictCols {
+		// Strict: preserve original value if no mapping found
+		setClauses = append(setClauses, fmt.Sprintf(
+			`%s = COALESCE((SELECT registrar_clid FROM _mapping WHERE eid = TRIM(LOWER(%s.%s))), %s.%s)`,
+			col, table, col, table, col))
+	}
+	for _, col := range nullableCols {
+		// Nullable: set to NULL if no mapping found
+		setClauses = append(setClauses, fmt.Sprintf(
+			`%s = (SELECT registrar_clid FROM _mapping WHERE eid = TRIM(LOWER(%s.%s)))`,
+			col, table, col))
+	}
+	// #nosec G201 -- the interpolated text is a compile-time literal (table/column names, or a run of "?" placeholders); every value is bound as a parameter
+	if len(setClauses) > 0 {
+		query := fmt.Sprintf("UPDATE %s SET %s", table, strings.Join(setClauses, ", "))
+		if res, err := db.Exec(query); err != nil {
+			logger.Warn("ApplyRegistrarMappings: UPDATE failed", "table", table, "error", err)
+		} else {
+			af, _ := res.RowsAffected()
+			logger.Info("ApplyRegistrarMappings: mapped registrar IDs", "table", table, "affected", af)
+		}
+	}
+
+	// Add clID index on staged table — benefits downstream QA queries
+	for _, col := range strictCols {
+		// #nosec G201 -- table and col are compile-time literals from the stageTable call sites
+		if _, err := db.Exec(fmt.Sprintf("CREATE INDEX IF NOT EXISTS idx_staged_%s_%s ON %s(%s)", table, col, table, col)); err != nil {
+			logger.Warn("ApplyRegistrarMappings: index creation failed", "table", table, "column", col, "error", err)
+		}
+	}
+
+	return nil
 }
 
 // IngestContactsArgs parameters
@@ -1667,7 +1623,16 @@ type IngestDomainsResult struct {
 	Updated          int64
 	ModifiedDomains  int64
 	SkippedDSRecords int64
-	ReportKey        string // the importer report, "" if it could not be saved
+	// The deposit's transfers in progress (services.RunReport): pending
+	// transfers imported, pendingTransfer statuses not loaded because the
+	// deposit has no importable transfer behind them, pending transfer blocks
+	// skipped, and pending transfers cancelled because a deposit imported
+	// again no longer has them. The items are in the importer report.
+	TransfersImported       int64
+	PendingTransfersDropped int64
+	TransfersSkipped        int64
+	TransfersCancelled      int64
+	ReportKey               string // the importer report, "" if it could not be saved
 }
 
 // IngestDomains imports domains
@@ -1719,6 +1684,10 @@ func (a *EscrowImportActivities) IngestDomains(ctx context.Context, args IngestD
 	})
 	res.ModifiedDomains = int64(len(destImporter.Report.ModifiedDomains))
 	res.SkippedDSRecords = int64(len(destImporter.Report.SkippedDSRecords))
+	res.TransfersImported = destImporter.Report.ImportedTransfers
+	res.PendingTransfersDropped = int64(len(destImporter.Report.DroppedPendingTransfers))
+	res.TransfersSkipped = int64(len(destImporter.Report.SkippedTransfers))
+	res.TransfersCancelled = destImporter.Report.CancelledTransfers
 	return res, err
 }
 
@@ -2611,6 +2580,26 @@ func (a *EscrowImportActivities) QAStagedDatabase(ctx context.Context, args QASt
 				rows.Close()
 				check.SampledItems = samples
 			}
+		}
+		report.AddCheck(check)
+	}
+
+	// --- Check 8: Pending transfers ---
+	{
+		checks, err := checkPendingTransfers(db, report.Summary)
+		if err != nil {
+			return QAStagedDatabaseResult{}, err
+		}
+		for _, check := range checks {
+			report.AddCheck(check)
+		}
+	}
+
+	// --- DS records ---
+	{
+		check, err := checkStagedDSRecords(db, report.Summary)
+		if err != nil {
+			return QAStagedDatabaseResult{}, err
 		}
 		report.AddCheck(check)
 	}

@@ -133,7 +133,7 @@ func TestConvertToSQLiteStagesEmptyDSRecordsTable(t *testing.T) {
 	if err := NewCSVToSQLiteService(base).ConvertToSQLite(dbPath, nil); err != nil {
 		t.Fatalf("ConvertToSQLite: %v", err)
 	}
-	if got := countRows(t, dbPath, stagedDSRecordsTable); got != 0 {
+	if got := countRows(t, dbPath, StagedDSRecordsTable); got != 0 {
 		t.Fatalf("staged DS records = %d, want 0", got)
 	}
 }
@@ -163,12 +163,12 @@ func TestConvertToSQLiteOmitsDSRecordsTableWhenNotStaged(t *testing.T) {
 				t.Fatalf("open: %v", err)
 			}
 			defer db.Close()
-			exists, err := stagedTableExists(db, stagedDSRecordsTable)
+			exists, err := stagedTableExists(db, StagedDSRecordsTable)
 			if err != nil {
 				t.Fatalf("stagedTableExists: %v", err)
 			}
 			if exists {
-				t.Fatalf("%s exists; it must be absent when DS records were not staged", stagedDSRecordsTable)
+				t.Fatalf("%s exists; it must be absent when DS records were not staged", StagedDSRecordsTable)
 			}
 		})
 	}

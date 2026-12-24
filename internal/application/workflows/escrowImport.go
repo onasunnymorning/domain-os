@@ -234,10 +234,11 @@ func EscrowImportWorkflow(ctx workflow.Context, params EscrowImportParams) (Escr
 	}
 
 	// 3b. Registrar Override Gate — pause if unmapped registrars have domains
-	// Check if any unmapped registrar has domains (the critical case that blocks import)
+	// Check if any unmapped registrar has domains (the critical case that blocks import),
+	// or is the gaining registrar of a pending transfer, which blocks it the same way.
 	hasUnmappedWithDomains := false
 	for _, u := range mapOut.UnmappedRegistrars {
-		if u.DomainCount > 0 {
+		if u.DomainCount > 0 || u.PendingTransfers > 0 {
 			hasUnmappedWithDomains = true
 			break
 		}
@@ -531,6 +532,10 @@ func EscrowImportWorkflow(ctx workflow.Context, params EscrowImportParams) (Escr
 	counts["domains_updated"] = dRes.Updated
 	counts["domains_modified"] = dRes.ModifiedDomains
 	counts["ds_records_skipped"] = dRes.SkippedDSRecords
+	counts["transfers_imported"] = dRes.TransfersImported
+	counts["pending_transfers_dropped"] = dRes.PendingTransfersDropped
+	counts["transfers_skipped"] = dRes.TransfersSkipped
+	counts["transfers_cancelled"] = dRes.TransfersCancelled
 	if dRes.ReportKey != "" {
 		importerReports["domains"] = dRes.ReportKey
 	}
