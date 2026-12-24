@@ -140,6 +140,8 @@ func TestNewAccreditedRegistrarSet(t *testing.T) {
 func TestAccreditedRegistrarsSource(t *testing.T) {
 	assert.Contains(t, ReferenceSources(), ReferenceSourceICANNRegistrars)
 	assert.True(t, ReferenceSourceDaily(ReferenceSourceICANNRegistrars), "asked no more than once a day")
+	assert.False(t, ReferenceSourceFailureUsesDay(ReferenceSourceICANNRegistrars), "a request that failed is asked again")
+	assert.True(t, ReferenceSourceFailureUsesDay(ReferenceSourcePublicSuffixList), "its maintainers ask for one request a day, answered or not")
 	assert.False(t, ReferenceSourceGuarded(ReferenceSourceICANNRegistrars), "a suggestion, not a list the registry acts on")
 	assert.False(t, ReferenceSourceUploaded(ReferenceSourceICANNRegistrars))
 	assert.False(t, ReferenceSourceWalked(ReferenceSourceICANNRegistrars))

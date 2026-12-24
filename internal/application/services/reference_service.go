@@ -285,7 +285,7 @@ func (s *ReferenceService) refreshSource(ctx context.Context, source string, for
 	default:
 		err = fmt.Errorf("%w: %s", entities.ErrReferenceSourceUnknown, source)
 	}
-	if entities.ReferenceSourceDaily(source) {
+	if entities.ReferenceSourceFailureUsesDay(source) {
 		s.noteAsked(ctx, source, err)
 	}
 

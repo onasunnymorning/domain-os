@@ -55,6 +55,17 @@ func ReferenceSourceDaily(source string) bool {
 	return source == ReferenceSourcePublicSuffixList || source == ReferenceSourceICANNRegistrars
 }
 
+// ReferenceSourceFailureUsesDay reports whether a request to a once-a-day
+// source that failed still counts as the day's one request. It does for the
+// Public Suffix List, whose maintainers ask for no more than one request a
+// day whatever comes of it. It does not for ICANN's list of accredited
+// registrars: the once a day there is this registry's own economy, ICANN's
+// site does answer 502 now and then, and a list that failed to arrive is
+// worth asking for again.
+func ReferenceSourceFailureUsesDay(source string) bool {
+	return source == ReferenceSourcePublicSuffixList
+}
+
 // ReferenceAskedOnDay reports whether asked falls on the same UTC calendar
 // day as now. A day is a calendar day so that a daily schedule always gets
 // its one request, whatever second of the day it fires on.

@@ -159,14 +159,21 @@ func TestReferenceService_AccreditedRegistrarsFailure(t *testing.T) {
 	require.NotNil(t, repo.accreditedSet, "what was stored stands")
 	assert.Len(t, repo.accreditedSet.Registrars, 12)
 
-	// A retry the same day does not ask again, and does not fail the run.
+	// A retry the same day asks again: the once a day is this registry's
+	// own rule, not ICANN's, and a list that did not arrive is still wanted.
 	fetcher.accreditedErr = nil
 	result, err = svc.Refresh(ctx)
 	require.NoError(t, err)
 	retried := registrarsOutcome(t, result)
-	assert.Equal(t, queries.ReferenceSkipped, retried.Outcome)
-	assert.Contains(t, retried.Error, "already asked today")
-	assert.Equal(t, 2, fetcher.accreditedCalls)
+	assert.Equal(t, queries.ReferenceRefreshed, retried.Outcome)
+	assert.Empty(t, retried.Error)
+	assert.Equal(t, 3, fetcher.accreditedCalls)
+
+	// And once it has arrived, the rest of the day is left alone.
+	result, err = svc.Refresh(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, queries.ReferenceSkipped, registrarsOutcome(t, result).Outcome)
+	assert.Equal(t, 3, fetcher.accreditedCalls)
 }
 
 func TestReferenceService_AccreditedRegistrarsOff(t *testing.T) {
