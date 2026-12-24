@@ -99,6 +99,16 @@ type ReferenceRepository interface {
 	// when the registrar is not on the list.
 	GetAccreditedRegistrar(ctx context.Context, gurID int) (*entities.AccreditedRegistrar, error)
 
+	// SaveRegistrarLookup stores what the public services said about one
+	// registrar, in place of the lookup stored for it.
+	SaveRegistrarLookup(ctx context.Context, lookup *entities.RegistrarLookup) error
+	// GetRegistrarLookup returns the lookup stored for an IANA ID, nil when
+	// the registrar was never looked up.
+	GetRegistrarLookup(ctx context.Context, gurID int) (*entities.RegistrarLookup, error)
+	// GetIANARegistrar returns the directory's entry for an IANA ID, nil
+	// when IANA's list has none.
+	GetIANARegistrar(ctx context.Context, gurID int) (*entities.IANARegistrar, error)
+
 	// MarkFetched records that a source was fetched at fetchedAt and found
 	// unchanged; nothing else changes. A source never stored is left alone.
 	MarkFetched(ctx context.Context, source string, fetchedAt time.Time) error

@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.temporal.io/sdk/activity"
 	"go.temporal.io/sdk/converter"
+	"go.temporal.io/sdk/temporal"
 	"go.temporal.io/sdk/testsuite"
 
 	"github.com/onasunnymorning/domain-os/internal/application/interfaces"
@@ -99,4 +100,48 @@ func TestReferenceActivities_RefreshRootRDAP(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, queries.ReferenceRefreshed, result.Outcome)
 	})
+}
+
+// lookingReference is a reference service whose registrar lookup returns
+// what it is told to.
+type lookingReference struct {
+	interfaces.ReferenceService
+	result *queries.RegistrarLookupRefresh
+	err    error
+	gurID  int
+	force  bool
+}
+
+func (l *lookingReference) RefreshRegistrarLookup(_ context.Context, gurID int, force bool) (*queries.RegistrarLookupRefresh, error) {
+	l.gurID, l.force = gurID, force
+	return l.result, l.err
+}
+
+func TestReferenceActivities_LookupRegistrar(t *testing.T) {
+	ctx := context.Background()
+	svc := &lookingReference{result: &queries.RegistrarLookupRefresh{GurID: 81, Outcome: queries.ReferenceRefreshed}}
+	acts := NewReferenceActivitiesWithService(svc)
+
+	result, err := acts.LookupRegistrar(ctx, "wf", 81, true)
+	require.NoError(t, err)
+	assert.Equal(t, queries.ReferenceRefreshed, result.Outcome)
+	assert.Equal(t, 81, svc.gurID)
+	assert.True(t, svc.force)
+
+	for _, refusal := range []error{entities.ErrReferenceRegistrarUnknown, entities.ErrReferenceEntryInvalid} {
+		svc.result, svc.err = nil, refusal
+		result, err = acts.LookupRegistrar(ctx, "wf", 4242, false)
+		var appErr *temporal.ApplicationError
+		require.ErrorAs(t, err, &appErr)
+		assert.True(t, appErr.NonRetryable(), "asking again cannot make it succeed")
+		assert.ErrorIs(t, err, refusal)
+		assert.Equal(t, queries.ReferenceFailed, result.Outcome)
+		assert.Equal(t, 4242, result.GurID)
+	}
+
+	svc.err = errors.New("the database is away")
+	_, err = acts.LookupRegistrar(ctx, "wf", 81, false)
+	var appErr *temporal.ApplicationError
+	assert.False(t, errors.As(err, &appErr), "a store failure is retried")
+	assert.ErrorContains(t, err, "look up registrar 81")
 }

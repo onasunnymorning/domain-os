@@ -27,6 +27,7 @@ type fakeReferenceRepo struct {
 	fakePublicSuffixStore
 	fakeListStore
 	fakeRegistrarsStore
+	fakeLookupStore
 }
 
 func (r *fakeReferenceRepo) ReplaceGTLDContracts(_ context.Context, set *entities.GTLDContractSet) error {
