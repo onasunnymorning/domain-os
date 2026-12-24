@@ -41,6 +41,10 @@ type ReferenceService struct {
 	// today to the record of the request made, so that two refreshes in
 	// this process cannot both ask.
 	daily sync.Mutex
+	// lookups asks the public services about one registrar; nil in a
+	// process that only reads, where RefreshRegistrarLookup does nothing.
+	lookups        interfaces.RegistrarLookupFetcher
+	lookupInterval time.Duration
 }
 
 // referenceFailure is a request to a once-a-day source that failed.
@@ -79,6 +83,19 @@ func WithRootRDAPInterval(d time.Duration) ReferenceOption {
 	}
 }
 
+// WithRegistrarLookups lets the service look a registrar up at the public
+// services fetcher asks, and sets how old a stored lookup may get before it
+// is asked for again; an interval under entities.MinRegistrarLookupInterval
+// is the default.
+func WithRegistrarLookups(fetcher interfaces.RegistrarLookupFetcher, interval time.Duration) ReferenceOption {
+	return func(s *ReferenceService) {
+		s.lookups = fetcher
+		if interval >= entities.MinRegistrarLookupInterval {
+			s.lookupInterval = interval
+		}
+	}
+}
+
 // WithGTLDApplicationsParser lets the service take uploads of the 2026 round
 // applications, read by parse.
 func WithGTLDApplicationsParser(parse interfaces.GTLDApplicationsParser) ReferenceOption {
@@ -105,7 +122,8 @@ func NewReferenceService(repo repositories.ReferenceRepository, fetcher interfac
 	s := &ReferenceService{
 		repo: repo, fetcher: fetcher, now: func() time.Time { return time.Now().UTC() },
 		rdapInterval: DefaultRootRDAPInterval, rdapPace: RootRDAPPace, wait: waitFor,
-		failedToday: map[string]referenceFailure{},
+		failedToday:    map[string]referenceFailure{},
+		lookupInterval: entities.DefaultRegistrarLookupInterval,
 	}
 	for _, opt := range opts {
 		opt(s)
@@ -561,6 +579,9 @@ func (s *ReferenceService) LookupRegistrar(ctx context.Context, gurID int) (*ent
 		if ref.AccreditedRegistrar, err = s.repo.GetAccreditedRegistrar(ctx, gurID); err != nil {
 			return nil, err
 		}
+	}
+	if ref.Lookup, err = s.repo.GetRegistrarLookup(ctx, gurID); err != nil {
+		return nil, err
 	}
 	return ref, nil
 }

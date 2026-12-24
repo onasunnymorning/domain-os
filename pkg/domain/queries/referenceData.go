@@ -120,3 +120,18 @@ type PeerLinksOfSubject struct {
 	// Links are of every origin and review state, by peer. Never nil.
 	Links []entities.PeerLink `json:"links"`
 }
+
+// RegistrarLookupRefresh is what a request to look one registrar up did:
+// ReferenceRefreshed when the services were asked and their answers stored,
+// ReferenceSkipped when the stored lookup is not due yet, ReferenceDisabled
+// when the installation lets a lookup ask no service.
+type RegistrarLookupRefresh struct {
+	GurID   int    `json:"gurId"`
+	Outcome string `json:"outcome"`
+	// DueAt is when the registrar may be looked up again, for a lookup
+	// that was skipped.
+	DueAt *time.Time `json:"dueAt,omitempty"`
+	// Lookup is what is stored now, nil when the registrar was never
+	// looked up.
+	Lookup *entities.RegistrarLookup `json:"lookup"`
+}

@@ -1,0 +1,89 @@
+{
+ "objectClassName": "domain",
+ "handle": "6683836_DOMAIN_NET-VRSN",
+ "ldhName": "GANDI.NET",
+ "entities": [
+  {
+   "objectClassName": "entity",
+   "handle": "81",
+   "roles": [
+    "registrar"
+   ],
+   "links": [
+    {
+     "href": "http://www.gandi.net",
+     "type": "text/html",
+     "value": "https://rdap.gandi.net/",
+     "rel": "about"
+    }
+   ],
+   "publicIds": [
+    {
+     "type": "IANA Registrar ID",
+     "identifier": "81"
+    }
+   ],
+   "vcardArray": [
+    "vcard",
+    [
+     [
+      "version",
+      {},
+      "text",
+      "4.0"
+     ],
+     [
+      "fn",
+      {},
+      "text",
+      "Gandi SAS"
+     ]
+    ]
+   ],
+   "entities": [
+    {
+     "objectClassName": "entity",
+     "roles": [
+      "abuse"
+     ],
+     "vcardArray": [
+      "vcard",
+      [
+       [
+        "version",
+        {},
+        "text",
+        "4.0"
+       ],
+       [
+        "fn",
+        {},
+        "text",
+        ""
+       ],
+       [
+        "tel",
+        {
+         "type": "voice"
+        },
+        "uri",
+        "tel:+33.170377661"
+       ],
+       [
+        "email",
+        {},
+        "text",
+        "abuse@support.gandi.net"
+       ]
+      ]
+     ]
+    }
+   ]
+  }
+ ],
+ "rdapConformance": [
+  "rdap_level_0",
+  "icann_rdap_technical_implementation_guide_1",
+  "icann_rdap_response_profile_1"
+ ]
+}
