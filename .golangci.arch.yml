@@ -111,12 +111,9 @@ linters:
             - "!**/internal/interface/rest/event_search_controller.go"     # *services.EventSearchService
             - "!**/internal/interface/rest/escrow_keys_controller.go"      # *services.EscrowKeyVersionCreated (a result type)
             - "!**/internal/interface/rest/escrow_validation_controller.go" # *services.EscrowKeyService
-            # cli: the escrow and JISC tooling constructs its services and
+            # cli: the JISC tooling constructs its services and
             # opens its databases through the package; a composition root
             # in cmd/ would take that over.
-            - "!**/internal/interface/cli/escrow/csvToSQLiteController.go"
-            - "!**/internal/interface/cli/escrow/escrowAnalysis_controller.go"
-            - "!**/internal/interface/cli/escrow/streamingEscrowAnalysis_controller.go"
             - "!**/internal/interface/cli/jisc/jisc_controller.go"
           deny:
             - pkg: github.com/onasunnymorning/domain-os/internal/application/services

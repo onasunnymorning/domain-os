@@ -34,7 +34,7 @@ var sentinelBacklog = map[string]int{
 	"internal/infrastructure/passwordhash/argon2id.go":      1,
 	"internal/infrastructure/db/postgres/errors.go":         1,
 	// Application services: escrow and RDE tooling, sync, transfers.
-	"internal/application/services/escrow_service.go":          4,
+	"internal/application/services/escrow_service.go":          2,
 	"internal/application/services/sync_service.go":            1,
 	"internal/application/services/domain_service_transfer.go": 1,
 	"internal/application/rdevalidate/pgp.go":                  2,
