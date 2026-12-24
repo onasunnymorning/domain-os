@@ -29,9 +29,18 @@ export default function WorkflowsPage() {
   );
 }
 
+const REGISTRY_REPORTS_WORKFLOW = 'refresh-registry-reports';
+
 function WorkflowsPageContent() {
   const searchParams = useSearchParams();
   const highlightKey = searchParams.get('highlight');
+  // A link from the stored reports page opens the refresh-registry-reports
+  // form, as a backfill for the TLDs it names. Only that form opens this way,
+  // and opening it launches nothing.
+  const linkedLaunch = searchParams.get('launch') === REGISTRY_REPORTS_WORKFLOW;
+  const linkedTLDs = searchParams.get('tlds') ?? '';
+  const [linkHandled, setLinkHandled] = useState(false);
+  const [linkedParams, setLinkedParams] = useState<Record<string, string> | undefined>(undefined);
 
   const [selectedTags, setSelectedTags] = useState<string[]>([]);
   const [launchTarget, setLaunchTarget] = useState<WorkflowMeta | null>(null);
@@ -46,6 +55,17 @@ function WorkflowsPageContent() {
   });
 
   const workflows = registry?.items ?? [];
+
+  const linkedWorkflow = linkedLaunch && !linkHandled ? workflows.find((wf) => wf.key === REGISTRY_REPORTS_WORKFLOW) : undefined;
+  if (linkedWorkflow) {
+    setLinkHandled(true);
+    setLinkedParams(linkedTLDs ? { mode: 'backfill', tldsText: linkedTLDs } : undefined);
+    setLaunchTarget(linkedWorkflow);
+  }
+  const closeLaunch = () => {
+    setLinkedParams(undefined);
+    setLaunchTarget(null);
+  };
 
   // Extract all unique tags with counts
   const { allTags, tagCounts } = useMemo(() => {
@@ -160,8 +180,9 @@ function WorkflowsPageContent() {
       {/* Launch Form Dialog — routes serial-drift to dedicated dialog */}
       <WorkflowLaunchForm
         workflow={launchTarget?.key === 'serial-drift' ? null : launchTarget}
-        onClose={() => setLaunchTarget(null)}
+        onClose={closeLaunch}
         onLaunched={handleLaunched}
+        initialParams={launchTarget?.key === REGISTRY_REPORTS_WORKFLOW ? linkedParams : undefined}
       />
       <SerialDriftDialog
         workflow={launchTarget?.key === 'serial-drift' ? launchTarget : null}

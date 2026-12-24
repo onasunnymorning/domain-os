@@ -53,6 +53,15 @@ type RegistryReportRepository interface {
 	// returns entities.ErrRegistryReportFileNotFound for an ID that is not
 	// stored or is not an activity report's.
 	Activity(ctx context.Context, fileID int64) (*entities.RegistryActivityReport, error)
+	// Series sums up what is stored per TLD and kind, ordered by TLD and
+	// then kind, without reading the versions themselves.
+	Series(ctx context.Context) ([]entities.RegistryReportSeries, error)
+	// Version returns one version, in whatever state it is, or
+	// entities.ErrRegistryReportFileNotFound.
+	Version(ctx context.Context, fileID int64) (*entities.RegistryReportFile, error)
+	// Detail returns one version with the rows or the fields read from it,
+	// in whatever state it is, or entities.ErrRegistryReportFileNotFound.
+	Detail(ctx context.Context, fileID int64) (*entities.RegistryReportFileDetail, error)
 	// Original returns a version's bytes as they were received, or
 	// entities.ErrRegistryReportFileNotFound.
 	Original(ctx context.Context, fileID int64) ([]byte, error)

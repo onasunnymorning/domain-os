@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
+import Link from "next/link";
 import { formatDistanceToNow } from "date-fns";
 import { ExternalLink, Library, Loader2, RefreshCw, Search, Upload } from "lucide-react";
 import { toast } from "sonner";
@@ -402,6 +403,18 @@ export default function ReferenceDataPage() {
         )}
 
         <TLDLookup />
+
+        <Card>
+          <EPPSectionHeader
+            title="Registry reports"
+            description="ICANN's monthly per-registrar transactions report and registry functions activity report for the TLDs that are followed, kept as versioned files with their original bytes. Needs the registry:policy:admin permission."
+            action={
+              <Button size="sm" variant="outline" asChild>
+                <Link href="/reference/registry-reports">Stored reports</Link>
+              </Button>
+            }
+          />
+        </Card>
       </div>
     </DashboardLayout>
   );
