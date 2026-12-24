@@ -1,5 +1,6 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { referenceApi } from '@/lib/api/reference';
+import { getWorkflowResult } from '@/lib/api/workflows';
 
 // The sources change about once a day, so a lookup stays good for a while and
 // typing a name does not ask the API again for what it just answered.
@@ -61,5 +62,48 @@ export function useUploadGTLDApplications() {
     onSettled: () => {
       queryClient.invalidateQueries({ queryKey: ['reference'] });
     },
+  });
+}
+
+/**
+ * What to fill in when a registrar is onboarded. `pollMs` reads it again at
+ * that interval, for while a lookup is under way. A failed read is not
+ * retried: the form works without a suggestion.
+ */
+export function useRegistrarSuggestion(gurID: number, enabled: boolean = true, pollMs: number | false = false) {
+  return useQuery({
+    queryKey: ['reference', 'registrar-suggestion', gurID],
+    queryFn: () => referenceApi.suggestRegistrar(gurID),
+    enabled: enabled && gurID > 0,
+    refetchInterval: pollMs,
+    retry: false,
+  });
+}
+
+/** Have the worker look a registrar up; the suggestion is read again afterwards. */
+export function useRequestRegistrarLookup(gurID: number) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (force: boolean) => referenceApi.requestRegistrarLookup(gurID, force),
+    onSettled: () => {
+      queryClient.invalidateQueries({ queryKey: ['reference', 'registrar-suggestion', gurID] });
+    },
+  });
+}
+
+/**
+ * How the workflow run that looks a registrar up is doing, read every
+ * `pollMs` while `workflowId` is given: RUNNING, or how it ended and with
+ * what outcome. A read that fails is not retried and not an error to show:
+ * the page then only waits for the stored lookup to change.
+ */
+export function useRegistrarLookupRun(workflowId: string | null, pollMs: number) {
+  return useQuery({
+    queryKey: ['reference', 'registrar-lookup-run', workflowId],
+    queryFn: () => getWorkflowResult(workflowId as string),
+    enabled: !!workflowId,
+    refetchInterval: pollMs,
+    retry: false,
+    gcTime: 0,
   });
 }
