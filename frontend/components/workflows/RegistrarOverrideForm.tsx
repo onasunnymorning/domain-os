@@ -676,10 +676,10 @@ export function RegistrarOverrideForm({
                       )}
                     >
                       <td className="px-2 py-1.5 font-mono">{r.escrowId}</td>
-                      <td className="px-2 py-1.5 truncate max-w-[140px]" title={r.provisionNote ? `${r.name}: ${r.provisionNote}` : r.name}>
-                        {r.name}
+                      <td className="px-2 py-1.5 max-w-[260px] overflow-hidden" title={r.name}>
+                        <span className="block truncate">{r.name}</span>
                         {r.provisionNote && (
-                          <span className="block truncate text-[10px] text-muted-foreground">{r.provisionNote}</span>
+                          <span className="block whitespace-normal break-words text-[10px] text-muted-foreground">{r.provisionNote}</span>
                         )}
                       </td>
                       <td className="px-2 py-1.5 text-right tabular-nums">{r.gurId}</td>
@@ -781,10 +781,10 @@ export function RegistrarOverrideForm({
                   {emptyRegistrars.map((r) => (
                     <tr key={r.escrowId} className="hover:bg-muted/20">
                       <td className="px-2 py-1.5 font-mono">{r.escrowId}</td>
-                      <td className="px-2 py-1.5 truncate max-w-[140px]" title={r.provisionNote ? `${r.name}: ${r.provisionNote}` : r.name}>
-                        {r.name}
+                      <td className="px-2 py-1.5 max-w-[260px] overflow-hidden" title={r.name}>
+                        <span className="block truncate">{r.name}</span>
                         {r.provisionNote && (
-                          <span className="block truncate text-[10px] text-muted-foreground">{r.provisionNote}</span>
+                          <span className="block whitespace-normal break-words text-[10px] text-muted-foreground">{r.provisionNote}</span>
                         )}
                       </td>
                       <td className="px-2 py-1.5 text-right tabular-nums">{r.gurId}</td>
