@@ -1,0 +1,126 @@
+{
+ "objectClassName": "domain",
+ "ldhName": "gandi.net",
+ "entities": [
+  {
+   "objectClassName": "entity",
+   "handle": "REDACTED",
+   "roles": [
+    "registrant"
+   ],
+   "vcardArray": [
+    "vcard",
+    [
+     [
+      "version",
+      {},
+      "text",
+      "4.0"
+     ],
+     [
+      "fn",
+      {},
+      "text",
+      "Redacted for Privacy"
+     ],
+     [
+      "org",
+      {},
+      "text",
+      "Gandi SAS"
+     ],
+     [
+      "tel",
+      {
+       "type": "voice"
+      },
+      "text",
+      ""
+     ],
+     [
+      "email",
+      {},
+      "text",
+      "registrant@contact.example"
+     ]
+    ]
+   ]
+  },
+  {
+   "objectClassName": "entity",
+   "handle": "81",
+   "roles": [
+    "registrar",
+    "sponsor"
+   ],
+   "publicIds": [
+    {
+     "identifier": "81",
+     "type": "IANA Registrar ID"
+    }
+   ],
+   "vcardArray": [
+    "vcard",
+    [
+     [
+      "version",
+      {},
+      "text",
+      "4.0"
+     ],
+     [
+      "fn",
+      {},
+      "text",
+      "Gandi SAS"
+     ]
+    ]
+   ],
+   "entities": [
+    {
+     "objectClassName": "entity",
+     "handle": "81",
+     "roles": [
+      "abuse"
+     ],
+     "vcardArray": [
+      "vcard",
+      [
+       [
+        "version",
+        {},
+        "text",
+        "4.0"
+       ],
+       [
+        "fn",
+        {},
+        "text",
+        "Gandi SAS"
+       ],
+       [
+        "tel",
+        {
+         "type": [
+          "voice"
+         ]
+        },
+        "uri",
+        "tel:+33.170377661"
+       ],
+       [
+        "email",
+        {
+         "type": "work",
+         "pref": "1"
+        },
+        "text",
+        "abuse@gandi.net"
+       ]
+      ]
+     ]
+    }
+   ]
+  }
+ ]
+}

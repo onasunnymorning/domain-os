@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/onasunnymorning/domain-os/pkg/domain/entities"
+	"github.com/onasunnymorning/domain-os/pkg/domain/queries"
 )
 
 // fakeReferenceRegistrars is the registrar lookup as the controller sees it.
@@ -34,6 +35,10 @@ func (f *fakeReferenceRegistrars) LookupRegistrar(_ context.Context, gurID int) 
 	return &entities.RegistrarReference{GurID: gurID}, nil
 }
 
+func (f *fakeReferenceRegistrars) RefreshRegistrarLookup(context.Context, int, bool) (*queries.RegistrarLookupRefresh, error) {
+	return nil, errors.New("the API never looks a registrar up itself")
+}
+
 func TestReferenceController_LookupRegistrar(t *testing.T) {
 	fetched := time.Date(2026, 12, 24, 9, 0, 0, 0, time.UTC)
 	list := &entities.ReferenceSetStatus{Source: entities.ReferenceSourceICANNRegistrars, GeneratedAt: fetched, FetchedAt: fetched, URL: "https://www.icann.org/list/csvdownload", Entries: 3330}
@@ -44,6 +49,13 @@ func TestReferenceController_LookupRegistrar(t *testing.T) {
 			ContactName: "Legal Department", ContactPhone: "+1 4805058800", ContactEmail: "legal@godaddy.com", URL: "http://www.godaddy.com",
 		}},
 		4000: {GurID: 4000, ICANNRegistrars: list},
+		81: {GurID: 81, Lookup: &entities.RegistrarLookup{GurID: 81, Domain: "gandi.net", LookedUpAt: fetched, Answers: []entities.RegistrarLookupAnswer{
+			{Source: entities.RegistrarLookupRegistryRDAP, Asked: "https://rdap.verisign.com/net/v1/domain/gandi.net", FetchedAt: fetched, Outcome: entities.RegistrarLookupAnswered, NamedGurID: 81, Verified: true,
+				Facts: &entities.RegistrarLookupFacts{Name: "Gandi SAS", AbuseEmail: "abuse@support.gandi.net", AbusePhone: "+33.170377661"}},
+			{Source: entities.RegistrarLookupRegistrarRDAP, Outcome: entities.RegistrarLookupFailed, Detail: "timeout"},
+			{Source: entities.RegistrarLookupRegistryWHOIS, Asked: "whois.verisign-grs.com:43", FetchedAt: fetched, Outcome: entities.RegistrarLookupAnswered,
+				Facts: &entities.RegistrarLookupFacts{Name: "Gandi SAS", Street: []string{"63-65 boulevard Massena"}, City: "Paris", CountryCode: "FR"}},
+		}}},
 	}
 	// Reading is open to any authenticated caller: no scope is granted.
 	r := referenceRouter(svc)
@@ -57,7 +69,23 @@ func TestReferenceController_LookupRegistrar(t *testing.T) {
 				"gurId": 146, "name": "GoDaddy.com, LLC", "country": "United States of America", "countryCode": "US",
 				"contactName": "Legal Department", "contactPhone": "+1 4805058800", "contactEmail": "legal@godaddy.com", "url": "http://www.godaddy.com"
 			},
-			"icannRegistrars": {"source": "icann-registrars", "generatedAt": "2026-12-24T09:00:00Z", "fetchedAt": "2026-12-24T09:00:00Z", "url": "https://www.icann.org/list/csvdownload", "entries": 3330}
+			"icannRegistrars": {"source": "icann-registrars", "generatedAt": "2026-12-24T09:00:00Z", "fetchedAt": "2026-12-24T09:00:00Z", "url": "https://www.icann.org/list/csvdownload", "entries": 3330},
+			"lookup": null
+		}`, w.Body.String())
+	})
+
+	t.Run("looked up: each service's answer, with what it is worth", func(t *testing.T) {
+		w := referenceDo(r, http.MethodGet, "/reference/registrars/81")
+		require.Equal(t, http.StatusOK, w.Code)
+		assert.JSONEq(t, `{
+			"gurId": 81, "accreditedRegistrar": null, "icannRegistrars": null,
+			"lookup": {"gurId": 81, "domain": "gandi.net", "lookedUpAt": "2026-12-24T09:00:00Z", "answers": [
+				{"source": "registry-rdap", "asked": "https://rdap.verisign.com/net/v1/domain/gandi.net", "fetchedAt": "2026-12-24T09:00:00Z", "outcome": "answered",
+				 "namedGurId": 81, "verified": true, "facts": {"name": "Gandi SAS", "abuseEmail": "abuse@support.gandi.net", "abusePhone": "+33.170377661"}},
+				{"source": "registrar-rdap", "outcome": "failed", "detail": "timeout", "verified": false},
+				{"source": "registry-whois", "asked": "whois.verisign-grs.com:43", "fetchedAt": "2026-12-24T09:00:00Z", "outcome": "answered", "verified": false,
+				 "facts": {"name": "Gandi SAS", "street": ["63-65 boulevard Massena"], "city": "Paris", "countryCode": "FR"}}
+			]}
 		}`, w.Body.String())
 	})
 
@@ -71,9 +99,9 @@ func TestReferenceController_LookupRegistrar(t *testing.T) {
 	})
 
 	t.Run("before the list is fetched nothing is known, and both say so", func(t *testing.T) {
-		w := referenceDo(r, http.MethodGet, "/reference/registrars/81")
+		w := referenceDo(r, http.MethodGet, "/reference/registrars/82")
 		require.Equal(t, http.StatusOK, w.Code)
-		assert.JSONEq(t, `{"gurId": 81, "accreditedRegistrar": null, "icannRegistrars": null}`, w.Body.String())
+		assert.JSONEq(t, `{"gurId": 82, "accreditedRegistrar": null, "icannRegistrars": null, "lookup": null}`, w.Body.String())
 	})
 
 	t.Run("not an IANA ID", func(t *testing.T) {

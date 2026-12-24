@@ -1,17 +1,37 @@
 'use client';
 
-import { useState, useMemo, Suspense } from 'react';
+import { useEffect, useMemo, useRef, useState, Suspense } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
 import { Loader2, Zap } from 'lucide-react';
 import { DashboardLayout } from '@/components/layout/DashboardLayout';
-import { WorkflowCard } from '@/components/workflows/WorkflowCard';
-import { WorkflowTagFilter } from '@/components/workflows/WorkflowTagFilter';
+import { Button } from '@/components/ui/button';
+import { WorkflowFilters } from '@/components/workflows/WorkflowFilters';
+import { WorkflowRow } from '@/components/workflows/WorkflowRow';
 import { WorkflowLaunchForm } from '@/components/workflows/WorkflowLaunchForm';
 import { SerialDriftDialog } from '@/components/workflows/SerialDriftDialog';
 import { useWorkflowStore } from '@/lib/stores/useWorkflowStore';
 import { getWorkflowRegistry, type WorkflowMeta } from '@/lib/api/workflows';
+import {
+  filterWorkflows,
+  groupWorkflows,
+  searchTerms,
+  workflowAreas,
+  type WorkflowFilter,
+} from '@/lib/workflows/catalog';
 import type { WorkflowRun } from '@/lib/stores/useWorkflowStore';
+
+const NO_FILTER: WorkflowFilter = { query: '', kind: 'all', area: null };
+
+const GROUP_HEADINGS = {
+  'on-demand': 'On demand',
+  scheduled: 'Scheduled',
+} as const;
+
+const GROUP_HINTS = {
+  'on-demand': 'You start these.',
+  scheduled: 'These run themselves. Run one now if you can\'t wait for the next run.',
+} as const;
 
 export default function WorkflowsPage() {
   return (
@@ -42,8 +62,10 @@ function WorkflowsPageContent() {
   const [linkHandled, setLinkHandled] = useState(false);
   const [linkedParams, setLinkedParams] = useState<Record<string, string> | undefined>(undefined);
 
-  const [selectedTags, setSelectedTags] = useState<string[]>([]);
+  const [filter, setFilter] = useState<WorkflowFilter>(NO_FILTER);
+  const [expandedKey, setExpandedKey] = useState<string | null>(highlightKey);
   const [launchTarget, setLaunchTarget] = useState<WorkflowMeta | null>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
 
   const addRun = useWorkflowStore((s) => s.addRun);
   const setModalOpen = useWorkflowStore((s) => s.setModalOpen);
@@ -54,7 +76,15 @@ function WorkflowsPageContent() {
     staleTime: 5 * 60 * 1000, // 5 minutes — registry rarely changes
   });
 
-  const workflows = registry?.items ?? [];
+  const workflows = useMemo(() => registry?.items ?? [], [registry]);
+  const areas = useMemo(() => workflowAreas(workflows), [workflows]);
+  const groups = useMemo(
+    () => groupWorkflows(filterWorkflows(workflows, filter)),
+    [workflows, filter]
+  );
+  const terms = useMemo(() => searchTerms(filter.query), [filter.query]);
+  const shown = groups.reduce((n, group) => n + group.workflows.length, 0);
+  const isFiltered = filter.query.trim() !== '' || filter.kind !== 'all' || filter.area !== null;
 
   const linkedWorkflow = linkedLaunch && !linkHandled ? workflows.find((wf) => wf.key === REGISTRY_REPORTS_WORKFLOW) : undefined;
   if (linkedWorkflow) {
@@ -67,37 +97,44 @@ function WorkflowsPageContent() {
     setLaunchTarget(null);
   };
 
-  // Extract all unique tags with counts
-  const { allTags, tagCounts } = useMemo(() => {
-    const counts: Record<string, number> = {};
-    workflows.forEach((wf) => {
-      wf.tags.forEach((tag) => {
-        counts[tag] = (counts[tag] || 0) + 1;
-      });
+  // A link from global search names one workflow: open it and bring it into view.
+  const loaded = workflows.length > 0;
+  useEffect(() => {
+    if (!highlightKey || !loaded) return;
+    setFilter(NO_FILTER);
+    setExpandedKey(highlightKey);
+    const frame = requestAnimationFrame(() => {
+      document
+        .getElementById(`workflow-${highlightKey}`)
+        ?.scrollIntoView({ block: 'center', behavior: 'smooth' });
     });
-    return {
-      allTags: Object.keys(counts).sort(),
-      tagCounts: counts,
+    return () => cancelAnimationFrame(frame);
+  }, [highlightKey, loaded]);
+
+  // "/" moves to the search box, unless the user is already typing somewhere.
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== '/' || e.metaKey || e.ctrlKey || e.altKey) return;
+      const target = e.target as HTMLElement | null;
+      if (target?.closest('input, textarea, select, [contenteditable="true"], [role="dialog"]')) {
+        return;
+      }
+      e.preventDefault();
+      searchRef.current?.focus();
+      searchRef.current?.select();
     };
-  }, [workflows]);
-
-  // Filter workflows by selected tags (OR logic)
-  const filteredWorkflows = useMemo(() => {
-    if (selectedTags.length === 0) return workflows;
-    return workflows.filter((wf) =>
-      wf.tags.some((tag) => selectedTags.includes(tag))
-    );
-  }, [workflows, selectedTags]);
-
-  const handleTagToggle = (tag: string) => {
-    setSelectedTags((prev) =>
-      prev.includes(tag) ? prev.filter((t) => t !== tag) : [...prev, tag]
-    );
-  };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
 
   const handleLaunched = (run: WorkflowRun) => {
     addRun(run);
     setModalOpen(true);
+  };
+
+  const launchFirst = () => {
+    const first = groups[0]?.workflows[0];
+    if (first && filter.query.trim() !== '') setLaunchTarget(first);
   };
 
   return (
@@ -112,22 +149,11 @@ function WorkflowsPageContent() {
             <div>
               <h1 className="text-2xl font-bold tracking-tight">Workflow Launchpad</h1>
               <p className="text-sm text-muted-foreground">
-                Launch, monitor, and manage Temporal workflows
+                Find a workflow, read what it does, and start it
               </p>
             </div>
           </div>
         </div>
-
-        {/* Tag Filters */}
-        {allTags.length > 0 && (
-          <WorkflowTagFilter
-            allTags={allTags}
-            selectedTags={selectedTags}
-            onTagToggle={handleTagToggle}
-            onClearAll={() => setSelectedTags([])}
-            tagCounts={tagCounts}
-          />
-        )}
 
         {/* Loading State */}
         {isLoading && (
@@ -136,34 +162,66 @@ function WorkflowsPageContent() {
           </div>
         )}
 
-        {/* Workflow Grid */}
-        {!isLoading && filteredWorkflows.length > 0 && (
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-            {filteredWorkflows.map((wf) => (
-              <div
-                key={wf.key}
-                className={
-                  highlightKey === wf.key
-                    ? 'rounded-lg ring-2 ring-primary ring-offset-2 ring-offset-background transition-all'
-                    : ''
-                }
-              >
-                <WorkflowCard
-                  workflow={wf}
-                  onLaunch={setLaunchTarget}
-                />
-              </div>
-            ))}
-          </div>
-        )}
+        {!isLoading && workflows.length > 0 && (
+          <>
+            <WorkflowFilters
+              ref={searchRef}
+              filter={filter}
+              onChange={setFilter}
+              areas={areas}
+              onSubmit={launchFirst}
+            />
 
-        {/* Empty filtered state */}
-        {!isLoading && filteredWorkflows.length === 0 && workflows.length > 0 && (
-          <div className="rounded-lg border border-dashed p-8 text-center">
-            <p className="text-sm text-muted-foreground">
-              No workflows match the selected filters.
+            <p className="text-xs text-muted-foreground" role="status">
+              {isFiltered
+                ? `${shown} of ${workflows.length} workflows`
+                : `${workflows.length} workflows`}
+              {filter.query.trim() !== '' && shown > 0 && ' · Enter opens the first one to launch'}
             </p>
-          </div>
+
+            {groups.map((group) => (
+              <section key={group.kind} aria-labelledby={`workflows-${group.kind}`}>
+                <div className="mb-2 flex items-baseline gap-2">
+                  <h2 id={`workflows-${group.kind}`} className="text-sm font-semibold">
+                    {GROUP_HEADINGS[group.kind]}
+                    <span className="ml-1.5 font-normal tabular-nums text-muted-foreground">
+                      {group.workflows.length}
+                    </span>
+                  </h2>
+                  <p className="text-xs text-muted-foreground">{GROUP_HINTS[group.kind]}</p>
+                </div>
+                <ul className="overflow-hidden rounded-lg border bg-card">
+                  {group.workflows.map((wf) => (
+                    <WorkflowRow
+                      key={wf.key}
+                      workflow={wf}
+                      terms={terms}
+                      expanded={expandedKey === wf.key}
+                      onToggle={(key) => setExpandedKey((open) => (open === key ? null : key))}
+                      onLaunch={setLaunchTarget}
+                    />
+                  ))}
+                </ul>
+              </section>
+            ))}
+
+            {/* Nothing matches the search or filters */}
+            {shown === 0 && (
+              <div className="rounded-lg border border-dashed p-8 text-center">
+                <p className="text-sm text-muted-foreground">
+                  No workflow matches your search and filters.
+                </p>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="mt-3"
+                  onClick={() => setFilter(NO_FILTER)}
+                >
+                  Clear search and filters
+                </Button>
+              </div>
+            )}
+          </>
         )}
 
         {/* Empty state (no workflows at all) */}

@@ -48,6 +48,50 @@ func TestProvisionFromDirectory(t *testing.T) {
 		assert.Nil(t, got.PostalInfo[1])
 	})
 
+	t.Run("a bare hostname is sent as an http URL", func(t *testing.T) {
+		for _, c := range []struct{ in, want string }{
+			{"whois.example.com", "http://whois.example.com"},
+			{" www.example.com ", "http://www.example.com"},
+			{"https://example.com/", "https://example.com/"},
+			{"", ""},
+		} {
+			srv, got := provisionServer(t, http.StatusCreated, `{"ClID":"1234-example"}`)
+			_, _, err := provisionFromDirectory(srv.Client(), srv.URL, "Bearer t", 1234, "abuse@example.com", "", c.in, depositPostal)
+			require.NoError(t, err)
+			assert.Equal(t, c.want, got.URL, c.in)
+		}
+	})
+
+	t.Run("an int address that is not ASCII is sent as loc", func(t *testing.T) {
+		srv, got := provisionServer(t, http.StatusCreated, `{"ClID":"1234-example"}`)
+		_, note, err := provisionFromDirectory(srv.Client(), srv.URL, "Bearer t", 1234, "abuse@example.com", "", "",
+			[]UnmappedRegistrarPostalInfo{{Type: "int", Street1: "Kaiserstraße 172", City: "St. Ingbert", CountryCode: "DE"}})
+		require.NoError(t, err)
+		assert.Empty(t, note)
+		require.NotNil(t, got.PostalInfo[0])
+		assert.Equal(t, "loc", got.PostalInfo[0].Type)
+		assert.Equal(t, "Kaiserstraße 172", got.PostalInfo[0].Address.Street1)
+		assert.Nil(t, got.PostalInfo[1])
+	})
+
+	t.Run("one address of each type is sent, and the deposit's own loc address before a retyped one", func(t *testing.T) {
+		srv, got := provisionServer(t, http.StatusCreated, `{"ClID":"1234-example"}`)
+		_, _, err := provisionFromDirectory(srv.Client(), srv.URL, "Bearer t", 1234, "abuse@example.com", "", "",
+			[]UnmappedRegistrarPostalInfo{
+				{Type: "int", Street1: "Kaiserstraße 172", City: "St. Ingbert", CountryCode: "DE"},
+				{Type: "LOC", Street1: "Kaiserstraße 174", City: "St. Ingbert", CountryCode: "DE"},
+				{Type: "int", Street1: "1 Main St", City: "Amsterdam", CountryCode: "NL"},
+				{Type: "int", Street1: "2 Main St", City: "Amsterdam", CountryCode: "NL"},
+			})
+		require.NoError(t, err)
+		require.NotNil(t, got.PostalInfo[0])
+		require.NotNil(t, got.PostalInfo[1])
+		assert.Equal(t, "int", got.PostalInfo[0].Type)
+		assert.Equal(t, "1 Main St", got.PostalInfo[0].Address.Street1)
+		assert.Equal(t, "loc", got.PostalInfo[1].Type)
+		assert.Equal(t, "Kaiserstraße 174", got.PostalInfo[1].Address.Street1)
+	})
+
 	t.Run("a registrar that exists by now is returned", func(t *testing.T) {
 		srv, _ := provisionServer(t, http.StatusOK, `{"ClID":"1234-example"}`)
 		clid, _, err := provisionFromDirectory(srv.Client(), srv.URL, "Bearer t", 1234, "abuse@example.com", "", "", depositPostal)
