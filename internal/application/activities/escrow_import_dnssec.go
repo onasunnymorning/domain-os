@@ -21,18 +21,19 @@ const qaRuleDSRecordsStaged = "ds_records_staged"
 // left alone. A staged database lacks the table when it was built before DS
 // records were staged, and one already in storage is reused as it is. The
 // staged database cannot say whether the deposit has signed domains, so this
-// warns and does not fail the gate.
+// warns and does not fail the gate, where the transfers check, which can
+// count the pendingTransfer domains it would lose, fails it.
 func checkStagedDSRecords(db *sql.DB, summary map[string]int64) (QACheck, error) {
 	check := QACheck{
 		Rule:        qaRuleDSRecordsStaged,
 		Description: "The staging database holds the deposit's DS records, so signed domains are imported with them",
 		Severity:    dataqa.SeverityWarning,
 	}
-	var tables int
-	if err := db.QueryRow(`SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = ?`, services.StagedDSRecordsTable).Scan(&tables); err != nil {
+	staged, err := stagedHasTable(db, services.StagedDSRecordsTable)
+	if err != nil {
 		return check, fmt.Errorf("look for staged DS records: %w", err)
 	}
-	if tables == 0 {
+	if !staged {
 		check.Message = "The staging database holds no DNSSEC data: every domain would be imported without DS records, and DS records already stored would be left as they are. If the deposit has signed domains, build the staging database again"
 		return check, nil
 	}

@@ -103,6 +103,26 @@ func TestStageMappedTable_MapsBothRegistrarsOfATransfer(t *testing.T) {
 	}, got)
 }
 
+// checkTransfers runs the gate's two transfer checks: the registrars check,
+// then the pending-transfers check.
+func checkTransfers(t *testing.T, db *sql.DB, summary map[string]int64) (mapped, imported QACheck) {
+	t.Helper()
+	checks, err := checkPendingTransfers(db, summary)
+	require.NoError(t, err)
+	require.Len(t, checks, 2)
+	require.Equal(t, qaRuleTransferRegistrars, checks[0].Rule)
+	require.Equal(t, qaRulePendingTransfers, checks[1].Rule)
+	return checks[0], checks[1]
+}
+
+func gatePasses(checks ...QACheck) bool {
+	report := dataqa.NewQAReport("escrow-staging", "k", nil)
+	for _, c := range checks {
+		report.AddCheck(c)
+	}
+	return report.Passed
+}
+
 func TestCheckPendingTransfers(t *testing.T) {
 	t.Run("no domain is pendingTransfer", func(t *testing.T) {
 		db := stagedForTransferChecks(t, false)
@@ -110,24 +130,24 @@ func TestCheckPendingTransfers(t *testing.T) {
 		addTransfer(t, db, "a.example", "serverApproved", "losing", "gaining")
 		summary := map[string]int64{}
 
-		check, err := checkPendingTransfers(db, summary)
-		require.NoError(t, err)
+		mapped, imported := checkTransfers(t, db, summary)
 
-		assert.Equal(t, qaRulePendingTransfers, check.Rule)
-		assert.Equal(t, dataqa.SeverityError, check.Severity)
-		assert.True(t, check.Passed, check.Message)
-		assert.Zero(t, check.AffectedCount)
-		assert.Nil(t, check.SampledItems)
+		assert.Equal(t, dataqa.SeverityError, mapped.Severity)
+		assert.Equal(t, dataqa.SeverityWarning, imported.Severity)
+		assert.True(t, mapped.Passed, mapped.Message)
+		assert.True(t, imported.Passed, imported.Message)
+		assert.Zero(t, imported.AffectedCount)
+		assert.Nil(t, imported.SampledItems)
 		assert.Equal(t, map[string]int64{
 			"domains_pending_transfer": 0, "transfers": 1, "transfers_pending": 0, "transfers_imported": 0,
 			"transfers_status_serverApproved": 1,
 		}, summary)
 	})
 
-	// The shape of the deposit this check was written for: every
+	// The shape of the deposit these checks were written for: every
 	// pendingTransfer domain has a pending transfer block, with both
-	// registrars mapped, and the import loads none of them.
-	t.Run("every pendingTransfer domain has a block and none is imported", func(t *testing.T) {
+	// registrars mapped. All of them are imported.
+	t.Run("every pendingTransfer domain has an importable block", func(t *testing.T) {
 		db := stagedForTransferChecks(t, false)
 		const n = 60
 		for i := 0; i < n; i++ {
@@ -138,11 +158,11 @@ func TestCheckPendingTransfers(t *testing.T) {
 		addDomain(t, db, "quiet.example", "losing", "ok")
 		summary := map[string]int64{}
 
-		check, err := checkPendingTransfers(db, summary)
-		require.NoError(t, err)
+		mapped, imported := checkTransfers(t, db, summary)
 
-		assert.False(t, check.Passed, "a pendingTransfer domain with no transfer record must block ingestion")
-		assert.Equal(t, n, check.AffectedCount)
+		assert.True(t, mapped.Passed, mapped.Message)
+		assert.True(t, imported.Passed, imported.Message)
+		assert.Zero(t, imported.AffectedCount)
 		assert.Equal(t, map[string]int64{
 			"domains_pending_transfer":                  n,
 			"transfer_rows":                             n,
@@ -151,26 +171,19 @@ func TestCheckPendingTransfers(t *testing.T) {
 			"pending_rows_without_domain_status":        0,
 			"pending_rows_with_unmapped_registrar":      0,
 			"pending_rows_acting_registrar_not_sponsor": 0,
-			"transfers_imported":                        0,
-		}, check.Detail)
+			"transfers_imported":                        n,
+			"pending_transfer_statuses_dropped":         0,
+		}, imported.Detail)
 		assert.Equal(t, map[string]int64{
-			"domains_pending_transfer": n, "transfers": n, "transfers_pending": n, "transfers_imported": 0,
+			"domains_pending_transfer": n, "transfers": n, "transfers_pending": n, "transfers_imported": n,
 			"transfers_status_pending": n,
 		}, summary)
-		assert.Contains(t, check.Message, "60 domain(s) are pendingTransfer and the import loads no transfer records")
-		samples := check.SampledItems.([]map[string]string)
-		assert.Len(t, samples, dataqa.MaxSampledItems)
-		assert.Equal(t, map[string]string{
-			"domain": "moving00.example", "transferInDeposit": "pending",
-			"requestingRegistrar": "gaining", "actingRegistrar": "losing", "actionDate": "2026-03-06T10:00:00Z",
-		}, samples[0])
-
-		report := dataqa.NewQAReport("escrow-staging", "k", nil)
-		report.AddCheck(check)
-		assert.False(t, report.Passed)
+		assert.True(t, gatePasses(mapped, imported))
 	})
 
-	t.Run("what the deposit cannot account for is counted", func(t *testing.T) {
+	// The deposit cannot be made to say more than it does: these domains are
+	// imported without the status, which is a warning with the domains listed.
+	t.Run("a pendingTransfer domain with no importable transfer is a warning", func(t *testing.T) {
 		db := stagedForTransferChecks(t, false)
 		addDomain(t, db, "fine.example", "losing", "pendingTransfer")
 		addTransfer(t, db, "fine.example", "pending", "gaining", "losing")
@@ -183,55 +196,120 @@ func TestCheckPendingTransfers(t *testing.T) {
 		addDomain(t, db, "nostatus.example", "losing", "ok")
 		addTransfer(t, db, "nostatus.example", "pending", "gaining", "losing")
 		addTransfer(t, db, "gone.example", "pending", "gaining", "losing")
-		// A requesting registrar that is not mapped.
-		addDomain(t, db, "unmapped.example", "losing", "pendingTransfer")
-		addTransfer(t, db, "unmapped.example", "pending", "E9", "losing")
 		// An acting registrar that is not the sponsor.
 		addDomain(t, db, "wrongactor.example", "losing", "pendingTransfer")
 		addTransfer(t, db, "wrongactor.example", "pending", "gaining", "gaining")
 
-		check, err := checkPendingTransfers(db, map[string]int64{})
-		require.NoError(t, err)
+		mapped, imported := checkTransfers(t, db, map[string]int64{})
 
-		assert.False(t, check.Passed)
-		assert.Equal(t, 5, check.AffectedCount)
+		assert.True(t, mapped.Passed, mapped.Message)
+		assert.False(t, imported.Passed)
+		assert.Equal(t, dataqa.SeverityWarning, imported.Severity)
+		assert.Equal(t, 3, imported.AffectedCount)
 		assert.Equal(t, map[string]int64{
-			"domains_pending_transfer":                  5,
-			"transfer_rows":                             6,
-			"pending_transfer_rows":                     5,
+			"domains_pending_transfer":                  4,
+			"transfer_rows":                             5,
+			"pending_transfer_rows":                     4,
 			"pending_domains_without_transfer_row":      2,
 			"pending_rows_without_domain_status":        2,
-			"pending_rows_with_unmapped_registrar":      1,
+			"pending_rows_with_unmapped_registrar":      0,
 			"pending_rows_acting_registrar_not_sponsor": 1,
-			"transfers_imported":                        0,
-		}, check.Detail)
-		samples := check.SampledItems.([]map[string]string)
-		require.Len(t, samples, 5)
-		assert.Equal(t, map[string]string{"domain": "answered.example", "transferInDeposit": "none"}, samples[0], "domains with no pending block come first")
-		assert.Equal(t, map[string]string{"domain": "norow.example", "transferInDeposit": "none"}, samples[1])
+			"transfers_imported":                        1,
+			"pending_transfer_statuses_dropped":         3,
+		}, imported.Detail)
+		assert.Equal(t, []map[string]string{
+			{"domain": "answered.example", "transferInDeposit": "none"},
+			{"domain": "norow.example", "transferInDeposit": "none"},
+			{"domain": "wrongactor.example", "transferInDeposit": "pending", "requestingRegistrar": "gaining", "actingRegistrar": "gaining", "actionDate": "2026-03-06T10:00:00Z"},
+		}, imported.SampledItems, "domains with no pending block come first; the importable one is not listed")
+		assert.True(t, gatePasses(mapped, imported), "a warning does not close the gate")
 	})
 
-	t.Run("a staging database with no transfers table", func(t *testing.T) {
+	t.Run("a pending block for a domain without the status is a warning too", func(t *testing.T) {
+		db := stagedForTransferChecks(t, false)
+		addDomain(t, db, "nostatus.example", "losing", "ok")
+		addTransfer(t, db, "nostatus.example", "pending", "gaining", "losing")
+
+		_, imported := checkTransfers(t, db, map[string]int64{})
+
+		assert.False(t, imported.Passed)
+		assert.Zero(t, imported.AffectedCount)
+		assert.Contains(t, imported.Message, "1 pending block(s) are for a domain that is not pendingTransfer")
+	})
+
+	t.Run("a pending transfer naming an unmapped registrar closes the gate", func(t *testing.T) {
+		db := stagedForTransferChecks(t, false)
+		addDomain(t, db, "fine.example", "losing", "pendingTransfer")
+		addTransfer(t, db, "fine.example", "pending", "gaining", "losing")
+		addDomain(t, db, "unmapped.example", "losing", "pendingTransfer")
+		addTransfer(t, db, "unmapped.example", "pending", "E9", "losing")
+
+		mapped, imported := checkTransfers(t, db, map[string]int64{})
+
+		assert.False(t, mapped.Passed)
+		assert.Equal(t, 1, mapped.AffectedCount)
+		assert.Equal(t, []map[string]string{{"domain": "unmapped.example", "requestingRegistrar": "E9", "actingRegistrar": "losing"}}, mapped.SampledItems)
+		assert.Equal(t, 1, imported.AffectedCount, "and its domain would lose the status")
+		assert.False(t, gatePasses(mapped, imported))
+	})
+
+	t.Run("a staging database with no transfers table closes the gate", func(t *testing.T) {
 		db := stagedForTransferChecks(t, true)
 		addDomain(t, db, "moving.example", "losing", "pendingTransfer")
 		summary := map[string]int64{}
 
-		check, err := checkPendingTransfers(db, summary)
-		require.NoError(t, err)
+		mapped, imported := checkTransfers(t, db, summary)
 
-		assert.False(t, check.Passed)
-		assert.Equal(t, 1, check.AffectedCount)
-		assert.Contains(t, check.Message, "The staging database holds no transfer data")
-		assert.Equal(t, int64(1), check.Detail.(map[string]int64)["pending_domains_without_transfer_row"])
+		assert.True(t, mapped.Passed)
+		assert.False(t, imported.Passed)
+		assert.Equal(t, dataqa.SeverityError, imported.Severity)
+		assert.Equal(t, 1, imported.AffectedCount)
+		assert.Contains(t, imported.Message, "the staging database holds no transfer data")
 		assert.Equal(t, map[string]int64{"domains_pending_transfer": 1, "transfers": 0, "transfers_pending": 0, "transfers_imported": 0}, summary)
-		assert.Equal(t, []map[string]string{{"domain": "moving.example", "transferInDeposit": "none"}}, check.SampledItems)
+		assert.Equal(t, []map[string]string{{"domain": "moving.example", "transferInDeposit": "none"}}, imported.SampledItems)
+		assert.False(t, gatePasses(mapped, imported))
 	})
 
 	t.Run("no pendingTransfer domain and no table passes", func(t *testing.T) {
 		db := stagedForTransferChecks(t, true)
 		addDomain(t, db, "quiet.example", "losing", "ok")
-		check, err := checkPendingTransfers(db, map[string]int64{})
-		require.NoError(t, err)
-		assert.True(t, check.Passed, check.Message)
+		mapped, imported := checkTransfers(t, db, map[string]int64{})
+		assert.True(t, gatePasses(mapped, imported))
+		assert.True(t, imported.Passed, imported.Message)
 	})
+}
+
+// A registrar that holds nothing in the deposit and has asked for a transfer
+// still pending is resolved like one that sponsors a domain: the import is
+// about to name it as the gaining registrar (ADR 0028).
+func TestRegistrarObjectCountsQuery_CountsPendingTransferRequests(t *testing.T) {
+	db, _ := setupResolveRegistrarsDB(t)
+	defer db.Close()
+	_, err := db.Exec(`ALTER TABLE registrars ADD COLUMN email TEXT; ALTER TABLE registrars ADD COLUMN voice TEXT; ALTER TABLE registrars ADD COLUMN url TEXT;
+		INSERT INTO registrars (id, name, gurid) VALUES ('E1', 'Gaining Only', 9001), ('E2', 'Sponsor', 9002), ('E3', 'Idle', 9003);
+		INSERT INTO domains (name, clID) VALUES ('moving.example', 'E2'), ('old.example', 'E2')`)
+	require.NoError(t, err)
+
+	counts := func(transfersStaged bool) map[string][2]int {
+		t.Helper()
+		rows, err := db.Query(registrarObjectCountsQuery(transfersStaged))
+		require.NoError(t, err)
+		defer rows.Close()
+		out := map[string][2]int{}
+		for rows.Next() {
+			var id, name, email, voice, url string
+			var gurid, domains, hosts, contacts, transfers int
+			require.NoError(t, rows.Scan(&id, &name, &gurid, &domains, &hosts, &contacts, &transfers, &email, &voice, &url))
+			out[id] = [2]int{domains, transfers}
+		}
+		return out
+	}
+
+	assert.Equal(t, map[string][2]int{"E1": {0, 0}, "E2": {2, 0}, "E3": {0, 0}}, counts(false), "a staging database with no transfers table")
+
+	_, err = db.Exec(stagedTransfersDDL)
+	require.NoError(t, err)
+	addTransfer(t, db, "moving.example", "pending", "E1", "E2")
+	addTransfer(t, db, "old.example", "clientApproved", "E3", "E2") // answered: E3 gains nothing more
+	assert.Equal(t, map[string][2]int{"E1": {0, 1}, "E2": {2, 0}, "E3": {0, 0}}, counts(true))
 }

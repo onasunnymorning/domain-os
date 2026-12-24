@@ -99,6 +99,8 @@ export interface UnmappedRegistrar {
   domainCount: number;
   hostCount: number;
   contactCount: number;
+  /** Pending transfers the registrar requested: it is their gaining registrar. */
+  pendingTransfers?: number;
   // Suggestion fields — pre-populated from escrow data, operator can override
   suggestedEmail?: string;
   suggestedVoice?: string;
@@ -652,10 +654,10 @@ export function RegistrarOverrideForm({
 
   // Partition: registrars with objects vs empty ones
   const withObjects = unmappedRegistrars.filter(
-    (r) => r.domainCount > 0 || r.hostCount > 0
+    (r) => r.domainCount > 0 || r.hostCount > 0 || (r.pendingTransfers ?? 0) > 0
   );
   const emptyRegistrars = unmappedRegistrars.filter(
-    (r) => r.domainCount === 0 && r.hostCount === 0
+    (r) => r.domainCount === 0 && r.hostCount === 0 && (r.pendingTransfers ?? 0) === 0
   );
 
   const overrideCount = Object.keys(overrides).length;
