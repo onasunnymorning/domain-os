@@ -39,7 +39,7 @@ func checkStagedContactPostalInfo(db *sql.DB, summary map[string]int64) (QACheck
 		return check, nil
 	}
 	var records, contacts, without int64
-	if err := db.QueryRow(`SELECT COUNT(*), COUNT(DISTINCT contact_id) FROM ` + services.StagedContactPostalInfoTable).Scan(&records, &contacts); err != nil {
+	if err := db.QueryRow(`SELECT COUNT(*), COUNT(DISTINCT contact_id) FROM `+services.StagedContactPostalInfoTable).Scan(&records, &contacts); err != nil {
 		return check, fmt.Errorf("count staged contact postal info: %w", err)
 	}
 	if err := db.QueryRow(`SELECT COUNT(*) FROM contacts c WHERE NOT EXISTS (SELECT 1 FROM ` + services.StagedContactPostalInfoTable + ` p WHERE p.contact_id = c.id)`).Scan(&without); err != nil {
