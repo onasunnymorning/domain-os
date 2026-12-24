@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/onasunnymorning/domain-os/internal/application/dataqa"
+	"github.com/onasunnymorning/domain-os/pkg/domain/entities"
 )
 
 // The escrow import and registrars that are not on the platform yet (ADR
@@ -95,6 +96,66 @@ type provisionAddress struct {
 	CC      string `json:"CC"`
 }
 
+// depositURL is the deposit's URL for a registrar as the admin API takes
+// it. Deposits often carry a bare hostname ("www.example.com"); it gets
+// http:// in front, which is what RDERegistrar.ToEntity does with one.
+func depositURL(url string) string {
+	url = strings.TrimSpace(url)
+	if url == "" || strings.Contains(url, "://") {
+		return url
+	}
+	return "http://" + url
+}
+
+// depositPostalInfo is the addresses the deposit holds for a registrar as
+// the admin API takes them: at most one of each type, "int" first, and only
+// those with a city and a country. An "int" address is ASCII by definition
+// (RFC 5733); a deposit that puts "Kaiserstraße" in one has a localised
+// address under the wrong type, so it is sent as "loc" and not refused,
+// unless the deposit holds a "loc" address of its own, which is then the one
+// that is sent.
+func depositPostalInfo(postal []UnmappedRegistrarPostalInfo) (out [2]*provisionPostal, n int) {
+	var intl, loc, retyped *provisionPostal
+	for _, pi := range postal {
+		if strings.TrimSpace(pi.City) == "" || strings.TrimSpace(pi.CountryCode) == "" {
+			continue
+		}
+		address := provisionAddress{Street1: pi.Street1, City: pi.City, SP: pi.StateProvince, PC: pi.PostalCode, CC: pi.CountryCode}
+		switch {
+		case strings.EqualFold(strings.TrimSpace(pi.Type), "loc"):
+			if loc == nil {
+				loc = &provisionPostal{Type: "loc", Address: address}
+			}
+		case !addressIsASCII(pi):
+			if retyped == nil {
+				retyped = &provisionPostal{Type: "loc", Address: address}
+			}
+		case intl == nil:
+			intl = &provisionPostal{Type: "int", Address: address}
+		}
+	}
+	if loc == nil {
+		loc = retyped
+	}
+	for _, pi := range []*provisionPostal{intl, loc} {
+		if pi != nil {
+			out[n] = pi
+			n++
+		}
+	}
+	return out, n
+}
+
+// addressIsASCII says whether every part of the address that is sent is ASCII.
+func addressIsASCII(pi UnmappedRegistrarPostalInfo) bool {
+	for _, s := range []string{pi.Street1, pi.City, pi.StateProvince, pi.PostalCode, pi.CountryCode} {
+		if !entities.IsASCII(s) {
+			return false
+		}
+	}
+	return true
+}
+
 // provisionFromDirectory asks the admin API to provision the registrar with
 // this IANA ID, with the contact details the deposit holds for it. It
 // returns the registrar's ClID, or a note saying why there is none: the ID
@@ -102,17 +163,9 @@ type provisionAddress struct {
 // refused. A note is for the operator; only a failure to reach the API or an
 // answer it should never give is an error.
 func provisionFromDirectory(client *http.Client, baseURL, token string, gurID int, email, voice, url string, postal []UnmappedRegistrarPostalInfo) (clid, note string, err error) {
-	body := provisionBody{GurID: gurID, Email: strings.TrimSpace(email), Voice: strings.TrimSpace(voice), URL: strings.TrimSpace(url)}
+	body := provisionBody{GurID: gurID, Email: strings.TrimSpace(email), Voice: strings.TrimSpace(voice), URL: depositURL(url)}
 	n := 0
-	for _, pi := range postal {
-		if n == len(body.PostalInfo) || strings.TrimSpace(pi.City) == "" || strings.TrimSpace(pi.CountryCode) == "" {
-			continue
-		}
-		body.PostalInfo[n] = &provisionPostal{Type: pi.Type, Address: provisionAddress{
-			Street1: pi.Street1, City: pi.City, SP: pi.StateProvince, PC: pi.PostalCode, CC: pi.CountryCode,
-		}}
-		n++
-	}
+	body.PostalInfo, n = depositPostalInfo(postal)
 	if body.Email == "" || n == 0 {
 		return "", "not provisioned: the deposit holds no email or no address with a city and country for it", nil
 	}

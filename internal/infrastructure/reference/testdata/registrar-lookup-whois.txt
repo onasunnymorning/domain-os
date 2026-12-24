@@ -1,0 +1,23 @@
+   Registrar: Gandi SAS
+   Street: Gandi SAS 63-65 boulevard Massena
+   City: Paris
+   State/Province: France
+   Postal Code: F-75013
+   Country: FR
+   Phone Number: +3.3170377880
+   Fax Number: +3.3143731851
+   Email: reg.verisign-admin@gandi.net
+   Registrar WHOIS Server: whois.gandi.net
+   Registrar URL: www.gandi.net
+   Admin Contact: An Invented Person
+   Phone Number: +1.5550100
+   Email: person@registrar.example
+   Technical Contact: Another Invented Person
+   Phone Number: +1.5550101
+   Fax Number: +1.5550102
+   Email: noc@registrar.example
+>>> Last update of whois database: 2026-12-24T12:46:54Z <<<
+
+NOTICE: The expiration date displayed in this record is the date the
+registrar's sponsorship of the domain name registration in the registry is
+currently set to expire. Registrar: not a record

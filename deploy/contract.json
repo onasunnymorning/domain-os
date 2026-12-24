@@ -1,6 +1,6 @@
 {
   "schema_version": "4",
-  "generated": "2026-12-24T01:50:58Z",
+  "generated": "2026-12-24T13:18:44Z",
   "services": {
     "admin-api": {
       "image": "gprins/domain-os-api",
@@ -1435,6 +1435,21 @@
             "name": "ICANN_REGISTRARS_URL",
             "default": "https://www.icann.org/en/contracted-parties/accredited-registrars/list-of-accredited-registrars/csvdownload",
             "description": "Where ICANN's site exports its list of accredited registrars as CSV: each registrar's country, public contact and website (public). It only suggests what to fill in when a registrar is onboarded. It is asked at most once a day whatever REFERENCE_REFRESH_INTERVAL says. Set to off to disable the source: onboarding then offers nothing from it"
+          },
+          {
+            "name": "REGISTRAR_LOOKUP_RDAP",
+            "default": "on",
+            "description": "Whether a registrar lookup may ask RDAP services for a registrar's own domain: the registry's, as IANA's bootstrap file names it, and the registrar's own, as IANA's registrar list names it (public). These addresses are IANA's and not configured here; the worker asks them over https, directly and never through a proxy, and connects only to public addresses. Set to off to ask neither; a value that is neither on nor off is taken as off"
+          },
+          {
+            "name": "REGISTRAR_LOOKUP_WHOIS_SERVER",
+            "default": "whois.verisign-grs.com:43",
+            "description": "The registry WHOIS service a registrar lookup asks for a registrar's record by name, as host or host:port (public). The default is Verisign's for .com and .net, which gives a registrar's address; an answer found by name is never treated as verified. Set to off to disable it"
+          },
+          {
+            "name": "REGISTRAR_LOOKUP_INTERVAL",
+            "default": "168h",
+            "description": "How old a registrar's stored lookup may get before it is asked for again (Go duration, at least 24h). A lookup is made only when an administrator asks for one; whatever this says, one registrar is not looked up twice within an hour"
           },
           {
             "name": "ICANN_SPEC5_URL",

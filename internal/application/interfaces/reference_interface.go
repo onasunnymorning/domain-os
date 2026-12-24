@@ -48,6 +48,28 @@ type ReferenceFetcher interface {
 	RootRDAPSource() string
 }
 
+// RegistrarLookupFetcher asks the public services about one registrar (ADR
+// 0027, "What is asked about one registrar"). *reference.RegistrarLookups
+// satisfies it; tests use a fake. Each method is one request, which the
+// caller paces, and returns the answer as the service gave it: the caller
+// names the service and entities.NewRegistrarLookupAnswer decides what the
+// answer is worth.
+type RegistrarLookupFetcher interface {
+	// Enabled reports whether the installation lets a lookup ask this
+	// service (one of entities.RegistrarLookupSources).
+	Enabled(source string) bool
+	// FetchRegistrarFromRDAP asks the RDAP service at base for domain's
+	// record and returns what it says about the sponsoring registrar.
+	// entities.ErrReferenceNotFound when the service has no such domain or
+	// the record names no registrar; entities.ErrRegistrarLookupAddress
+	// when base is not an address the worker may ask.
+	FetchRegistrarFromRDAP(ctx context.Context, base, domain string) (*entities.RegistrarLookupAnswer, error)
+	// FetchRegistrarFromWHOIS asks the registry WHOIS service for its
+	// record of the registrar with this name. entities.ErrReferenceNotFound
+	// when it has none, or more than one.
+	FetchRegistrarFromWHOIS(ctx context.Context, name string) (*entities.RegistrarLookupAnswer, error)
+}
+
 // ReferenceService keeps the reference data fresh and answers from it. The
 // refresh workflow and the admin API both go through it. What it returns
 // suggests and never decides (ADR 0027 decision 2).
@@ -91,6 +113,18 @@ type ReferenceService interface {
 	// an error: its facts are nil. entities.ErrReferenceEntryInvalid when
 	// the ID is not positive.
 	LookupRegistrar(ctx context.Context, gurID int) (*entities.RegistrarReference, error)
+	// RefreshRegistrarLookup asks the public services about one registrar
+	// and stores what they say, in place of the lookup stored for it. It is
+	// for the worker: it makes outbound requests, one at a time and a second
+	// apart, and is never called on a request path. A lookup that is not due
+	// (entities.RegistrarLookup.DueAt) is left alone and reported as
+	// skipped; force asks for one that is not due and still waits out
+	// entities.RegistrarLookupSpacing. A service that fails does not fail
+	// the lookup: its answer says so, and what it said before stands.
+	// entities.ErrReferenceEntryInvalid when the ID is not positive,
+	// entities.ErrReferenceRegistrarUnknown when IANA's list has no such
+	// registrar.
+	RefreshRegistrarLookup(ctx context.Context, gurID int, force bool) (*queries.RegistrarLookupRefresh, error)
 	// SearchOperators returns one page of the organisations the sources
 	// know, by name, with one item past the page size when there is a next
 	// page: contracted operators, and applicants of the 2026 round marked

@@ -200,3 +200,48 @@ func TestParseRegistryReportsContact(t *testing.T) {
 	assert.NoError(t, err)
 	assert.Equal(t, "https://registry.example/about-our-bot", contact)
 }
+
+func TestLoadReference_RegistrarLookup(t *testing.T) {
+	for _, name := range []string{"REGISTRAR_LOOKUP_RDAP", "REGISTRAR_LOOKUP_WHOIS_SERVER", "REGISTRAR_LOOKUP_INTERVAL"} {
+		t.Setenv(name, "")
+	}
+	cfg, err := LoadReference()
+	require.NoError(t, err)
+	assert.True(t, cfg.RegistrarLookupRDAP)
+	assert.Equal(t, "whois.verisign-grs.com:43", cfg.RegistrarLookupWHOISServer)
+	assert.Equal(t, 7*24*time.Hour, cfg.RegistrarLookupInterval)
+
+	t.Setenv("REGISTRAR_LOOKUP_RDAP", "OFF")
+	t.Setenv("REGISTRAR_LOOKUP_WHOIS_SERVER", "off")
+	t.Setenv("REGISTRAR_LOOKUP_INTERVAL", "48h")
+	cfg, err = LoadReference()
+	require.NoError(t, err)
+	assert.False(t, cfg.RegistrarLookupRDAP)
+	assert.Empty(t, cfg.RegistrarLookupWHOISServer)
+	assert.Equal(t, 48*time.Hour, cfg.RegistrarLookupInterval)
+
+	t.Setenv("REGISTRAR_LOOKUP_RDAP", "maybe")
+	t.Setenv("REGISTRAR_LOOKUP_WHOIS_SERVER", "whois.mirror.example")
+	t.Setenv("REGISTRAR_LOOKUP_INTERVAL", "1h")
+	cfg, err = LoadReference()
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "REGISTRAR_LOOKUP_RDAP")
+	assert.Contains(t, err.Error(), "REGISTRAR_LOOKUP_INTERVAL")
+	assert.False(t, cfg.RegistrarLookupRDAP, "a value that is neither is off: the worker asks only what it was clearly allowed to")
+	for value, want := range map[string]bool{"on": true, "TRUE": true, "yes": true, "1": true, "off": false, "false": false, "No": false, "0": false} {
+		got, err := parseRegistrarLookupRDAP(value)
+		require.NoError(t, err, value)
+		assert.Equal(t, want, got, value)
+	}
+	assert.Equal(t, "whois.mirror.example:43", cfg.RegistrarLookupWHOISServer, "port 43 when none is given")
+	assert.Equal(t, 24*time.Hour, cfg.RegistrarLookupInterval)
+
+	for _, bad := range []string{"https://whois.example/", "whois.example:port", "whois.example:0", ":43", "user@whois.example", "a b"} {
+		server, err := parseRegistrarLookupWHOISServer(bad)
+		assert.Error(t, err, bad)
+		assert.Empty(t, server, "a value nobody can read turns the service off")
+	}
+	server, err := parseRegistrarLookupWHOISServer("whois.example:4343")
+	require.NoError(t, err)
+	assert.Equal(t, "whois.example:4343", server)
+}
