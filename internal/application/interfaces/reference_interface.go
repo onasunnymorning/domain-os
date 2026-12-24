@@ -32,6 +32,11 @@ type ReferenceFetcher interface {
 	// FetchIANARegistrars downloads IANA's registrar ID registry, as
 	// conditionally as FetchGTLDContracts.
 	FetchIANARegistrars(ctx context.Context, stored *entities.ReferenceSetStatus) (*entities.IANARegistrarSet, error)
+	// FetchAccreditedRegistrars downloads ICANN's list of accredited
+	// registrars. Its publisher dates nothing, so the request is never
+	// conditional. One request: the caller keeps the list's once-a-day
+	// rule.
+	FetchAccreditedRegistrars(ctx context.Context) (*entities.AccreditedRegistrarSet, error)
 	// FetchSpec5Labels downloads ICANN's reserved names of Specification 5
 	// and adds the lists ICANN does not publish as a file, as conditionally
 	// as FetchGTLDContracts.
@@ -81,6 +86,11 @@ type ReferenceService interface {
 	// Public Suffix List is then the only source that answers.
 	// entities.ErrReferenceEntryInvalid when name is not a domain name.
 	LookupTLD(ctx context.Context, name string) (*entities.TLDReference, error)
+	// LookupRegistrar returns what the sources say about a registrar, by
+	// its IANA ID, from what is stored. A registrar no source lists is not
+	// an error: its facts are nil. entities.ErrReferenceEntryInvalid when
+	// the ID is not positive.
+	LookupRegistrar(ctx context.Context, gurID int) (*entities.RegistrarReference, error)
 	// SearchOperators returns one page of the organisations the sources
 	// know, by name, with one item past the page size when there is a next
 	// page: contracted operators, and applicants of the 2026 round marked

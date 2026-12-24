@@ -48,9 +48,11 @@ var (
 // ReferenceSourceDaily reports whether a source's publisher asks to be
 // fetched no more than once a day. A refresh leaves such a source alone when
 // it was already asked on the same day (ReferenceAskedOnDay), whoever
-// started the refresh.
+// started the refresh. ICANN's list of accredited registrars is one too: its
+// site builds the export for each request, so nothing says whether it
+// changed, and a day is as often as the list is worth asking for.
 func ReferenceSourceDaily(source string) bool {
-	return source == ReferenceSourcePublicSuffixList
+	return source == ReferenceSourcePublicSuffixList || source == ReferenceSourceICANNRegistrars
 }
 
 // ReferenceAskedOnDay reports whether asked falls on the same UTC calendar

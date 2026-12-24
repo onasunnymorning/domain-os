@@ -21,7 +21,7 @@ const (
 	ServiceRDAP     Service = "rdap"
 	// ServiceExplore is Explore's public, read-only API (cmd/api/explore).
 	ServiceExplore Service = "explore"
-	ServiceCLI      Service = "cli"
+	ServiceCLI     Service = "cli"
 	// ServiceMigrate is the one-off `ryAdminAPI migrate` job (contract "jobs"),
 	// not a long-running service. It reads only the database connection vars.
 	ServiceMigrate Service = "migrate"
@@ -302,6 +302,7 @@ var Registry = []EnvVar{
 	{Name: "IANA_RDAP_INTERVAL", Services: []Service{ServiceWorker, ServiceAPI}, Default: "168h", Description: "How old a TLD's record from IANA's RDAP service may get before refresh-reference-data fetches it again (Go duration, at least 24h). Set to off to disable the source, as IANA_RDAP_URL=off does. The API reads it only to report whether the source is on, so set it the same for both"},
 	{Name: "PUBLIC_SUFFIX_LIST_URL", Services: []Service{ServiceWorker, ServiceAPI}, Default: "https://publicsuffix.org/list/public_suffix_list.dat", Description: "Where the Public Suffix List is published: a community list, maintained by volunteers at publicsuffix.org and not by ICANN or IANA, of the names under which the public can register, second-level zones such as co.uk included (public). Its maintainers ask that it be fetched from this address only, so change it only for a mirror of your own. It is asked at most once a day whatever REFERENCE_REFRESH_INTERVAL says. Set to off to disable the source"},
 	{Name: "IANA_REGISTRARS_URL", Services: []Service{ServiceWorker, ServiceAPI}, Default: "https://www.iana.org/assignments/registrar-ids/registrar-ids.xml", Description: "Where IANA publishes registrar-ids.xml, the registry of registrar IDs and their accreditation status (public). The reconcile-registrars job on the worker and POST /reference/refresh on the API fetch it. Set to off to disable the source: the stored directory is then used as it is"},
+	{Name: "ICANN_REGISTRARS_URL", Services: []Service{ServiceWorker, ServiceAPI}, Default: "https://www.icann.org/en/contracted-parties/accredited-registrars/list-of-accredited-registrars/csvdownload", Description: "Where ICANN's site exports its list of accredited registrars as CSV: each registrar's country, public contact and website (public). It only suggests what to fill in when a registrar is onboarded. It is asked at most once a day whatever REFERENCE_REFRESH_INTERVAL says. Set to off to disable the source: onboarding then offers nothing from it"},
 	{Name: "ICANN_SPEC5_URL", Services: []Service{ServiceWorker, ServiceAPI}, Default: "https://www.icann.org/sites/default/files/packages/reserved-names/ReservedNames.xml", Description: "Where ICANN publishes ReservedNames.xml, the reserved names of Specification 5 of the Registry Agreement (public). The sync-spec5 job on the worker and POST /reference/refresh on the API fetch it. Set to off to disable the source: the stored labels are then used as they are"},
 	{Name: "REFERENCE_REFRESH_INTERVAL", Services: []Service{ServiceWorker}, Default: "24h", Description: "How often refresh-reference-data fetches the reference sources (Go duration, at least 8h, the cache lifetime ICANN sets on gtlds.json). Applied to the schedule when the worker starts"},
 	// Monthly registry reports (ADR 0029): fetched by the

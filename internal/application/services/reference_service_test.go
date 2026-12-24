@@ -26,6 +26,7 @@ type fakeReferenceRepo struct {
 	fakeApplicationsStore
 	fakePublicSuffixStore
 	fakeListStore
+	fakeRegistrarsStore
 }
 
 func (r *fakeReferenceRepo) ReplaceGTLDContracts(_ context.Context, set *entities.GTLDContractSet) error {
@@ -68,6 +69,10 @@ func (r *fakeReferenceRepo) MarkFetched(_ context.Context, source string, at tim
 		r.markListFetched(source, at)
 		return nil
 	}
+	if source == entities.ReferenceSourceICANNRegistrars {
+		r.markRegistrarsFetched(at)
+		return nil
+	}
 	r.marked = append(r.marked, at)
 	if r.gtlds != nil {
 		r.gtlds.FetchedAt = at
@@ -87,6 +92,9 @@ func (r *fakeReferenceRepo) SourceStatus(_ context.Context, source string) (*ent
 	}
 	if entities.ReferenceSourceGuarded(source) {
 		return r.listStatus(source), nil
+	}
+	if source == entities.ReferenceSourceICANNRegistrars {
+		return r.registrarsStatus(), nil
 	}
 	if source != entities.ReferenceSourceICANNGTLDs {
 		return r.rootStatus(source), nil
@@ -124,6 +132,7 @@ type fakeReferenceFetcher struct {
 	fakeRootFetcher
 	fakePublicSuffixFetcher
 	fakeListFetcher
+	fakeRegistrarsFetcher
 }
 
 func (f *fakeReferenceFetcher) Enabled(source string) bool {
@@ -132,6 +141,9 @@ func (f *fakeReferenceFetcher) Enabled(source string) bool {
 	}
 	if source == entities.ReferenceSourcePublicSuffixList {
 		return f.suffixes
+	}
+	if source == entities.ReferenceSourceICANNRegistrars {
+		return f.accredited
 	}
 	if source != entities.ReferenceSourceICANNGTLDs {
 		return f.iana
@@ -269,6 +281,7 @@ type staleFetcher struct {
 	fakeRootFetcher
 	fakePublicSuffixFetcher
 	fakeListFetcher
+	fakeRegistrarsFetcher
 }
 
 func (f *staleFetcher) Enabled(source string) bool {

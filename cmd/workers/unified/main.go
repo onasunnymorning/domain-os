@@ -217,7 +217,7 @@ func main() {
 	// environment (INV-17); a source set to off is not fetched.
 	scheduledWorker.RegisterActivity(activities.NewReferenceActivities(db, reference.Config{
 		GTLDsURL: referenceCfg.GTLDsURL, RootTLDsURL: referenceCfg.RootTLDsURL, RDAPBootstrapURL: referenceCfg.RDAPBootstrapURL, RootRDAPURL: referenceCfg.RootRDAPURL,
-		PublicSuffixListURL: referenceCfg.PublicSuffixListURL,
+		PublicSuffixListURL: referenceCfg.PublicSuffixListURL, AccreditedRegistrarsURL: referenceCfg.ICANNRegistrarsURL,
 	}, referenceCfg.RootRDAPInterval))
 	for _, off := range []struct{ source, url, setting string }{
 		{"icann-gtlds", referenceCfg.GTLDsURL, "ICANN_GTLDS_URL"},
@@ -225,6 +225,7 @@ func main() {
 		{"iana-rdap-bootstrap", referenceCfg.RDAPBootstrapURL, "IANA_RDAP_BOOTSTRAP_URL"},
 		{"iana-rdap", referenceCfg.RootRDAPURL, "IANA_RDAP_URL or IANA_RDAP_INTERVAL"},
 		{"public-suffix-list", referenceCfg.PublicSuffixListURL, "PUBLIC_SUFFIX_LIST_URL"},
+		{"icann-registrars", referenceCfg.ICANNRegistrarsURL, "ICANN_REGISTRARS_URL"},
 	} {
 		if off.url == "" {
 			log.Printf("unified-worker reference source %s is off (%s=off); refresh-reference-data does not fetch it", off.source, off.setting)

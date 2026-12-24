@@ -140,3 +140,21 @@ Two things are **not** established, and the file says so itself:
 
 - **Nobody has read either registry's registration policy.** The plan for the demonstration gave "open registration in both" as a reason these are peers, and marked it as an assumption. It is therefore in neither link's `matching` list; each link's `evidence` names it as not checked. It must be checked, and then added or left out for good, before any "why this peer" text is published.
 - **No person has reviewed the wording.** `reviewedBy` names the product decision that chose the peers and says the statements are a draft. A reviewer's name goes there before the file is uploaded anywhere that publishes.
+
+## accredited-registrars.csv
+
+Twelve rows of ICANN's list of accredited registrars, as the CSV exported by "Download CSV" on `https://www.icann.org/en/contracted-parties/accredited-registrars/list-of-accredited-registrars` on 2026-12-24. The byte order mark, the header and the kept rows are ICANN's, unchanged and in ICANN's order; the other 3,318 rows were left out.
+
+Only rows whose public contact is a role ("Customer Service", "Legal Department") were kept: most rows of the export name a person, and a test needs none of them.
+
+| Row (IANA ID) | Why |
+|---|---|
+| `146`, `2`, `9`, `48` | the plain shape: a name, `+CC number`, an email; `2` and `9` share a contact |
+| `4549` | ICANN's long spelling of the United Kingdom; a contact name of several words with a full stop in it |
+| `1716` | "Hong Kong, China"; a contact that is `null null null`, with a website |
+| `9995` | a reserved ID that is on the list: no country, no contact, no website |
+| `1730` | a phone with spaces in it |
+| `10007` | a phone that repeats its country code |
+| `1291` | a contact with a name and an email and `null` for the phone |
+| `3837` | "Viet Nam"; a contact name in capitals |
+| `1534` | "Türkiye"; a registrar name with letters outside ASCII; an `https` website with a path |

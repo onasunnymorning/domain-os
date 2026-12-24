@@ -110,6 +110,13 @@ export const REFERENCE_SOURCES: Record<string, { label: string; publisher: strin
     file: 'registrar-ids.xml',
     about: 'Every registrar ID IANA has assigned, with its accreditation status. The registrars on the platform are reconciled against it daily.',
   },
+  'icann-registrars': {
+    label: 'Accredited registrar list',
+    publisher: 'ICANN',
+    file: 'accredited registrars CSV',
+    about:
+      "Each accredited registrar's country, website and the public contact ICANN lists for it, which is not its abuse contact. It only suggests what to fill in when a registrar is onboarded. Asked for at most once a day, so Fetch now leaves it as it is when it was already asked today.",
+  },
   'icann-spec5': {
     label: 'Specification 5 reserved labels',
     publisher: 'ICANN',
@@ -120,6 +127,9 @@ export const REFERENCE_SOURCES: Record<string, { label: string; publisher: strin
 
 /** The key of the one source that is not an authority's. */
 export const PUBLIC_SUFFIX_LIST_SOURCE = 'public-suffix-list';
+
+/** The sources asked for at most once a day: a refresh the same day leaves them as they are. */
+export const REFERENCE_DAILY_SOURCES: ReadonlySet<string> = new Set([PUBLIC_SUFFIX_LIST_SOURCE, 'icann-registrars']);
 
 /**
  * How the Public Suffix List is named wherever it shows: volunteers keep it,

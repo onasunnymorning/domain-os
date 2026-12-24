@@ -92,6 +92,13 @@ type ReferenceRepository interface {
 	// ReplaceSpec5Labels does the same for the Specification 5 labels.
 	ReplaceSpec5Labels(ctx context.Context, set *entities.Spec5LabelSet, allowShrink bool) error
 
+	// ReplaceAccreditedRegistrars stores ICANN's list of accredited
+	// registrars in place of the one stored.
+	ReplaceAccreditedRegistrars(ctx context.Context, set *entities.AccreditedRegistrarSet) error
+	// GetAccreditedRegistrar returns the list's entry for an IANA ID, nil
+	// when the registrar is not on the list.
+	GetAccreditedRegistrar(ctx context.Context, gurID int) (*entities.AccreditedRegistrar, error)
+
 	// MarkFetched records that a source was fetched at fetchedAt and found
 	// unchanged; nothing else changes. A source never stored is left alone.
 	MarkFetched(ctx context.Context, source string, fetchedAt time.Time) error

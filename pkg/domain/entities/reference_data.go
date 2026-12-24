@@ -27,7 +27,7 @@ const (
 // ReferenceSources lists every source this version knows, in the order a
 // refresh fetches them and a status reports them.
 func ReferenceSources() []string {
-	return []string{ReferenceSourceICANNGTLDs, ReferenceSourceIANATLDs, ReferenceSourceIANARDAPBootstrap, ReferenceSourceIANARDAP, ReferenceSourceICANNGTLDApplications, ReferenceSourcePublicSuffixList, ReferenceSourceIANARegistrars, ReferenceSourceICANNSpec5}
+	return []string{ReferenceSourceICANNGTLDs, ReferenceSourceIANATLDs, ReferenceSourceIANARDAPBootstrap, ReferenceSourceIANARDAP, ReferenceSourceICANNGTLDApplications, ReferenceSourcePublicSuffixList, ReferenceSourceIANARegistrars, ReferenceSourceICANNRegistrars, ReferenceSourceICANNSpec5}
 }
 
 var (

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"strconv"
 
 	"github.com/gin-gonic/gin"
 
@@ -36,6 +37,7 @@ func NewReferenceController(e *gin.Engine, svc interfaces.ReferenceService, hand
 	{
 		g.GET("", ctrl.Status)
 		g.GET("/tlds/:name", ctrl.LookupTLD)
+		g.GET("/registrars/:gurid", ctrl.LookupRegistrar)
 		g.GET("/operators", ctrl.SearchOperators)
 		g.POST("/refresh", permitted, ctrl.Refresh)
 		g.POST("/refresh/:source", permitted, ctrl.RefreshSource)
@@ -78,6 +80,33 @@ func (ctrl *ReferenceController) Status(ctx *gin.Context) {
 // @Router /reference/tlds/{name} [get]
 func (ctrl *ReferenceController) LookupTLD(ctx *gin.Context) {
 	ref, err := ctrl.svc.LookupTLD(ctx.Request.Context(), ctx.Param("name"))
+	switch {
+	case errors.Is(err, entities.ErrReferenceEntryInvalid):
+		ctx.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+	case err != nil:
+		ctx.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+	default:
+		ctx.JSON(http.StatusOK, ref)
+	}
+}
+
+// LookupRegistrar godoc
+// @Summary What the reference sources say about a registrar
+// @Description Looks a registrar up by its IANA ID in the stored reference sources. accreditedRegistrar is its entry in ICANN's list of accredited registrars: its country as ICANN writes it and the ISO 3166-1 alpha-2 code that stands for (empty when the spelling is not known), its website, and the public contact ICANN lists for it, which is whoever the registrar named to ICANN and not its abuse contact. The list's freshness is in icannRegistrars. It answers from what is stored and never asks a publisher. A registrar that is not on the list is not an error: accreditedRegistrar is null, and icannRegistrars is null too until the list has been fetched. Suggestions only, for the form that onboards a registrar: nothing here is applied without an administrator sending it.
+// @Tags Reference
+// @Produce json
+// @Param gurid path int true "IANA registrar ID"
+// @Success 200 {object} entities.RegistrarReference
+// @Failure 400 {object} map[string]string
+// @Failure 500 {object} map[string]string
+// @Router /reference/registrars/{gurid} [get]
+func (ctrl *ReferenceController) LookupRegistrar(ctx *gin.Context) {
+	gurID, err := strconv.Atoi(ctx.Param("gurid"))
+	if err != nil {
+		ctx.JSON(http.StatusBadRequest, gin.H{"error": "the IANA registrar ID must be a number"})
+		return
+	}
+	ref, err := ctrl.svc.LookupRegistrar(ctx.Request.Context(), gurID)
 	switch {
 	case errors.Is(err, entities.ErrReferenceEntryInvalid):
 		ctx.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
