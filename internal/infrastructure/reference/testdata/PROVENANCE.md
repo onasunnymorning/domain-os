@@ -137,14 +137,21 @@ What they show about the format, which the parser's tests rely on:
 
 | Seen | In |
 |---|---|
-| a header of 38 columns and one row of counts, nothing else | all four |
+| a header of 38 columns and one row of counts, nothing else | all four of 2026 |
 | every field quoted | `.accountants` |
 | no field quoted | `.accountant` |
 | the header ends with CRLF, the row has no line end | all four |
 | `zfa-passwords` is `CZDS`, not a count | all four |
 | `operational-registrars` equals the number of registrar rows of the same month's transactions report | all four |
 
-Only this one layout was seen. No report of an earlier year was fetched; if one has other columns, the parser refuses it until its header is added.
+Two earlier months of `.accountant` were fetched the same day, ten seconds apart, to see whether the layout was always this one. It was not, and both are kept, whole and unchanged:
+
+| File | Bytes | SHA-256 | Columns | Differs from 2026 |
+|---|---|---|---|---|
+| `accountant-activity-201601-en.csv` | 946 | `c445935cb5ccd937081daed7231a989533d7326be0b67321953527efba63f84c` | 39 | `ramp-up-registrars` and `pre-ramp-up-registrars` after `operational-registrars`; no `rdap-queries`; `zfa-passwords` is a number (0) |
+| `accountant-activity-202001-en.csv` | 925 | `155992e65b91dc11784cb3fc3e582f8eb9bad338f1c6a4172dbd881101e5bbc5` | 37 | no `rdap-queries` |
+
+`accountant-activity-202306-en.csv` was fetched too and has the 37 columns of 2020; it is not kept. When each layout began and ended was not looked for: the parser knows the three by their headers and refuses any other.
 
 ## explore-peer-links-pilot.json
 

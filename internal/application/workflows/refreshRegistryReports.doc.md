@@ -17,7 +17,7 @@ The Refresh Registry Reports Workflow fetches **ICANN's monthly registry reports
 | Kind | File | What it holds |
 |---|---|---|
 | `transactions` | `{tld}-transactions-{YYYYMM}-en.csv` | One row per registrar. Only `total-domains` is kept: the domains each registrar sponsors at the end of the month. Explore reads it |
-| `activity` | `{tld}-activity-{YYYYMM}-en.csv` | One row of 38 counts for the whole TLD: operational registrars, WHOIS, RDAP and DNS queries, each EPP command. Every field is kept. Administrators only |
+| `activity` | `{tld}-activity-{YYYYMM}-en.csv` | One row of counts for the whole TLD: operational registrars, WHOIS, RDAP and DNS queries, each EPP command. Every field is kept, in whichever of the report's three layouts the month has (39, 37 or 38 columns). Administrators only |
  The reports are reference data: no protocol path reads them and they decide nothing in the registry.
 
 It runs in two ways, with the same code:
@@ -126,7 +126,7 @@ The workflow exposes a `progress` query handler returning the current `RefreshRe
 |---|---|---|---|
 | A month is `not_published` | ICANN publishes a month about three months later | Not a failure. Nothing is stored; the scheduled run asks again next time | None |
 | A request `failed` | ICANN down, address changed, egress blocked | The published version stands; the other reports are still asked for (on the schedule, not that TLD's later months); the run fails at the end | Read the failure (it names the address and the HTTP status). Fix `ICANN_REGISTRY_REPORTS_URL` or the egress rule, or set it to `off`. Run the backfill for the months missed |
-| A file is `refused` | Not a report: a download over 8 MiB, an error page served with 200, a changed format | No version is stored; the published version stands; the run fails at the end | If the format changed, the parser has to follow it: `internal/infrastructure/reference/registry_transactions.go`, or `registry_activity.go` for an activity report (an older month with other columns is refused until its header is added there) |
+| A file is `refused` | Not a report: a download over 8 MiB, an error page served with 200, a changed format | No version is stored; the published version stands; the run fails at the end | If the format changed, the parser has to follow it: `internal/infrastructure/reference/registry_transactions.go`, or `registry_activity.go` for an activity report (it knows the three layouts seen; another is refused until its header is added there) |
 | A file is `quarantined` | Rows do not add up, or domains under an ID that is not a registrar | The version is stored with its problems and never shown; the published version stands. The run does not fail | Look at the version's problems. If the directory was behind, refresh it; the same bytes are not read again (ADR 0029, Open) |
 | `unchanged`, in a state other than published | ICANN still serves bytes of a version that was withdrawn, superseded or quarantined | Nothing is written; a note names the version and its state | None, unless the note is a surprise |
 | Planning refuses: the registrar directory is empty | `reconcile-registrars` has not run yet | The run fails before any request | Run `reconcile-registrars`, then this workflow again |

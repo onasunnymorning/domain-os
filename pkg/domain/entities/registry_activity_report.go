@@ -28,7 +28,7 @@ const (
 	// registryActivityFieldMax bounds a field's name, in bytes.
 	registryActivityFieldMax = 64
 	// registryActivityFieldsMax bounds how many fields a report has. The
-	// report has 38; the bound only keeps a file of thousands of columns
+	// report has had 39 at most; the bound only keeps a file of thousands of columns
 	// from becoming thousands of rows.
 	registryActivityFieldsMax = 200
 )

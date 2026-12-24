@@ -58,6 +58,41 @@ func TestParseRegistryActivity_RealFiles(t *testing.T) {
 	}
 }
 
+// The layouts the report had before 2026 (testdata/PROVENANCE.md): 39
+// columns in 2016, with the registrars ramping up and a count of zone file
+// access passwords; 37 in 2020, before rdap-queries.
+func TestParseRegistryActivity_OlderLayouts(t *testing.T) {
+	early := entities.ReportMonth{Year: 2016, Month: 1}
+	report, err := ParseRegistryActivity(activityFixture(t, "accountant", early), "accountant", early)
+	require.NoError(t, err)
+	require.Len(t, report.Values, 39)
+	assert.Equal(t, "ramp-up-registrars", report.Values[1].Field)
+	assert.Equal(t, "pre-ramp-up-registrars", report.Values[2].Field)
+	for field, want := range map[string]int64{"operational-registrars": 138, "ramp-up-registrars": 138, "pre-ramp-up-registrars": 0, entities.RegistryActivityZFAField: 0, "whois-43-queries": 1530973} {
+		got, counted := report.Value(field)
+		assert.True(t, counted, field)
+		assert.Equal(t, want, got, field)
+	}
+	_, has := report.Value("rdap-queries")
+	assert.False(t, has, "the report did not count RDAP queries yet")
+
+	middle := entities.ReportMonth{Year: 2020, Month: 1}
+	report, err = ParseRegistryActivity(activityFixture(t, "accountant", middle), "accountant", middle)
+	require.NoError(t, err)
+	require.Len(t, report.Values, 37)
+	n, counted := report.Value("operational-registrars")
+	assert.True(t, counted)
+	assert.EqualValues(t, 91, n)
+	assert.Equal(t, entities.RegistryActivityZFACentralized, report.Values[1].Text)
+	assert.Equal(t, "srs-cont-update", report.Values[36].Field)
+
+	// A row is read against its own file's layout: the 2026 row under the
+	// 2020 header has a field too many.
+	header := strings.Join(registryActivityHeaders[1], ",") + "\r\n"
+	_, err = ParseRegistryActivity([]byte(header+strings.Join(activityRow(nil), ",")), "accountant", middle)
+	assert.ErrorIs(t, err, entities.ErrRegistryReportRowInvalid)
+}
+
 func activityFile(row ...string) []byte {
 	out := strings.Join(registryActivityHeader, ",") + "\r\n"
 	if len(row) > 0 {
@@ -100,7 +135,7 @@ func TestParseRegistryActivity(t *testing.T) {
 	}{
 		"empty":                    {nil, entities.ErrRegistryReportHeader},
 		"a transactions report":    {transactionsFixture(t, "accountant", transactionsJuly), entities.ErrRegistryReportHeader},
-		"a column short":           {[]byte(strings.Join(registryActivityHeader[:len(registryActivityHeader)-1], ",") + "\r\n0"), entities.ErrRegistryReportHeader},
+		"a column short":           {[]byte(strings.Join(registryActivityHeader[1:], ",") + "\r\n0"), entities.ErrRegistryReportHeader},
 		"a column renamed":         {bytes.Replace(activityFile(activityRow(nil)...), []byte("rdap-queries"), []byte("rdap-lookups"), 1), entities.ErrRegistryReportHeader},
 		"an error page":            {[]byte("<html><body>Not here</body></html>"), entities.ErrRegistryReportHeader},
 		"no row":                   {activityFile(), entities.ErrRegistryReportRowInvalid},
