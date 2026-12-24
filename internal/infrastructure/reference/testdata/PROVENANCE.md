@@ -158,3 +158,15 @@ Only rows whose public contact is a role ("Customer Service", "Legal Department"
 | `1291` | a contact with a name and an email and `null` for the phone |
 | `3837` | "Viet Nam"; a contact name in capitals |
 | `1534` | "Türkiye"; a registrar name with letters outside ASCII; an `https` website with a path |
+
+## registrar-lookup-*.json, registrar-lookup-whois.txt
+
+What three public services said about one registrar (Gandi SAS, IANA ID 81) on 2026-12-24, each asked once, cut down to what a registrar lookup reads and what it must not.
+
+| File | Asked | What was changed |
+|---|---|---|
+| `registrar-lookup-registry-rdap.json` | `https://rdap.verisign.com/net/v1/domain/gandi.net` | the domain's status, events, name servers, notices and links were left out; the `entities` are Verisign's, unchanged: the registrar with its IANA ID and the abuse entity inside it |
+| `registrar-lookup-registrar-rdap.json` | `https://rdap.gandi.net/domain/gandi.net` | only the registrar entity (with its abuse entity) is Gandi's; the registrant was replaced by a redacted one with an invented address under `contact.example`, kept so a test can show it is not read, and every other contact was left out |
+| `registrar-lookup-whois.txt` | `registrar GANDI SAS` at `whois.verisign-grs.com` | the registrar's own block (name, address, phone, fax, email, WHOIS server, URL) is Verisign's, unchanged, wrong country code in the phone included. The record goes on to name the registrar's administrative and technical contacts, who are people: they were replaced by two invented ones, and the legal notice was cut to three lines with a `Registrar:` in it that is not a record |
+
+The abuse address differs between the two RDAP services (`abuse@support.gandi.net` at the registry, `abuse@gandi.net` at the registrar). That is how it was published, and why a lookup keeps each service's answer apart.

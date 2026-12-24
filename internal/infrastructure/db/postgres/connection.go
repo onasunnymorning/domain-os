@@ -97,6 +97,7 @@ func AutoMigrate(db *gorm.DB) error {
 		&IANARegistrarNameRecord{},
 		&ReferencePublicSuffixRecord{},
 		&ReferenceICANNRegistrarRecord{},
+		&ReferenceRegistrarLookupRecord{},
 		&RegistryReportFileRecord{},
 		&RegistryReportFactRecord{},
 		&RegistryReportOriginalRecord{},
