@@ -29,3 +29,21 @@ export function RegistrarConnectionBadge({ connection }: { connection?: Registra
     </Badge>
   );
 }
+
+/**
+ * The same state as plain text, for a borderless directory: a connected
+ * registrar reads at full strength, one still to connect is muted.
+ */
+export function RegistrarConnectionText({ connection }: { connection?: RegistrarConnection }) {
+  if (!connection) {
+    return <span className="text-muted-foreground">—</span>;
+  }
+  return (
+    <span
+      title={CONNECTION_MEANING[connection]}
+      className={connection === "connected" ? "text-foreground" : "text-muted-foreground"}
+    >
+      {LABEL[connection]}
+    </span>
+  );
+}

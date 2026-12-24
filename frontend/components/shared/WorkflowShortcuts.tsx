@@ -43,6 +43,8 @@ const WORKFLOW_ICONS: Record<string, LucideIcon> = {
 interface WorkflowShortcutsProps {
   /** Workflow registry keys to display as shortcut buttons */
   workflowKeys: string[];
+  /** `inline` draws each as text with an icon, for a borderless page bar. */
+  variant?: 'outline' | 'inline';
 }
 
 // ---------------------------------------------------------------------------
@@ -58,7 +60,7 @@ interface WorkflowShortcutsProps {
  * Usage:
  *   <WorkflowShortcuts workflowKeys={['escrow-import', 'tld-cleanup']} />
  */
-export function WorkflowShortcuts({ workflowKeys }: WorkflowShortcutsProps) {
+export function WorkflowShortcuts({ workflowKeys, variant = 'outline' }: WorkflowShortcutsProps) {
   const [launchTarget, setLaunchTarget] = useState<WorkflowMeta | null>(null);
   const addRun = useWorkflowStore((s) => s.addRun);
   const setModalOpen = useWorkflowStore((s) => s.setModalOpen);
@@ -85,9 +87,25 @@ export function WorkflowShortcuts({ workflowKeys }: WorkflowShortcutsProps) {
 
   return (
     <>
-      <div className="flex items-center gap-2">
+      <div className={variant === 'inline' ? 'flex items-center gap-5' : 'flex items-center gap-2'}>
         {matched.map((wf) => {
           const Icon = WORKFLOW_ICONS[wf.key] ?? Zap;
+          if (variant === 'inline') {
+            return (
+              <button
+                key={wf.key}
+                type="button"
+                className="inline-flex items-center gap-1.5 rounded-sm text-sm text-muted-foreground transition-colors duration-(--duration-state-change) hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setLaunchTarget(wf);
+                }}
+              >
+                <Icon aria-hidden="true" className="size-4" />
+                {wf.name}
+              </button>
+            );
+          }
           return (
             <Button
               key={wf.key}

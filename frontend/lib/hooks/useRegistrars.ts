@@ -5,7 +5,7 @@
 
 "use client";
 
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   getIANARegistrars,
   getIANARegistrarByGurID,
@@ -104,11 +104,14 @@ export function useSyncIANARegistrars() {
 /**
  * Hook to fetch System Registrars with pagination
  */
-export function useRegistrars(params?: RegistrarListParams) {
+export function useRegistrars(params?: RegistrarListParams, options?: { keepPrevious?: boolean }) {
   return useQuery({
     queryKey: ["registrars", params],
     queryFn: () => getRegistrars(params),
     staleTime: 5 * 60 * 1000, // 5 minutes
+    // A paged list keeps the page on screen until the next one arrives; a
+    // lookup by search term must not, or it would offer the last term's answers.
+    placeholderData: options?.keepPrevious ? keepPreviousData : undefined,
   });
 }
 
