@@ -348,7 +348,8 @@ function TLDReports({ tld }: { tld: string }) {
             <h3 className="text-sm font-semibold">
               {KIND_LABEL[picked.kind]} report, {picked.month}
             </h3>
-            <Versions coverage={picked} onWithdraw={setWithdrawing} />
+            {/* Keyed by the cell: the contents shown belong to a version of this month and kind only. */}
+            <Versions key={`${picked.month} ${picked.kind}`} coverage={picked} onWithdraw={setWithdrawing} />
           </div>
         )}
       </CardContent>

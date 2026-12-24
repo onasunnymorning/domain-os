@@ -197,6 +197,18 @@ describe('RegistryReportsPage', () => {
     expect(fileDetail).toHaveBeenCalledWith(12);
   });
 
+  it("stops showing a version's contents when another month is picked", async () => {
+    fileDetail.mockResolvedValue({
+      file: second,
+      rows: [{ ianaId: 1068, reportedName: 'NameCheap, Inc.', totalDomains: 12345, class: 'registrar' }],
+    });
+    const user = await openAugust();
+    await user.click(within(screen.getByTestId('version-12')).getByRole('button', { name: 'Contents' }));
+    expect(await screen.findByText('NameCheap, Inc.')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Transactions 2026-07: quarantined' }));
+    expect(screen.queryByText('NameCheap, Inc.')).not.toBeInTheDocument();
+  });
+
   it('says when the reader has no permission', async () => {
     series.mockRejectedValue({ response: { status: 403, data: {} } });
     show();
