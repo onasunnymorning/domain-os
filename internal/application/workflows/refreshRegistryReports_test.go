@@ -51,7 +51,12 @@ func demoPlan() queries.RegistryReportPlan {
 func (s *RefreshRegistryReportsWorkflowTestSuite) fetches(outcomes map[string]queries.RegistryReportRefresh, failures map[string]error) {
 	s.env.OnActivity("FetchRegistryReport", mock.Anything, mock.Anything, mock.Anything).Return(
 		func(_ context.Context, _ string, ref entities.RegistryReportRef) (queries.RegistryReportRefresh, error) {
+			// A transactions report is named as before there were kinds;
+			// an activity report with its kind.
 			key := ref.TLD + " " + ref.Month.String()
+			if ref.ReportKind() != entities.RegistryReportKindTransactions {
+				key = ref.String()
+			}
 			s.asked = append(s.asked, key)
 			if err := failures[key]; err != nil {
 				return queries.RegistryReportRefresh{}, err
@@ -60,7 +65,7 @@ func (s *RefreshRegistryReportsWorkflowTestSuite) fetches(outcomes map[string]qu
 			if !ok {
 				out = queries.RegistryReportRefresh{Outcome: queries.RegistryReportPublished, Version: 1, State: entities.RegistryReportFilePublished}
 			}
-			out.TLD, out.Month = ref.TLD, ref.Month
+			out.TLD, out.Month, out.Kind = ref.TLD, ref.Month, ref.ReportKind()
 			return out, nil
 		})
 }
@@ -101,7 +106,7 @@ func (s *RefreshRegistryReportsWorkflowTestSuite) Test_Rerun_IsUnchanged() {
 	result := s.result()
 	s.Equal(0, result.Published)
 	s.Equal(4, result.Unchanged)
-	s.Contains(result.Notes, "accountant 2026-08: ICANN still has the bytes of version 2, which is withdrawn", "bytes of a version that is not the published one are worth a line")
+	s.Contains(result.Notes, "accountant transactions 2026-08: ICANN still has the bytes of version 2, which is withdrawn", "bytes of a version that is not the published one are worth a line")
 }
 
 // One bad file does not stop the others, and what each did is told apart.
@@ -123,7 +128,7 @@ func (s *RefreshRegistryReportsWorkflowTestSuite) Test_Backfill_OneBadFileDoesNo
 	s.Require().ErrorAs(err, &app)
 	s.Equal(RegistryReportsIncompleteErrorType, app.Type())
 	s.Contains(err.Error(), "2 registry reports failed or were refused, of 4 asked for")
-	s.Contains(err.Error(), "accountant 2026-07 refused")
+	s.Contains(err.Error(), "accountant transactions 2026-07 refused")
 	s.Contains(err.Error(), "503 Service Unavailable")
 
 	// The result of a failed run is read from its progress query.
@@ -135,7 +140,7 @@ func (s *RefreshRegistryReportsWorkflowTestSuite) Test_Backfill_OneBadFileDoesNo
 	s.Equal(1, result.Quarantined)
 	s.Equal(1, result.Refused)
 	s.Equal(1, result.Failed)
-	s.Contains(result.Notes, "accountants 2026-07: version 2 is quarantined: the rows add up to 1795 domains, the Totals row reports 1796")
+	s.Contains(result.Notes, "accountants transactions 2026-07: version 2 is quarantined: the rows add up to 1795 domains, the Totals row reports 1796")
 }
 
 // A backfill asks for every month of its range: a month ICANN does not
@@ -206,6 +211,51 @@ func (s *RefreshRegistryReportsWorkflowTestSuite) Test_Scheduled_DoesNotGoPastAM
 	s.Equal([]string{"accountant 2026-09", "accountants 2026-09", "gym 2026-09", "gym 2026-10"}, s.asked)
 }
 
+// Each kind of a TLD's report is stopped on its own: an activity report
+// that is not published yet leaves the TLD's transactions reports asked
+// for, and the other way round.
+func (s *RefreshRegistryReportsWorkflowTestSuite) Test_Scheduled_StopsEachKindOnItsOwn() {
+	october := entities.ReportMonth{Year: 2026, Month: time.October}
+	tx, act := entities.RegistryReportKindTransactions, entities.RegistryReportKindActivity
+	plan := queries.RegistryReportPlan{Enabled: true, StopAtUnpublished: true, Reports: []entities.RegistryReportRef{
+		{TLD: "accountant", Month: reportsSept, Kind: tx}, {TLD: "accountant", Month: october, Kind: tx},
+		{TLD: "accountant", Month: reportsSept, Kind: act}, {TLD: "accountant", Month: october, Kind: act},
+		{TLD: "gym", Month: reportsSept, Kind: tx}, {TLD: "gym", Month: october, Kind: tx},
+		{TLD: "gym", Month: reportsSept, Kind: act}, {TLD: "gym", Month: october, Kind: act},
+	}}
+	s.env.OnActivity("PlanRegistryReports", mock.Anything, mock.Anything, queries.RegistryReportSelection{}).Return(plan, nil).Once()
+	s.fetches(map[string]queries.RegistryReportRefresh{
+		"accountant activity 2026-09": {Outcome: queries.RegistryReportNotPublished},
+		"gym 2026-09":                 {Outcome: queries.RegistryReportNotPublished},
+	}, nil)
+
+	s.env.ExecuteWorkflow(RefreshRegistryReports, RefreshRegistryReportsParams{})
+	s.Require().NoError(s.env.GetWorkflowError())
+	result := s.result()
+	s.Equal([]string{
+		"accountant 2026-09", "accountant 2026-10", "accountant activity 2026-09",
+		"gym 2026-09", "gym activity 2026-09", "gym activity 2026-10",
+	}, s.asked)
+	s.Equal(2, result.NotPublished)
+	s.Equal(2, result.Skipped)
+	s.Equal(4, result.Published)
+	s.Equal(act, result.Reports[2].Kind, "a report says which kind it is")
+	s.Equal(tx, result.Reports[0].Kind)
+}
+
+// A backfill may name the kinds of report it asks for.
+func (s *RefreshRegistryReportsWorkflowTestSuite) Test_Backfill_PassesTheKinds() {
+	want := queries.RegistryReportSelection{TLDs: []string{"accountant"}, Kinds: []string{"activity"}, From: "2026-07"}
+	plan := queries.RegistryReportPlan{Enabled: true, Reports: []entities.RegistryReportRef{{TLD: "accountant", Month: reportsJuly, Kind: entities.RegistryReportKindActivity}}}
+	s.env.OnActivity("PlanRegistryReports", mock.Anything, mock.Anything, want).Return(plan, nil).Once()
+	s.fetches(nil, nil)
+
+	s.env.ExecuteWorkflow(RefreshRegistryReports, RefreshRegistryReportsParams{TLDs: []string{"accountant"}, Kinds: []string{"activity"}, From: "2026-07"})
+	s.Require().NoError(s.env.GetWorkflowError())
+	s.Equal([]string{"accountant activity 2026-07"}, s.asked)
+	s.env.AssertExpectations(s.T())
+}
+
 func (s *RefreshRegistryReportsWorkflowTestSuite) Test_SourceOff_AsksForNothing() {
 	s.env.OnActivity("PlanRegistryReports", mock.Anything, mock.Anything, mock.Anything).Return(queries.RegistryReportPlan{Enabled: false}, nil)
 
@@ -265,7 +315,7 @@ func (s *RefreshRegistryReportsWorkflowTestSuite) Test_DatabaseOutOfReach_StopsT
 	s.Equal(1, result.Published)
 	s.Equal(3, result.Failed)
 	s.Len(result.Reports, 4, "the two gym reports were never asked for")
-	s.Contains(result.Notes, "stopped before gym 2026-07: 3 reports in a row could not be dealt with")
+	s.Contains(result.Notes, "stopped before gym transactions 2026-07: 3 reports in a row could not be dealt with")
 	// Each of the three was tried as often as the retry policy allows.
 	s.Len(s.asked, 1+3*3)
 }

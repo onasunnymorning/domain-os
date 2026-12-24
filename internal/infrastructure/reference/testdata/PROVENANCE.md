@@ -122,6 +122,30 @@ They are kept whole because the parser's first promise is that a file's rows add
 
 Every IANA ID in the four files was checked against IANA's registrar list (`https://www.iana.org/assignments/registrar-ids/registrar-ids-1.csv`, fetched once on 2026-12-21): all are in it, as `Accredited` or `Terminated` except the reserved IDs above. That list is not kept here; the tests stand in for it with a function that says so.
 
+## *-activity-*-en.csv
+
+Four more of ICANN's monthly registry reports: the registry functions activity report of `.accountants` and `.accountant` for July and August 2026, the same TLDs and months as the transactions reports above. Fetched whole and unchanged from `https://www.icann.org/sites/default/files/mrr/<tld>/<tld>-activity-<YYYYMM>-en.csv` on 2026-12-24, ten seconds apart after each answer. `.gitattributes` keeps git from converting the line ends.
+
+| File | Bytes | SHA-256 | operational-registrars |
+|---|---|---|---|
+| `accountant-activity-202607-en.csv` | 942 | `47dd137b500a0e10576f770bde88f4f8891eaa5a010623ad5677c479bcc0f21b` | 199 |
+| `accountant-activity-202608-en.csv` | 943 | `9e4a59799a7e524a564971815c2591f7fafe2a0b4bb065c08a4ef0a48a838cc0` | 201 |
+| `accountants-activity-202607-en.csv` | 1,067 | `51c36fcb9c92270597d64963e6d2e22606e829c26cf59542f3a38554e3b614ba` | 1,652 |
+| `accountants-activity-202608-en.csv` | 1,068 | `0678d843636fd29ac638495f8c242d5a3f3399c7fa4905a6afe69004a630fdde` | 1,657 |
+
+What they show about the format, which the parser's tests rely on:
+
+| Seen | In |
+|---|---|
+| a header of 38 columns and one row of counts, nothing else | all four |
+| every field quoted | `.accountants` |
+| no field quoted | `.accountant` |
+| the header ends with CRLF, the row has no line end | all four |
+| `zfa-passwords` is `CZDS`, not a count | all four |
+| `operational-registrars` equals the number of registrar rows of the same month's transactions report | all four |
+
+Only this one layout was seen. No report of an earlier year was fetched; if one has other columns, the parser refuses it until its header is added.
+
 ## explore-peer-links-pilot.json
 
 The reviewed peer file of Explore's first demonstration (ADR 0029, "Peer links"), in the format `ParsePeerLinkFile` reads: the application for `.accounting` (`GEL2647T-T42189`) with `.accountants` and `.accountant` as its peers. It was written by hand for this repository on 2026-12-21; no publisher has it. It is the file to upload to `POST /reference/peer-links` for the demonstration, once the two things below are done.

@@ -124,7 +124,7 @@ func TestRegistryReports_DemoFiles(t *testing.T) {
 		{"accountant", transactionsJuly, 1476},
 		{"accountant", transactionsAugust, 1621},
 	} {
-		received, err := f.FetchTransactionsReport(ctx, tc.tld, tc.month, transactionsDirectory)
+		received, err := f.Fetch(ctx, entities.RegistryReportRef{TLD: tc.tld, Month: tc.month}, transactionsDirectory)
 		require.NoError(t, err, "%s %s", tc.tld, tc.month)
 		assert.Equal(t, tc.total, received.Report.ReportedTotal, "%s %s", tc.tld, tc.month)
 		assert.Equal(t, entities.RegistryReportFilePublished, received.File.State)
@@ -142,10 +142,10 @@ func TestRegistryReports_DemoFiles(t *testing.T) {
 	// September is not published: the expected answer, and still a request
 	// that the next one keeps its distance from.
 	september := entities.ReportMonth{Year: 2026, Month: time.September}
-	_, err := f.FetchTransactionsReport(ctx, "accountant", september, transactionsDirectory)
+	_, err := f.Fetch(ctx, entities.RegistryReportRef{TLD: "accountant", Month: september}, transactionsDirectory)
 	require.ErrorIs(t, err, entities.ErrRegistryReportNotPublished)
 	assert.NotErrorIs(t, err, entities.ErrReferenceFetch, "not published is not a failed fetch")
-	_, err = f.FetchTransactionsReport(ctx, "accountant", transactionsAugust, transactionsDirectory)
+	_, err = f.Fetch(ctx, entities.RegistryReportRef{TLD: "accountant", Month: transactionsAugust}, transactionsDirectory)
 	require.NoError(t, err)
 
 	require.Len(t, site.requests, 6)
@@ -176,7 +176,7 @@ func TestRegistryReports_SpacingIsRaisedNeverLowered(t *testing.T) {
 	site := newReportSite(t)
 	f := site.fetcher(RegistryReportsConfig{Spacing: 45 * time.Second})
 	for range 3 {
-		_, err := f.FetchTransactionsReport(context.Background(), "accountant", transactionsAugust, transactionsDirectory)
+		_, err := f.Fetch(context.Background(), entities.RegistryReportRef{TLD: "accountant", Month: transactionsAugust}, transactionsDirectory)
 		require.NoError(t, err)
 	}
 	assert.Equal(t, []time.Duration{45 * time.Second, 45 * time.Second}, site.gaps())
@@ -190,7 +190,7 @@ func TestRegistryReports_ConcurrentCallersAreSpaced(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			_, err := f.FetchTransactionsReport(context.Background(), "accountant", transactionsJuly, transactionsDirectory)
+			_, err := f.Fetch(context.Background(), entities.RegistryReportRef{TLD: "accountant", Month: transactionsJuly}, transactionsDirectory)
 			assert.NoError(t, err)
 		}()
 	}
@@ -239,17 +239,17 @@ func TestRegistryReports_GateIsHeldThroughTheSpacing(t *testing.T) {
 		cancel()
 		http.Error(w, "down", http.StatusBadGateway)
 	}
-	_, err := f.FetchTransactionsReport(ctx, "accountant", transactionsJuly, transactionsDirectory)
+	_, err := f.Fetch(ctx, entities.RegistryReportRef{TLD: "accountant", Month: transactionsJuly}, transactionsDirectory)
 	require.ErrorIs(t, err, entities.ErrReferenceFetch)
 	// A failed request is a request: the spacing is kept after it too.
-	_, err = f.FetchTransactionsReport(context.Background(), "accountant", transactionsAugust, transactionsDirectory)
+	_, err = f.Fetch(context.Background(), entities.RegistryReportRef{TLD: "accountant", Month: transactionsAugust}, transactionsDirectory)
 	require.ErrorIs(t, err, entities.ErrReferenceFetch)
 	assert.Equal(t, []string{"acquire", "request", "wait 10s", "release", "acquire", "request", "wait 10s", "release"}, events)
 
 	// A gate that cannot be had means no request at all.
 	blocked := NewRegistryReports(RegistryReportsConfig{BaseURL: site.server.URL + "/mrr"}, nil, WithRegistryReportsGate(orderedGate{err: errors.New("no connection")}))
 	before := len(site.requests)
-	_, err = blocked.FetchTransactionsReport(context.Background(), "accountant", transactionsAugust, transactionsDirectory)
+	_, err = blocked.Fetch(context.Background(), entities.RegistryReportRef{TLD: "accountant", Month: transactionsAugust}, transactionsDirectory)
 	require.ErrorIs(t, err, entities.ErrReferenceFetch)
 	assert.Len(t, site.requests, before)
 }
@@ -264,7 +264,7 @@ func TestRegistryReports_Refusals(t *testing.T) {
 		site.override[file] = func(w http.ResponseWriter, _ *http.Request) {
 			_, _ = w.Write(make([]byte, entities.RegistryReportMaxBytes+1))
 		}
-		_, err := f.FetchTransactionsReport(ctx, "accountant", transactionsAugust, transactionsDirectory)
+		_, err := f.Fetch(ctx, entities.RegistryReportRef{TLD: "accountant", Month: transactionsAugust}, transactionsDirectory)
 		require.ErrorIs(t, err, entities.ErrReferenceResponseLarge)
 		assert.NotErrorIs(t, err, entities.ErrReferenceFetch)
 	})
@@ -272,7 +272,7 @@ func TestRegistryReports_Refusals(t *testing.T) {
 		site.override[file] = func(w http.ResponseWriter, _ *http.Request) {
 			_, _ = w.Write([]byte("<html><body>Access denied</body></html>"))
 		}
-		_, err := f.FetchTransactionsReport(ctx, "accountant", transactionsAugust, transactionsDirectory)
+		_, err := f.Fetch(ctx, entities.RegistryReportRef{TLD: "accountant", Month: transactionsAugust}, transactionsDirectory)
 		require.ErrorIs(t, err, entities.ErrRegistryReportHeader)
 	})
 	t.Run("a file cut short has no Totals row", func(t *testing.T) {
@@ -280,7 +280,7 @@ func TestRegistryReports_Refusals(t *testing.T) {
 		site.override[file] = func(w http.ResponseWriter, _ *http.Request) {
 			_, _ = w.Write(whole[:len(whole)/2])
 		}
-		_, err := f.FetchTransactionsReport(ctx, "accountant", transactionsAugust, transactionsDirectory)
+		_, err := f.Fetch(ctx, entities.RegistryReportRef{TLD: "accountant", Month: transactionsAugust}, transactionsDirectory)
 		require.Error(t, err)
 		assert.NotErrorIs(t, err, entities.ErrReferenceFetch)
 		assert.NotErrorIs(t, err, entities.ErrRegistryReportNotPublished)
@@ -288,7 +288,7 @@ func TestRegistryReports_Refusals(t *testing.T) {
 	t.Run("any status but 200 and 404 is a failed fetch", func(t *testing.T) {
 		for _, status := range []int{http.StatusForbidden, http.StatusTooManyRequests, http.StatusInternalServerError, http.StatusServiceUnavailable} {
 			site.override[file] = func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(status) }
-			_, err := f.FetchTransactionsReport(ctx, "accountant", transactionsAugust, transactionsDirectory)
+			_, err := f.Fetch(ctx, entities.RegistryReportRef{TLD: "accountant", Month: transactionsAugust}, transactionsDirectory)
 			require.ErrorIs(t, err, entities.ErrReferenceFetch, "status %d", status)
 			assert.NotErrorIs(t, err, entities.ErrRegistryReportNotPublished, "status %d", status)
 		}
@@ -298,15 +298,15 @@ func TestRegistryReports_Refusals(t *testing.T) {
 		site.override[file] = func(w http.ResponseWriter, r *http.Request) {
 			http.Redirect(w, r, elsewhere.server.URL+file, http.StatusFound)
 		}
-		_, err := f.FetchTransactionsReport(ctx, "accountant", transactionsAugust, transactionsDirectory)
+		_, err := f.Fetch(ctx, entities.RegistryReportRef{TLD: "accountant", Month: transactionsAugust}, transactionsDirectory)
 		require.ErrorIs(t, err, entities.ErrReferenceFetch)
 		assert.Empty(t, elsewhere.requests)
 	})
 	t.Run("a name that is not a TLD or a month that is not one makes no request", func(t *testing.T) {
 		before := len(site.requests)
-		_, err := f.FetchTransactionsReport(ctx, "../etc", transactionsAugust, transactionsDirectory)
+		_, err := f.Fetch(ctx, entities.RegistryReportRef{TLD: "../etc", Month: transactionsAugust}, transactionsDirectory)
 		require.ErrorIs(t, err, entities.ErrReferenceEntryInvalid)
-		_, err = f.FetchTransactionsReport(ctx, "accountant", entities.ReportMonth{Year: 2026, Month: 13}, transactionsDirectory)
+		_, err = f.Fetch(ctx, entities.RegistryReportRef{TLD: "accountant", Month: entities.ReportMonth{Year: 2026, Month: 13}}, transactionsDirectory)
 		require.ErrorIs(t, err, entities.ErrReportMonthInvalid)
 		assert.Len(t, site.requests, before)
 	})
@@ -320,7 +320,7 @@ func TestRegistryReports_Off(t *testing.T) {
 	for _, base := range []string{"", "  ", "ftp://reports.example/mrr", "not a url"} {
 		f := NewRegistryReports(RegistryReportsConfig{BaseURL: base}, nil)
 		assert.False(t, f.Enabled(), "%q", base)
-		_, err := f.FetchTransactionsReport(context.Background(), "accountant", transactionsAugust, transactionsDirectory)
+		_, err := f.Fetch(context.Background(), entities.RegistryReportRef{TLD: "accountant", Month: transactionsAugust}, transactionsDirectory)
 		require.ErrorIs(t, err, entities.ErrReferenceSourceDisabled, "%q", base)
 	}
 }
@@ -339,4 +339,53 @@ func TestRegistryReports_UserAgentContact(t *testing.T) {
 		f := NewRegistryReports(RegistryReportsConfig{BaseURL: "https://reports.example/mrr", Contact: raw}, nil)
 		assert.Equal(t, want, f.userAgent(), "%q", raw)
 	}
+}
+
+func TestRegistryReports_ActivityFiles(t *testing.T) {
+	site := newReportSite(t)
+	f := site.fetcher(RegistryReportsConfig{})
+	ctx := context.Background()
+
+	for _, tc := range []struct {
+		tld        string
+		month      entities.ReportMonth
+		registrars int64
+	}{
+		{"accountants", transactionsJuly, 1652},
+		{"accountant", transactionsAugust, 201},
+	} {
+		ref := entities.RegistryReportRef{TLD: tc.tld, Month: tc.month, Kind: entities.RegistryReportKindActivity}
+		// No directory is passed: an activity report names no registrar.
+		received, err := f.Fetch(ctx, ref, nil)
+		require.NoError(t, err, ref.String())
+		require.NoError(t, received.Validate())
+		assert.Equal(t, entities.RegistryReportKindActivity, received.File.Kind)
+		assert.Equal(t, entities.RegistryReportFilePublished, received.File.State)
+		assert.Equal(t, RegistryActivityParserVersion, received.File.ParserVersion)
+		assert.Nil(t, received.Report)
+		require.NotNil(t, received.Activity)
+		n, counted := received.Activity.Value("operational-registrars")
+		assert.True(t, counted)
+		assert.Equal(t, tc.registrars, n)
+		want := activityFixture(t, tc.tld, tc.month)
+		assert.Equal(t, want, received.Body, "the bytes are kept as received")
+		assert.True(t, strings.HasSuffix(received.File.SourceURL, "/mrr/"+tc.tld+"/"+tc.tld+"-activity-"+tc.month.Compact()+"-en.csv"), received.File.SourceURL)
+	}
+	// Both kinds go through one spacing: the second request waited for the
+	// first one's.
+	assert.Equal(t, []time.Duration{entities.RegistryReportFetchSpacing}, site.gaps())
+
+	// A transactions file served where an activity file is asked for is
+	// refused by its header, not stored as the wrong report.
+	site.override["/mrr/accountant/accountant-activity-202607-en.csv"] = func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write(transactionsFixture(t, "accountant", transactionsJuly))
+	}
+	_, err := f.Fetch(ctx, entities.RegistryReportRef{TLD: "accountant", Month: transactionsJuly, Kind: entities.RegistryReportKindActivity}, nil)
+	assert.ErrorIs(t, err, entities.ErrRegistryReportHeader)
+
+	_, err = f.Fetch(ctx, entities.RegistryReportRef{TLD: "accountant", Month: transactionsJuly, Kind: "zone"}, nil)
+	assert.ErrorIs(t, err, entities.ErrRegistryReportKindInvalid)
+	// A month ICANN does not have is not published, for this kind too.
+	_, err = f.Fetch(ctx, entities.RegistryReportRef{TLD: "accountant", Month: entities.ReportMonth{Year: 2026, Month: time.September}, Kind: entities.RegistryReportKindActivity}, nil)
+	assert.ErrorIs(t, err, entities.ErrRegistryReportNotPublished)
 }

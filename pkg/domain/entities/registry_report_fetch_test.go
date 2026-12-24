@@ -26,18 +26,41 @@ func TestNewRegistryReportRefs(t *testing.T) {
 	now := time.Date(2026, 12, 21, 9, 0, 0, 0, time.UTC)
 	july, august := ReportMonth{2026, time.July}, ReportMonth{2026, time.August}
 
-	refs, err := NewRegistryReportRefs([]string{"Accountants", ".accountant", "accountants."}, july, august, now)
+	transactions, activity := []string{RegistryReportKindTransactions}, []string{RegistryReportKindActivity}
+	refs, err := NewRegistryReportRefs([]string{"Accountants", ".accountant", "accountants."}, transactions, july, august, now)
 	require.NoError(t, err)
 	assert.Equal(t, []RegistryReportRef{
-		{"accountant", july}, {"accountant", august}, {"accountants", july}, {"accountants", august},
+		{"accountant", july, RegistryReportKindTransactions}, {"accountant", august, RegistryReportKindTransactions},
+		{"accountants", july, RegistryReportKindTransactions}, {"accountants", august, RegistryReportKindTransactions},
 	}, refs, "by TLD then month, each TLD once, as A-labels")
 
-	refs, err = NewRegistryReportRefs([]string{"gym"}, ReportMonth{2025, time.November}, ReportMonth{2026, time.February}, now)
+	// With no kind named, both: a TLD's transactions reports, then its
+	// activity reports.
+	refs, err = NewRegistryReportRefs([]string{"gym", "fit"}, nil, july, august, now)
+	require.NoError(t, err)
+	assert.Equal(t, []RegistryReportRef{
+		{"fit", july, RegistryReportKindTransactions}, {"fit", august, RegistryReportKindTransactions},
+		{"fit", july, RegistryReportKindActivity}, {"fit", august, RegistryReportKindActivity},
+		{"gym", july, RegistryReportKindTransactions}, {"gym", august, RegistryReportKindTransactions},
+		{"gym", july, RegistryReportKindActivity}, {"gym", august, RegistryReportKindActivity},
+	}, refs)
+
+	// Kinds are read in any case and order, each once.
+	refs, err = NewRegistryReportRefs([]string{"gym"}, []string{" Activity ", "transactions", "activity"}, july, july, now)
+	require.NoError(t, err)
+	assert.Equal(t, []RegistryReportRef{{"gym", july, RegistryReportKindTransactions}, {"gym", july, RegistryReportKindActivity}}, refs)
+	refs, err = NewRegistryReportRefs([]string{"gym"}, activity, july, july, now)
+	require.NoError(t, err)
+	assert.Equal(t, []RegistryReportRef{{"gym", july, RegistryReportKindActivity}}, refs)
+	_, err = NewRegistryReportRefs([]string{"gym"}, []string{"zone"}, july, july, now)
+	assert.ErrorIs(t, err, ErrRegistryReportKindInvalid)
+
+	refs, err = NewRegistryReportRefs([]string{"gym"}, transactions, ReportMonth{2025, time.November}, ReportMonth{2026, time.February}, now)
 	require.NoError(t, err)
 	require.Len(t, refs, 4, "a range runs over the year's end")
 	assert.Equal(t, ReportMonth{2026, time.January}, refs[2].Month)
 
-	idn, err := NewRegistryReportRefs([]string{"公司"}, july, july, now)
+	idn, err := NewRegistryReportRefs([]string{"公司"}, transactions, july, july, now)
 	require.NoError(t, err)
 	assert.Equal(t, "xn--55qx5d", idn[0].TLD)
 
@@ -54,7 +77,7 @@ func TestNewRegistryReportRefs(t *testing.T) {
 		"a path, not a TLD":           {[]string{"../x"}, july, august, ErrReferenceEntryInvalid},
 		"too many reports":            {[]string{"gym", "fit"}, ReportMonth{2001, time.January}, august, ErrRegistryReportSelectionInvalid},
 	} {
-		_, err := NewRegistryReportRefs(tc.tlds, tc.from, tc.to, now)
+		_, err := NewRegistryReportRefs(tc.tlds, transactions, tc.from, tc.to, now)
 		assert.ErrorIs(t, err, tc.want, name)
 	}
 
@@ -63,47 +86,82 @@ func TestNewRegistryReportRefs(t *testing.T) {
 	for i := range many {
 		many[i] = "tld" + string(rune('a'+i%26)) + string(rune('a'+i/26))
 	}
-	refs, err = NewRegistryReportRefs(many, july, august, now)
+	refs, err = NewRegistryReportRefs(many, transactions, july, august, now)
 	require.NoError(t, err)
 	assert.Len(t, refs, RegistryReportSelectionMax)
-	_, err = NewRegistryReportRefs(append(many, "onemore"), july, august, now)
+	_, err = NewRegistryReportRefs(append(many, "onemore"), transactions, july, august, now)
 	assert.ErrorIs(t, err, ErrRegistryReportSelectionInvalid)
+	// Both kinds count: the same TLDs and months are twice the reports.
+	_, err = NewRegistryReportRefs(many, nil, july, august, now)
+	assert.ErrorIs(t, err, ErrRegistryReportSelectionInvalid)
+	refs, err = NewRegistryReportRefs(many, nil, july, july, now)
+	require.NoError(t, err)
+	assert.Len(t, refs, RegistryReportSelectionMax)
+
+	// A reference with no kind is a transactions report's.
+	assert.Equal(t, RegistryReportKindTransactions, RegistryReportRef{TLD: "gym", Month: july}.ReportKind())
+	assert.Equal(t, "gym activity 2026-07", RegistryReportRef{TLD: "gym", Month: july, Kind: RegistryReportKindActivity}.String())
 }
 
 func TestRegistryReportsDue(t *testing.T) {
 	now := time.Date(2026, 12, 21, 9, 0, 0, 0, time.UTC)
 	version := func(state RegistryReportFileState) []RegistryReportFile { return []RegistryReportFile{{State: state}} }
+	stored := func(tld string, month ReportMonth, kind string, state RegistryReportFileState) RegistryReportCoverage {
+		return RegistryReportCoverage{TLD: tld, Month: month, Kind: kind, Versions: version(state)}
+	}
+	tx, act := RegistryReportKindTransactions, RegistryReportKindActivity
+	november := ReportMonth{2026, time.November}
 	coverage := []RegistryReportCoverage{
-		{TLD: "accountants", Month: ReportMonth{2026, time.July}, Kind: RegistryReportKindTransactions, Versions: version(RegistryReportFilePublished)},
-		{TLD: "accountants", Month: ReportMonth{2026, time.August}, Kind: RegistryReportKindTransactions, Versions: version(RegistryReportFilePublished)},
+		// Transactions to August, activity to October: each kind goes on
+		// from its own latest month.
+		stored("accountants", ReportMonth{2026, time.July}, tx, RegistryReportFilePublished),
+		stored("accountants", ReportMonth{2026, time.August}, tx, RegistryReportFilePublished),
+		stored("accountants", ReportMonth{2026, time.October}, act, RegistryReportFilePublished),
 		// Quarantined in October: ICANN published it, so November is due.
-		{TLD: "accountant", Month: ReportMonth{2026, time.October}, Kind: RegistryReportKindTransactions, Versions: version(RegistryReportFileQuarantined)},
-		// Up to date: nothing is due.
-		{TLD: "gym", Month: ReportMonth{2026, time.November}, Kind: RegistryReportKindTransactions, Versions: version(RegistryReportFilePublished)},
-		// Another kind of report does not make a TLD followed.
-		{TLD: "fit", Month: ReportMonth{2026, time.August}, Kind: "activity", Versions: version(RegistryReportFilePublished)},
-		// Long behind: a year of months at most.
-		{TLD: "old", Month: ReportMonth{2020, time.January}, Kind: RegistryReportKindTransactions, Versions: version(RegistryReportFilePublished)},
+		// No activity report yet: it is asked for from the TLD's earliest
+		// month stored.
+		stored("accountant", ReportMonth{2026, time.October}, tx, RegistryReportFileQuarantined),
+		// Up to date in both kinds: nothing is due.
+		stored("gym", november, tx, RegistryReportFilePublished),
+		stored("gym", november, act, RegistryReportFilePublished),
+		// An activity report alone makes a TLD followed, for both kinds.
+		stored("fit", ReportMonth{2026, time.October}, act, RegistryReportFilePublished),
+		// A kind this version does not know is not followed.
+		stored("odd", ReportMonth{2026, time.August}, "zone", RegistryReportFilePublished),
+		// A month with no version is not stored.
+		{TLD: "none", Month: ReportMonth{2026, time.August}, Kind: tx},
 	}
-	due := RegistryReportsDue(coverage, now)
 	var got []string
-	for _, ref := range due {
-		got = append(got, ref.TLD+" "+ref.Month.String())
+	for _, ref := range RegistryReportsDue(coverage, now) {
+		got = append(got, ref.String())
 	}
-	want := []string{"accountant 2026-11", "accountants 2026-09", "accountants 2026-10", "accountants 2026-11"}
-	for m := (ReportMonth{2020, time.February}); len(want) < 4+12; m = m.Next() {
-		want = append(want, "old "+m.String())
-	}
-	assert.Equal(t, want, got)
+	assert.Equal(t, []string{
+		"accountant transactions 2026-11",
+		"accountant activity 2026-10", "accountant activity 2026-11",
+		"accountants transactions 2026-09", "accountants transactions 2026-10", "accountants transactions 2026-11",
+		"accountants activity 2026-11",
+		"fit transactions 2026-10", "fit transactions 2026-11",
+		"fit activity 2026-11",
+	}, got)
+
+	// Long behind: a year of months at most, per kind.
+	old := RegistryReportsDue([]RegistryReportCoverage{stored("old", ReportMonth{2020, time.January}, tx, RegistryReportFilePublished)}, now)
+	require.Len(t, old, 2*12)
+	assert.Equal(t, RegistryReportRef{TLD: "old", Month: ReportMonth{2020, time.February}, Kind: tx}, old[0])
+	assert.Equal(t, RegistryReportRef{TLD: "old", Month: ReportMonth{2021, time.January}, Kind: tx}, old[11])
+	// The other kind starts at the earliest month stored, that month
+	// included.
+	assert.Equal(t, RegistryReportRef{TLD: "old", Month: ReportMonth{2020, time.January}, Kind: act}, old[12])
 
 	// The list has no limit of its own: with more TLDs than one backfill
 	// may ask for, the last by name are still on it.
 	var many []RegistryReportCoverage
 	for i := range RegistryReportSelectionMax {
-		many = append(many, RegistryReportCoverage{TLD: fmt.Sprintf("tld%04d", i), Month: ReportMonth{2026, time.August}, Kind: RegistryReportKindTransactions, Versions: version(RegistryReportFilePublished)})
+		tld := fmt.Sprintf("tld%04d", i)
+		many = append(many, stored(tld, ReportMonth{2026, time.August}, tx, RegistryReportFilePublished), stored(tld, ReportMonth{2026, time.August}, act, RegistryReportFilePublished))
 	}
 	all := RegistryReportsDue(many, now)
-	require.Len(t, all, 3*RegistryReportSelectionMax)
+	require.Len(t, all, 2*3*RegistryReportSelectionMax)
 	assert.Equal(t, fmt.Sprintf("tld%04d", RegistryReportSelectionMax-1), all[len(all)-1].TLD)
 
 	assert.Empty(t, RegistryReportsDue(nil, now), "nothing stored, nothing followed")

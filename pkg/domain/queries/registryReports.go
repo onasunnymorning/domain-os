@@ -32,9 +32,15 @@ const (
 // RegistryReportSelection says which reports a run asks for. With no TLD
 // and no month it is the scheduled run: what is due for the TLDs that are
 // followed (entities.RegistryReportsDue). Otherwise it is a backfill:
-// every month from From to To, both included, for every TLD.
+// every month from From to To, both included, of every kind in Kinds, for
+// every TLD.
 type RegistryReportSelection struct {
 	TLDs []string `json:"tlds,omitempty"`
+	// Kinds are the kinds of report asked for
+	// (entities.RegistryReportKinds); every kind when none is named. They
+	// narrow a backfill only: the scheduled run asks for what is due of
+	// every kind.
+	Kinds []string `json:"kinds,omitempty"`
 	// From and To are months as entities.ParseReportMonth reads them. To
 	// is From when left empty.
 	From string `json:"from,omitempty"`
@@ -44,7 +50,7 @@ type RegistryReportSelection struct {
 // Scheduled reports whether the selection names nothing, and so asks for
 // what is due.
 func (s RegistryReportSelection) Scheduled() bool {
-	return len(s.TLDs) == 0 && s.From == "" && s.To == ""
+	return len(s.TLDs) == 0 && len(s.Kinds) == 0 && s.From == "" && s.To == ""
 }
 
 // RegistryReportPlan is what a run will ask for.
@@ -52,25 +58,28 @@ type RegistryReportPlan struct {
 	// Enabled is false when the installation turned the source off; the
 	// run then asks for nothing.
 	Enabled bool `json:"enabled"`
-	// StopAtUnpublished is set for a scheduled run: once a month of a TLD
-	// is not stored (not published yet, failed or refused), its later
-	// months are not asked for.
+	// StopAtUnpublished is set for a scheduled run: once a month of a
+	// TLD's report of one kind is not stored (not published yet, failed or
+	// refused), the later months of that kind are not asked for.
 	StopAtUnpublished bool                         `json:"stopAtUnpublished"`
 	Reports           []entities.RegistryReportRef `json:"reports"`
 }
 
 // RegistryReportRefresh is what asking for one report did.
 type RegistryReportRefresh struct {
-	TLD     string               `json:"tld"`
-	Month   entities.ReportMonth `json:"month"`
-	Outcome string               `json:"outcome"`
-	Error   string               `json:"error,omitempty"`
+	TLD   string               `json:"tld"`
+	Month entities.ReportMonth `json:"month"`
+	// Kind is the kind of report asked for (entities.RegistryReportKinds).
+	Kind    string `json:"kind"`
+	Outcome string `json:"outcome"`
+	Error   string `json:"error,omitempty"`
 	// What follows describes the stored version, for the outcomes that
 	// have one: the new version, or the one that already had these bytes.
 	FileID  int64                            `json:"fileId,omitempty"`
 	Version int                              `json:"version,omitempty"`
 	State   entities.RegistryReportFileState `json:"state,omitempty"`
-	// ReportedTotal is the total-domains of the file's Totals row.
+	// ReportedTotal is the total-domains of a transactions file's Totals
+	// row; an activity report has none.
 	ReportedTotal int64 `json:"reportedTotal,omitempty"`
 	// SupersededVersion is the version the new one took the place of.
 	SupersededVersion int `json:"supersededVersion,omitempty"`
