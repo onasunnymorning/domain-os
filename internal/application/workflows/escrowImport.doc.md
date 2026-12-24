@@ -152,7 +152,7 @@ type EscrowImportResult struct {
 - **Activity**: `BuildStagingDatabase`
 - **Timeout**: Start-to-close 2h, Schedule-to-close 4h, Heartbeat 5m
 - **Retry**: Max 5 attempts, backoff coefficient 2.0
-- **Description**: Combines all the individual CSV assets into a single SQLite file named `ryde.db` under the run prefix.
+- **Description**: Combines all the individual CSV assets into a single SQLite file named `ryde.db` under the run prefix. The deposit's transfer blocks (`<rdeDomain:trnData>`, written to `<base>-domainTransfers.csv`) are staged in `domain_transfers`, one row per domain that has one, with the columns named as the deposit's elements are: `re_rr` is the registrar that requested the transfer (the gaining one), `ac_rr` the registrar that has to act on it (the domain's sponsor). The table is created only when the CSV is there, so a staging database built before transfers were staged can be told apart from a deposit with no transfer.
 
 ### 3b. Clean Orphaned Contacts
 - **Activity**: `CleanOrphanedContacts`
@@ -178,13 +178,14 @@ type EscrowImportResult struct {
 - **Activity**: `ApplyRegistrarMappings`
 - **Timeout**: Start-to-close 2h, Schedule-to-close 4h, Heartbeat 5m
 - **Retry**: Max 5 attempts, backoff coefficient 2.0
-- **Description**: Produces the `staged.db` SQLite file by replacing all raw registrar codes with system IDs in all records.
+- **Description**: Produces the `staged.db` SQLite file by replacing all raw registrar codes with system IDs in all records, including both registrars of every staged transfer. A registrar that is not mapped keeps the deposit's code, which QA then names.
 
 ### 6. QA Staged Database
 - **Activity**: `QAStagedDatabase`
 - **Timeout**: Start-to-close 2h, Schedule-to-close 4h, Heartbeat 5m
 - **Retry**: Max 5 attempts, backoff coefficient 2.0
 - **Description**: Runs the automated database check queries, and reads from the admin API which sponsoring registrars are connected. Creates the `qa-report.json` report. If any check with `error` severity fails, ingestion is blocked and the workflow completes with `QAPassed=false` (phase `qa_failed`). This is an application-level outcome, not a workflow error — the result contains the QA Report key and Staged DB key so operators can inspect and fix the data.
+- **Pending transfers** (`pending_transfers_imported`, severity `error`): the report's summary counts the domains with the `pendingTransfer` status (`domains_pending_transfer`), the transfer blocks in the deposit (`transfers`, `transfers_pending` and one `transfers_status_<status>` per status) and the transfers the import will load (`transfers_imported`). The check's detail adds how many `pendingTransfer` domains have no pending block, how many pending blocks are for a domain without the status, how many name a registrar that is not in `registrar_mapping`, and how many name an acting registrar that is not the domain's sponsor; up to 50 domains are sampled, those with no block first. A domain imported as `pendingTransfer` with no transfer record never leaves that state: the `TransferApprovalLoop` approves records, and the status stops the domain's own end of life. **The import does not load transfer records yet**, so `transfers_imported` is 0 and every `pendingTransfer` domain fails this check: a deposit with a transfer in progress cannot be imported until it does.
 
 ### 6b. Await Registrar Readiness Acknowledgement (Conditional HITL)
 - **Signal**: `AcknowledgeRegistrarReadiness` (payload: `bool`)
@@ -276,6 +277,7 @@ type EscrowImportResult struct {
 | Escrow source missing | Object key doesn't exist in S3 | Workflow **fails** at `ValidateEscrowSource`. | Verify the file was uploaded correctly and the object key matches. |
 | Parse structural issues | Escrow file has invalid layout/encoding | Workflow **returns early** from `ParseAndExtractAssets` with `HasIssues=true` and analysis errors. | Fix the source file and re-run. |
 | QA Check Blocked | Staged data contains missing/null CLIDs, contacts, or hosts | Workflow **completes** with `QAPassed=false` (phase `qa_failed`). Ingestion is not started. Result contains QA Report and Staged DB keys. | Review the interactive QA Report, fix mappings or source file, re-run import. |
+| Pending transfers not imported | The deposit has domains with the `pendingTransfer` status; the import loads the status and no transfer record | Workflow **completes** with `QAPassed=false` (phase `qa_failed`): check `pending_transfers_imported`. | None in the workflow until the import loads transfers. The check's detail says how much of it the deposit can account for. |
 | Contact Reference Validation Failed | Contacts skipped during `IngestContacts` (unmapped CLIDs) leave dangling domain references | Workflow **fails** at `ValidateRegistrantRefs` with a `MissingContactRefs` error. `IngestDomains` is **never attempted** — no partial data written. | Check `contacts_skipped` in workflow state. Investigate registrar CLID override mismatches. Fix mappings and re-run import. |
 | Ingestion Activity Timeout | Large TLD database size | Retries activity up to 3 times. | If retries exhaust, check DB load and restart workflow using the same staged DB if possible, or run a new import. |
 
@@ -322,5 +324,4 @@ If an import needs to be cancelled while paused, click "Reject" in the Launchpad
 
 ---
 
-> **Last updated**: 2026-07-01
-> **Updated by**: Antigravity
+> **Last updated**: 2026-12-24

@@ -1228,52 +1228,8 @@ func (a *EscrowImportActivities) ApplyRegistrarMappings(ctx context.Context, arg
 		return ApplyRegistrarMappingsResult{}, fmt.Errorf("index mapping lookup failed: %w", err)
 	}
 
-	// stageTable copies a table from src and applies registrar mappings in a single UPDATE.
-	// - strictCols (clID): preserved as-is if unmapped (COALESCE fallback)
-	// - nullableCols (crRr, upRr): set to NULL if unmapped
 	stageTable := func(table string, strictCols []string, nullableCols []string) error {
-		_, err := db.Exec(fmt.Sprintf("CREATE TABLE %s AS SELECT * FROM src.%s", table, table))
-		if err != nil {
-			if strings.Contains(err.Error(), "no such table") {
-				return nil
-			}
-			return err
-		}
-
-		// Build a single UPDATE that maps all columns at once.
-		var setClauses []string
-		for _, col := range strictCols {
-			// Strict: preserve original value if no mapping found
-			setClauses = append(setClauses, fmt.Sprintf(
-				`%s = COALESCE((SELECT registrar_clid FROM _mapping WHERE eid = TRIM(LOWER(%s.%s))), %s.%s)`,
-				col, table, col, table, col))
-		}
-		for _, col := range nullableCols {
-			// Nullable: set to NULL if no mapping found
-			setClauses = append(setClauses, fmt.Sprintf(
-				`%s = (SELECT registrar_clid FROM _mapping WHERE eid = TRIM(LOWER(%s.%s)))`,
-				col, table, col))
-		}
-		// #nosec G201 -- the interpolated text is a compile-time literal (table/column names, or a run of "?" placeholders); every value is bound as a parameter
-		if len(setClauses) > 0 {
-			query := fmt.Sprintf("UPDATE %s SET %s", table, strings.Join(setClauses, ", "))
-			if res, err := db.Exec(query); err != nil {
-				activity.GetLogger(ctx).Warn("ApplyRegistrarMappings: UPDATE failed", "table", table, "error", err)
-			} else {
-				af, _ := res.RowsAffected()
-				activity.GetLogger(ctx).Info("ApplyRegistrarMappings: mapped registrar IDs", "table", table, "affected", af)
-			}
-		}
-
-		// Add clID index on staged table — benefits downstream QA queries
-		for _, col := range strictCols {
-			// #nosec G201 -- table and col are compile-time literals from the stageTable call sites
-			if _, err := db.Exec(fmt.Sprintf("CREATE INDEX IF NOT EXISTS idx_staged_%s_%s ON %s(%s)", table, col, table, col)); err != nil {
-				activity.GetLogger(ctx).Warn("ApplyRegistrarMappings: index creation failed", "table", table, "column", col, "error", err)
-			}
-		}
-
-		return nil
+		return stageMappedTable(db, activity.GetLogger(ctx), table, strictCols, nullableCols)
 	}
 
 	// Stage entity tables (single indexed-lookup UPDATE each)
@@ -1285,6 +1241,13 @@ func (a *EscrowImportActivities) ApplyRegistrarMappings(ctx context.Context, arg
 	}
 	if err := stageTable("domains", []string{"clID"}, []string{"crRr", "upRr"}); err != nil {
 		return ApplyRegistrarMappingsResult{}, fmt.Errorf("stage domains failed: %w", err)
+	}
+
+	// The deposit's transfer blocks, when they were staged: both registrars
+	// of each become ClIDs, and one that is not mapped keeps the deposit's ID
+	// so that QA can name it.
+	if err := stageTable(services.StagedDomainTransfersTable, []string{"re_rr", "ac_rr"}, nil); err != nil {
+		return ApplyRegistrarMappingsResult{}, fmt.Errorf("stage domain transfers failed: %w", err)
 	}
 
 	// Copy auxiliary tables without updates
@@ -1311,6 +1274,60 @@ func (a *EscrowImportActivities) ApplyRegistrarMappings(ctx context.Context, arg
 	}
 
 	return ApplyRegistrarMappingsResult{StagedDBKey: stagedKey}, nil
+}
+
+// stagingLogger is the part of the activity logger stageMappedTable uses.
+type stagingLogger interface {
+	Info(msg string, keyvals ...interface{})
+	Warn(msg string, keyvals ...interface{})
+}
+
+// stageMappedTable copies a table from the attached src database and applies registrar mappings in a single UPDATE.
+// - strictCols (clID): preserved as-is if unmapped (COALESCE fallback)
+// - nullableCols (crRr, upRr): set to NULL if unmapped
+func stageMappedTable(db *sql.DB, logger stagingLogger, table string, strictCols []string, nullableCols []string) error {
+	_, err := db.Exec(fmt.Sprintf("CREATE TABLE %s AS SELECT * FROM src.%s", table, table))
+	if err != nil {
+		if strings.Contains(err.Error(), "no such table") {
+			return nil
+		}
+		return err
+	}
+
+	// Build a single UPDATE that maps all columns at once.
+	var setClauses []string
+	for _, col := range strictCols {
+		// Strict: preserve original value if no mapping found
+		setClauses = append(setClauses, fmt.Sprintf(
+			`%s = COALESCE((SELECT registrar_clid FROM _mapping WHERE eid = TRIM(LOWER(%s.%s))), %s.%s)`,
+			col, table, col, table, col))
+	}
+	for _, col := range nullableCols {
+		// Nullable: set to NULL if no mapping found
+		setClauses = append(setClauses, fmt.Sprintf(
+			`%s = (SELECT registrar_clid FROM _mapping WHERE eid = TRIM(LOWER(%s.%s)))`,
+			col, table, col))
+	}
+	// #nosec G201 -- the interpolated text is a compile-time literal (table/column names, or a run of "?" placeholders); every value is bound as a parameter
+	if len(setClauses) > 0 {
+		query := fmt.Sprintf("UPDATE %s SET %s", table, strings.Join(setClauses, ", "))
+		if res, err := db.Exec(query); err != nil {
+			logger.Warn("ApplyRegistrarMappings: UPDATE failed", "table", table, "error", err)
+		} else {
+			af, _ := res.RowsAffected()
+			logger.Info("ApplyRegistrarMappings: mapped registrar IDs", "table", table, "affected", af)
+		}
+	}
+
+	// Add clID index on staged table — benefits downstream QA queries
+	for _, col := range strictCols {
+		// #nosec G201 -- table and col are compile-time literals from the stageTable call sites
+		if _, err := db.Exec(fmt.Sprintf("CREATE INDEX IF NOT EXISTS idx_staged_%s_%s ON %s(%s)", table, col, table, col)); err != nil {
+			logger.Warn("ApplyRegistrarMappings: index creation failed", "table", table, "column", col, "error", err)
+		}
+	}
+
+	return nil
 }
 
 // IngestContactsArgs parameters
@@ -2611,6 +2628,15 @@ func (a *EscrowImportActivities) QAStagedDatabase(ctx context.Context, args QASt
 				rows.Close()
 				check.SampledItems = samples
 			}
+		}
+		report.AddCheck(check)
+	}
+
+	// --- Check 8: Pending transfers ---
+	{
+		check, err := checkPendingTransfers(db, report.Summary)
+		if err != nil {
+			return QAStagedDatabaseResult{}, err
 		}
 		report.AddCheck(check)
 	}

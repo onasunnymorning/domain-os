@@ -393,7 +393,7 @@ func (svc *StreamingXMLEscrowService) initializeCSVWriters() error {
 		return err
 	}
 	writers.domainTransferWriter = csv.NewWriter(writers.domainTransferFile)
-	_ = writers.domainTransferWriter.Write([]string{"DomainName", "TransferStatus", "RelinquishingRegistrar", "RelinquishDate", "AcquiringRegistrar", "AcquireDate", "ExpiryDate"}) // Write header
+	_ = writers.domainTransferWriter.Write(DomainTransfersCSVHeader) // Write header
 
 	if writers.domainDnssecFile, err = os.Create(baseFilename + "-DomainDnssec.csv"); err != nil {
 		return err
@@ -718,16 +718,7 @@ func (svc *StreamingXMLEscrowService) processDomainTag(decoder *xml.Decoder, sta
 
 		// Write transfer data if present
 		if domain.TrnData.TrStatus.State != "" {
-			transferRecord := []string{
-				domain.Name.String(),
-				domain.TrnData.TrStatus.State,
-				domain.TrnData.ReRr.RegID,
-				domain.TrnData.ReDate,
-				domain.TrnData.AcRr.RegID,
-				domain.TrnData.AcDate,
-				domain.TrnData.ExDate,
-			}
-			_ = svc.csvWriters.domainTransferWriter.Write(transferRecord)
+			_ = svc.csvWriters.domainTransferWriter.Write(domainTransferCSVRecord(&domain))
 			svc.csvWriters.domainTransferCounter++
 		}
 
