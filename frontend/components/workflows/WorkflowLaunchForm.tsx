@@ -49,6 +49,12 @@ interface WorkflowLaunchFormProps {
   workflow: WorkflowMeta | null;
   onClose: () => void;
   onLaunched: (run: WorkflowRun) => void;
+  /**
+   * What the form starts with when it opens, for a link that opens it with a
+   * choice already made. It only fills the form: nothing is launched until the
+   * person presses the button.
+   */
+  initialParams?: Params;
 }
 
 /**
@@ -619,11 +625,20 @@ export function WorkflowLaunchForm({
   workflow,
   onClose,
   onLaunched,
+  initialParams,
 }: WorkflowLaunchFormProps) {
   const [params, setParams] = useState<Params>({});
   const [isSubmitting, setIsSubmitting] = useState(false);
+  // Fills the form once per opening, while rendering (not in an effect), so
+  // the first paint already shows it.
+  const [seededFor, setSeededFor] = useState<string | null>(null);
+  if (workflow && initialParams && seededFor !== workflow.key) {
+    setSeededFor(workflow.key);
+    setParams(initialParams);
+  }
 
   const handleClose = () => {
+    setSeededFor(null);
     setParams({});
     setIsSubmitting(false);
     onClose();

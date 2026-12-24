@@ -100,4 +100,17 @@ describe('WorkflowLaunchForm for refresh-registry-reports', () => {
     await waitFor(() => expect(launchMock).toHaveBeenCalledWith('refresh-registry-reports', {}));
     expect(onLaunched).toHaveBeenCalled();
   });
+
+  it('opens as a backfill for the TLDs a link names, and launches nothing by itself', async () => {
+    render(
+      <WorkflowLaunchForm
+        workflow={workflow}
+        onClose={vi.fn()}
+        onLaunched={vi.fn()}
+        initialParams={{ mode: 'backfill', tldsText: 'accountant' }}
+      />,
+    );
+    expect(await screen.findByDisplayValue('accountant')).toBeInTheDocument();
+    expect(launchMock).not.toHaveBeenCalled();
+  });
 });
