@@ -28,6 +28,7 @@ import (
 	"github.com/onasunnymorning/domain-os/internal/infrastructure/secrets"
 	"github.com/onasunnymorning/domain-os/internal/infrastructure/snowflakeidgenerator"
 	"github.com/onasunnymorning/domain-os/internal/infrastructure/storage"
+	"github.com/onasunnymorning/domain-os/internal/infrastructure/temporal"
 	"github.com/onasunnymorning/domain-os/internal/infrastructure/tmch"
 	"github.com/onasunnymorning/domain-os/internal/interface/rest"
 	"github.com/onasunnymorning/domain-os/pkg/domain/entities"
@@ -326,7 +327,10 @@ func main() {
 		AccreditedRegistrarsURL: referenceCfg.ICANNRegistrarsURL,
 	}, nil)
 	referenceService := appservices.NewReferenceService(postgres.NewReferenceRepository(gormDB), referenceSources,
-		appservices.WithGTLDApplicationsParser(reference.ParseGTLDApplicationsCSV))
+		appservices.WithGTLDApplicationsParser(reference.ParseGTLDApplicationsCSV),
+		// A registrar lookup is asked for here and made by the worker
+		// (ADR 0027): the API never asks a third party itself.
+		appservices.WithRegistrarLookupStarter(rest.NewRegistrarLookupStarter(temporal.NewClientConfigFromEnv(temporal.QueueScheduled))))
 	// Sync: the IANA registrar list and the Spec 5 labels are fetched by
 	// the same bounded fetcher as the other reference sources.
 	spec5Repo := postgres.NewSpec5Repository(gormDB)

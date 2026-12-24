@@ -2,9 +2,13 @@ package workflows
 
 import (
 	"errors"
+	"reflect"
+	"runtime"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/suite"
 	"go.temporal.io/sdk/temporal"
@@ -101,4 +105,11 @@ func TestLookupRegistrarReferenceWorkflowID(t *testing.T) {
 	if got := LookupRegistrarReferenceWorkflowID(81); got != "lookup-registrar-81" {
 		t.Fatalf("got %q", got)
 	}
+}
+
+// The API registers no workflows and starts this one by name, so the name
+// must be the one the worker registers the function under: its own.
+func TestLookupRegistrarReferenceTypeName(t *testing.T) {
+	name := runtime.FuncForPC(reflect.ValueOf(LookupRegistrarReference).Pointer()).Name()
+	assert.Equal(t, LookupRegistrarReferenceTypeName, name[strings.LastIndex(name, ".")+1:])
 }

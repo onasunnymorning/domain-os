@@ -3,6 +3,7 @@ package rest
 import (
 	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 	"strconv"
 
@@ -19,8 +20,8 @@ import (
 // Suffix List (a community list) says of the zones below them, for
 // suggestions only.
 // Reading is open to any authenticated caller (the data is public);
-// refreshing, and uploading the source that has to be uploaded, are
-// platform actions under registry:policy:admin.
+// refreshing, uploading the source that has to be uploaded, and having a
+// registrar looked up are platform actions under registry:policy:admin.
 type ReferenceController struct {
 	svc interfaces.ReferenceService
 }
@@ -38,6 +39,8 @@ func NewReferenceController(e *gin.Engine, svc interfaces.ReferenceService, hand
 		g.GET("", ctrl.Status)
 		g.GET("/tlds/:name", ctrl.LookupTLD)
 		g.GET("/registrars/:gurid", ctrl.LookupRegistrar)
+		g.GET("/registrars/:gurid/suggestion", ctrl.SuggestRegistrar)
+		g.POST("/registrars/:gurid/lookup", permitted, ctrl.RequestRegistrarLookup)
 		g.GET("/operators", ctrl.SearchOperators)
 		g.POST("/refresh", permitted, ctrl.Refresh)
 		g.POST("/refresh/:source", permitted, ctrl.RefreshSource)
@@ -114,6 +117,82 @@ func (ctrl *ReferenceController) LookupRegistrar(ctx *gin.Context) {
 		ctx.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 	default:
 		ctx.JSON(http.StatusOK, ref)
+	}
+}
+
+// SuggestRegistrar godoc
+// @Summary What to fill in when a registrar is onboarded
+// @Description One proposal per field of the form that onboards the registrar with this IANA ID (ADR 0027, "What is suggested for a registrar"), worked out from ICANN's list of accredited registrars and the registrar's stored lookup. Each field has proposed, the value to put in it for the administrator to confirm (null when nothing is good enough), and others, values they may pick instead. Every value names its source, when the source said it, whether the source named the registrar by this IANA ID (verified) and whether it is kept from an earlier lookup. The abuse email and phone are proposed only from a verified answer; ICANN's public contact and a WHOIS record's general contact are offered under others with the caveat not-abuse-contact. Values are in the form the registrar accepts: a phone as +CC.number, a website with its scheme. postalInfoType says whether the proposed address is all ASCII (int) or not (loc). reference is what the suggestion was worked out from, known says whether IANA's list has the registrar, and lookupAllowedAt is when a request to look it up will next be accepted (null when now). It answers from what is stored and asks nobody. Nothing here is applied without an administrator sending it.
+// @Tags Reference
+// @Produce json
+// @Param gurid path int true "IANA registrar ID"
+// @Success 200 {object} queries.RegistrarSuggestion
+// @Failure 400 {object} map[string]string
+// @Failure 500 {object} map[string]string
+// @Router /reference/registrars/{gurid}/suggestion [get]
+func (ctrl *ReferenceController) SuggestRegistrar(ctx *gin.Context) {
+	gurID, err := strconv.Atoi(ctx.Param("gurid"))
+	if err != nil {
+		ctx.JSON(http.StatusBadRequest, gin.H{"error": "the IANA registrar ID must be a number"})
+		return
+	}
+	suggestion, err := ctrl.svc.SuggestRegistrar(ctx.Request.Context(), gurID)
+	switch {
+	case errors.Is(err, entities.ErrReferenceEntryInvalid):
+		ctx.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+	case err != nil:
+		ctx.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+	default:
+		ctx.JSON(http.StatusOK, suggestion)
+	}
+}
+
+// RequestRegistrarLookup godoc
+// @Summary Have a registrar looked up
+// @Description Hands the worker a lookup of the registrar with this IANA ID and returns without waiting for it (ADR 0027, "What is asked about one registrar"): the worker asks the registry's RDAP service and the registrar's own about the registrar's own domain, and a registry WHOIS service by name, and stores what they say. Read the result from GET /reference/registrars/{gurid}/suggestion. outcome is started, or running when a lookup of this registrar was already under way and the request joined it (both 202, with the workflow run); skipped when the registrar was looked up within the last hour (200, with dueAt); disabled when this installation starts no lookups (200). The worker leaves a stored lookup that is not due alone unless force is true. Requires registry:policy:admin.
+// @Tags Reference
+// @Produce json
+// @Param gurid path int true "IANA registrar ID"
+// @Param force query bool false "Ask for a lookup even when the stored one is not due"
+// @Success 200 {object} queries.RegistrarLookupRequest
+// @Success 202 {object} queries.RegistrarLookupRequest
+// @Failure 400 {object} map[string]string
+// @Failure 403 {object} map[string]string
+// @Failure 404 {object} map[string]string
+// @Failure 500 {object} map[string]string
+// @Failure 503 {object} map[string]string
+// @Router /reference/registrars/{gurid}/lookup [post]
+func (ctrl *ReferenceController) RequestRegistrarLookup(ctx *gin.Context) {
+	gurID, err := strconv.Atoi(ctx.Param("gurid"))
+	if err != nil {
+		ctx.JSON(http.StatusBadRequest, gin.H{"error": "the IANA registrar ID must be a number"})
+		return
+	}
+	force := false
+	if raw := ctx.Query("force"); raw != "" {
+		if force, err = strconv.ParseBool(raw); err != nil {
+			ctx.JSON(http.StatusBadRequest, gin.H{"error": "force must be true or false"})
+			return
+		}
+	}
+	result, err := ctrl.svc.RequestRegistrarLookup(ctx.Request.Context(), gurID, force)
+	switch {
+	case errors.Is(err, entities.ErrReferenceEntryInvalid):
+		ctx.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+	case errors.Is(err, entities.ErrReferenceRegistrarUnknown):
+		ctx.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
+	case errors.Is(err, entities.ErrRegistrarLookupNotStarted):
+		// The cause names the workflow service's address: it is for the
+		// log, not for the caller.
+		slog.ErrorContext(ctx.Request.Context(), "reference: a registrar lookup could not be started",
+			slog.Int("gurID", gurID), slog.String("error", err.Error()))
+		ctx.JSON(http.StatusServiceUnavailable, gin.H{"error": entities.ErrRegistrarLookupNotStarted.Error()})
+	case err != nil:
+		ctx.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+	case result.Run != nil:
+		ctx.JSON(http.StatusAccepted, result)
+	default:
+		ctx.JSON(http.StatusOK, result)
 	}
 }
 

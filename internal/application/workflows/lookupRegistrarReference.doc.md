@@ -90,7 +90,7 @@ An RDAP answer that names the registrar by the IANA ID asked for is **verified**
 
 ## Schedule
 
-None. The workflow is started for one registrar on request.
+None. The workflow is started for one registrar on request: `POST /reference/registrars/{gurid}/lookup` (`registry:policy:admin`) starts it by its type name on the `scheduled` queue under the ID `lookup-registrar-{gurid}`, with a ten-minute execution timeout. A request made while a run is under way joins that run.
 
 ## Related
 

@@ -212,3 +212,64 @@ func registrarLookupFailure(err error) string {
 		return "the service could not be reached, or answered with an error"
 	}
 }
+
+// SuggestRegistrar returns what to fill in when a registrar is onboarded,
+// from what is stored.
+func (s *ReferenceService) SuggestRegistrar(ctx context.Context, gurID int) (*queries.RegistrarSuggestion, error) {
+	ref, err := s.LookupRegistrar(ctx, gurID)
+	if err != nil {
+		return nil, err
+	}
+	registrar, err := s.repo.GetIANARegistrar(ctx, gurID)
+	if err != nil {
+		return nil, err
+	}
+	out := &queries.RegistrarSuggestion{Known: registrar != nil, Suggestion: entities.NewRegistrarOnboardingSuggestion(*ref), Reference: ref}
+	if ref.Lookup != nil {
+		if at := ref.Lookup.LookedUpAt.Add(entities.RegistrarLookupSpacing); s.now().Before(at) {
+			out.LookupAllowedAt = &at
+		}
+	}
+	return out, nil
+}
+
+// RequestRegistrarLookup hands the worker a lookup of one registrar. The
+// worker decides whether the stored lookup is due; what is refused here is
+// only what it would refuse whatever is asked, so that a request that
+// cannot do anything starts no workflow.
+func (s *ReferenceService) RequestRegistrarLookup(ctx context.Context, gurID int, force bool) (*queries.RegistrarLookupRequest, error) {
+	if gurID <= 0 {
+		return nil, fmt.Errorf("%w: %d is not an IANA registrar ID", entities.ErrReferenceEntryInvalid, gurID)
+	}
+	result := &queries.RegistrarLookupRequest{GurID: gurID}
+	if s.lookupStarter == nil {
+		result.Outcome = queries.ReferenceDisabled
+		return result, nil
+	}
+	registrar, err := s.repo.GetIANARegistrar(ctx, gurID)
+	if err != nil {
+		return nil, err
+	}
+	if registrar == nil {
+		return nil, fmt.Errorf("%w: %d", entities.ErrReferenceRegistrarUnknown, gurID)
+	}
+	stored, err := s.repo.GetRegistrarLookup(ctx, gurID)
+	if err != nil {
+		return nil, err
+	}
+	if stored != nil {
+		if at := stored.LookedUpAt.Add(entities.RegistrarLookupSpacing); s.now().Before(at) {
+			result.Outcome, result.DueAt = queries.ReferenceSkipped, &at
+			return result, nil
+		}
+	}
+	run, err := s.lookupStarter.StartRegistrarLookup(ctx, gurID, force)
+	if err != nil {
+		return nil, err
+	}
+	result.Run, result.Outcome = &run, queries.RegistrarLookupStarted
+	if run.Running {
+		result.Outcome = queries.RegistrarLookupRunning
+	}
+	return result, nil
+}

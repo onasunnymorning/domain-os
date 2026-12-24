@@ -125,6 +125,21 @@ type ReferenceService interface {
 	// entities.ErrReferenceRegistrarUnknown when IANA's list has no such
 	// registrar.
 	RefreshRegistrarLookup(ctx context.Context, gurID int, force bool) (*queries.RegistrarLookupRefresh, error)
+	// SuggestRegistrar returns what to fill in when the registrar with this
+	// IANA ID is onboarded, from what is stored. It asks nobody. A
+	// registrar nothing is known of gets a suggestion that proposes
+	// nothing. entities.ErrReferenceEntryInvalid when the ID is not
+	// positive.
+	SuggestRegistrar(ctx context.Context, gurID int) (*queries.RegistrarSuggestion, error)
+	// RequestRegistrarLookup hands the worker a lookup of one registrar and
+	// returns without waiting for it. A registrar looked up within
+	// entities.RegistrarLookupSpacing is not looked up again: the request
+	// is skipped. force asks the worker for a lookup that is not due.
+	// entities.ErrReferenceEntryInvalid when the ID is not positive,
+	// entities.ErrReferenceRegistrarUnknown when IANA's list has no such
+	// registrar, entities.ErrRegistrarLookupNotStarted when the worker
+	// could not be reached.
+	RequestRegistrarLookup(ctx context.Context, gurID int, force bool) (*queries.RegistrarLookupRequest, error)
 	// SearchOperators returns one page of the organisations the sources
 	// know, by name, with one item past the page size when there is a next
 	// page: contracted operators, and applicants of the 2026 round marked
@@ -142,3 +157,11 @@ type ReferenceService interface {
 // applications. reference.ParseGTLDApplicationsCSV satisfies it. A fetcher
 // can replace the upload later by producing the same set.
 type GTLDApplicationsParser func(body []byte, file string, now time.Time) (*entities.GTLDApplicationSet, error)
+
+// RegistrarLookupStarter hands the worker a lookup of one registrar. A
+// lookup of that registrar that is already running is joined, not doubled:
+// the run returned is then marked Running. An error wraps
+// entities.ErrRegistrarLookupNotStarted.
+type RegistrarLookupStarter interface {
+	StartRegistrarLookup(ctx context.Context, gurID int, force bool) (queries.RegistrarLookupRun, error)
+}

@@ -65,6 +65,9 @@ var (
 	// ErrRegistrarLookupAddress: an address a lookup was about to ask is
 	// not one the worker may ask (not https, or not a public host name).
 	ErrRegistrarLookupAddress = errors.New("the address is not one a registrar lookup may ask")
+	// ErrRegistrarLookupNotStarted: the request to look a registrar up
+	// could not be handed to the worker. Nothing was asked.
+	ErrRegistrarLookupNotStarted = errors.New("the registrar lookup could not be started")
 )
 
 const (

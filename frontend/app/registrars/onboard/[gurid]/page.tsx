@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { ArrowLeft, UserPlus } from "lucide-react";
@@ -14,7 +14,18 @@ import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useIANARegistrar, useProvisionRegistrar } from "@/lib/hooks/useRegistrars";
 import { IANARegistrarStatus } from "@/lib/types/registrar";
-import { onboardFormErrors, onboardRequest, type OnboardForm } from "@/components/registrars/onboardForm";
+import { FieldSuggestion, LookupCard } from "@/components/registrars/OnboardSuggestions";
+import {
+  LOOKUP_NO_RESULT_YET, lookupRunNote, onboardFormErrors, onboardFormWith, onboardRequest, suggestedField, type OnboardForm,
+} from "@/components/registrars/onboardForm";
+import { usePermission } from "@/lib/hooks/usePermission";
+import { useRegistrarLookupRun, useRegistrarSuggestion, useRequestRegistrarLookup } from "@/lib/hooks/useReference";
+import { referenceErrorMessage } from "@/lib/utils/reference";
+
+// How often the suggestion is read again while a lookup is under way, and
+// for how long: a lookup asks three services a second apart.
+const LOOKUP_POLL_MS = 2000;
+const LOOKUP_WAIT_MS = 45000;
 
 export default function OnboardRegistrarPage() {
   const params = useParams();
@@ -23,21 +34,77 @@ export default function OnboardRegistrarPage() {
   const valid = Number.isInteger(gurID) && gurID > 0;
   const entry = useIANARegistrar(gurID, valid);
   const provision = useProvisionRegistrar();
-  const [form, setForm] = useState<OnboardForm>({
-    email: "", street: "", city: "", postalCode: "", countryCode: "", voice: "", url: "",
-  });
+  // What the administrator typed or picked. A field not in here shows the
+  // value the suggestion proposes, so a lookup that finishes while the page
+  // is open fills the fields they have not touched and no others.
+  const [edits, setEdits] = useState<Partial<OnboardForm>>({});
   const [submitted, setSubmitted] = useState(false);
-  const errors = onboardFormErrors(form);
+  // The lookup asked for from this page: the time of the lookup that was
+  // stored when it was asked for (null when there was none) and the run that
+  // makes it, until a newer lookup is stored, the run ends without storing
+  // one, or the wait runs out.
+  const [awaiting, setAwaiting] = useState<{ since: string | null; workflowId: string | null } | null>(null);
+  const [note, setNote] = useState<string | undefined>(undefined);
   const reserved = entry.data?.Status === IANARegistrarStatus.Reserved;
+  const canLookUp = usePermission("registry:policy:admin") !== "missing";
+  const suggestion = useRegistrarSuggestion(gurID, valid && !reserved, awaiting ? LOOKUP_POLL_MS : false);
+  const requestLookup = useRequestRegistrarLookup(gurID);
+  const lookedUpAt = suggestion.data?.reference.lookup?.lookedUpAt ?? null;
+  const waiting = requestLookup.isPending || (!!awaiting && awaiting.since === lookedUpAt);
+  const run = useRegistrarLookupRun(awaiting?.workflowId ?? null, LOOKUP_POLL_MS);
+  // Set when the run has ended without storing a lookup: there is nothing
+  // more to wait for, and the administrator is told why.
+  const runNote = awaiting ? lookupRunNote(run.data?.status, run.data?.result?.outcome) : undefined;
+
+  useEffect(() => {
+    if (!awaiting) return;
+    const timer = setTimeout(() => {
+      setAwaiting(null);
+      setNote(LOOKUP_NO_RESULT_YET);
+    }, LOOKUP_WAIT_MS);
+    return () => clearTimeout(timer);
+  }, [awaiting]);
+  useEffect(() => {
+    if (!awaiting || !runNote) return;
+    setAwaiting(null);
+    setNote(runNote);
+  }, [awaiting, runNote]);
+  useEffect(() => {
+    // The lookup asked for is stored: stop reading the suggestion again.
+    if (awaiting && awaiting.since !== lookedUpAt) setAwaiting(null);
+  }, [awaiting, lookedUpAt]);
+
+  const form = onboardFormWith(edits, suggestion.data);
+  const errors = onboardFormErrors(form);
+  const set = (key: keyof OnboardForm, value: string) => setEdits((prev) => ({ ...prev, [key]: value }));
+
+  const lookUp = async (force: boolean) => {
+    setNote(undefined);
+    try {
+      const result = await requestLookup.mutateAsync(force);
+      if (result.outcome === "started" || result.outcome === "running") {
+        setAwaiting({ since: lookedUpAt, workflowId: result.run?.workflowId ?? null });
+      } else if (result.outcome === "skipped") {
+        toast.info("This registrar was looked up within the last hour. What was found then is shown.");
+      } else {
+        toast.info("This installation makes no registrar lookups.");
+      }
+    } catch (err) {
+      toast.error(referenceErrorMessage(err, "Could not start the lookup"));
+    }
+  };
 
   const field = (key: keyof OnboardForm) => ({
     id: `onboard-${key}`,
     value: form[key],
-    onChange: (e: React.ChangeEvent<HTMLInputElement>) => setForm({ ...form, [key]: e.target.value }),
+    onChange: (e: React.ChangeEvent<HTMLInputElement>) => set(key, e.target.value),
     "aria-invalid": submitted && !!errors[key],
   });
   const problem = (key: keyof OnboardForm) =>
     submitted && errors[key] ? <p className="text-sm text-destructive">{errors[key]}</p> : null;
+  const suggested = (key: keyof OnboardForm) => (
+    <FieldSuggestion field={suggestedField(suggestion.data, key)} value={form[key]} onPick={(value) => set(key, value)} />
+  );
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -125,11 +192,21 @@ export default function OnboardRegistrarPage() {
                 </CardContent>
               </Card>
             ) : (
+              <>
+              <LookupCard
+                suggestion={suggestion.data}
+                failed={suggestion.isError}
+                canLookUp={canLookUp}
+                waiting={waiting}
+                note={note}
+                onLookUp={lookUp}
+              />
               <Card>
                 <CardHeader>
                   <CardTitle>What the directory does not hold</CardTitle>
                   <CardDescription>
-                    Required fields are marked with *. If the registrar is already on the platform, nothing is changed.
+                    Required fields are marked with *. Check what was filled in for you, fill in the rest, and confirm.
+                    If the registrar is already on the platform, nothing is changed.
                   </CardDescription>
                 </CardHeader>
                 <CardContent>
@@ -144,41 +221,70 @@ export default function OnboardRegistrarPage() {
                       <Label htmlFor="onboard-email">Abuse contact email *</Label>
                       <Input type="email" placeholder="abuse@registrar.example" {...field("email")} />
                       {problem("email")}
+                      {suggested("email")}
+                    </div>
+                    <div className="space-y-1">
+                      <Label htmlFor="onboard-voice">Abuse contact phone</Label>
+                      <Input placeholder="+31.201234567" {...field("voice")} />
+                      {problem("voice")}
+                      {suggested("voice")}
+                    </div>
+                    <div className="space-y-1">
+                      <Label htmlFor="onboard-fax">Fax</Label>
+                      <Input placeholder="+31.201234568" {...field("fax")} />
+                      {problem("fax")}
+                      {suggested("fax")}
                     </div>
                     <div className="space-y-1 sm:col-span-2">
                       <Label htmlFor="onboard-street">Street</Label>
                       <Input {...field("street")} />
+                      {suggested("street")}
+                      <Input aria-label="Street, line 2" {...field("street2")} />
+                      {suggested("street2")}
+                      <Input aria-label="Street, line 3" {...field("street3")} />
+                      {suggested("street3")}
                     </div>
                     <div className="space-y-1">
                       <Label htmlFor="onboard-city">City *</Label>
                       <Input {...field("city")} />
                       {problem("city")}
+                      {suggested("city")}
+                    </div>
+                    <div className="space-y-1">
+                      <Label htmlFor="onboard-stateProvince">State or province</Label>
+                      <Input {...field("stateProvince")} />
+                      {suggested("stateProvince")}
                     </div>
                     <div className="space-y-1">
                       <Label htmlFor="onboard-postalCode">Postal code</Label>
                       <Input {...field("postalCode")} />
+                      {suggested("postalCode")}
                     </div>
                     <div className="space-y-1">
                       <Label htmlFor="onboard-countryCode">Country code *</Label>
                       <Input placeholder="NL" maxLength={2} {...field("countryCode")} />
                       {problem("countryCode")}
+                      {suggested("countryCode")}
                     </div>
                     <div className="space-y-1">
-                      <Label htmlFor="onboard-voice">Abuse contact phone</Label>
-                      <Input placeholder="+31.201234567" {...field("voice")} />
-                    </div>
-                    <div className="space-y-1 sm:col-span-2">
                       <Label htmlFor="onboard-url">Website</Label>
                       <Input placeholder="https://registrar.example" {...field("url")} />
+                      {suggested("url")}
+                    </div>
+                    <div className="space-y-1">
+                      <Label htmlFor="onboard-whoisServer">WHOIS server</Label>
+                      <Input placeholder="whois.registrar.example" {...field("whoisServer")} />
+                      {suggested("whoisServer")}
                     </div>
                     <div className="sm:col-span-2">
                       <Button type="submit" disabled={provision.isPending}>
-                        {provision.isPending ? "Onboarding…" : "Onboard registrar"}
+                        {provision.isPending ? "Onboarding…" : "Confirm and onboard"}
                       </Button>
                     </div>
                   </form>
                 </CardContent>
               </Card>
+              </>
             )}
           </>
         )}

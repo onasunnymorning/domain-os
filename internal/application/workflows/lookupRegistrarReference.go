@@ -45,6 +45,11 @@ type LookupRegistrarReferenceAnswer struct {
 	Detail   string `json:"detail,omitempty"`
 }
 
+// LookupRegistrarReferenceTypeName is the Temporal type name the workflow
+// is registered under: its function name. A process that registers no
+// workflows (the API) starts it by this name.
+const LookupRegistrarReferenceTypeName = "LookupRegistrarReference"
+
 // LookupRegistrarReferenceWorkflowID is the ID under which a registrar's
 // lookup runs. One ID per registrar, so that a second request for the same
 // registrar while one runs joins it instead of asking the services twice.
