@@ -152,9 +152,21 @@ The registrar's own domain is read from the website ICANN lists for it: the host
 
 **What a lookup says.** `GET /reference/registrars/{gurid}` returns the stored lookup as `lookup`, `null` when the registrar was never looked up. It never starts one.
 
-**What holds today.** The workflow, the activity, the store and the read are in place. Nothing starts the workflow yet but Temporal's own tools: the endpoint an administrator's request goes through, and the suggestion built from the answers, come next.
+**What holds today.** The workflow, the activity, the store and the read are in place. Nothing starts the workflow yet but Temporal's own tools: the endpoint an administrator's request goes through comes next.
 
 **The settings**, on the worker only: `REGISTRAR_LOOKUP_RDAP` (`on`, or `off` to ask no RDAP service; a value that is neither is taken as `off`), `REGISTRAR_LOOKUP_WHOIS_SERVER` (a host or `host:port`, or `off`), `REGISTRAR_LOOKUP_INTERVAL`. With both services off a lookup asks nothing and says `disabled`.
+
+## What is suggested for a registrar
+
+`entities.NewRegistrarOnboardingSuggestion` turns ICANN's entry and the stored lookup into one proposal per field of the onboarding form: a value to put in the field for the administrator to confirm, and other values they may pick instead. Each says which source gave it, when, and whether that source named the registrar by its IANA ID. It is the only place that decides what is proposed.
+
+**The abuse contact is proposed only when verified.** A report of abuse goes to that address, so a wrong one does harm that a wrong postal code does not. The abuse email and phone are put in the form only from an answer that named the registrar by the IANA ID asked for. Everything else that looks like a contact is offered beside the field and marked `not-abuse-contact` where its source does not call it one: ICANN's public contact, the general email and phone of a WHOIS record. With no verified answer the field stays empty and the administrator fills it in.
+
+**Everything else is proposed with its source.** The address comes from one answer, whole, so a street from one service is never joined to a city from another; in practice that is the WHOIS record, which is unverified, and the form says so. A country the address lacks is ICANN's. The website is ICANN's unless a verified answer gave one. Where two services both qualify, the registrar's own RDAP service goes before the registry's: on 2026-12-24 they gave different abuse addresses for Gandi, and the other is offered.
+
+**Values are put in the registrar's form, or left out.** A phone becomes `+CC.number`, with the dot placed by the country calling codes and not by the publisher (Verisign's WHOIS writes Gandi's as `+3.3170377880`); a number with no international prefix is left out, since its country would be a guess. A bare host gets `https://`; a published `http://` is kept, since nothing here knows whether the site answers on the other. A state that is the country's name is dropped. The suggestion says whether the proposed address can be stored as `int` (all ASCII) or needs `loc`.
+
+**What holds today.** The function and its normalisers (`NormalizeReferencePhone`, `NormalizeReferenceURL`, `NormalizeReferenceEmail`) exist and nothing calls them yet: the route that serves a suggestion and the form that shows it come next.
 
 ## The two lists the registry acts on
 
