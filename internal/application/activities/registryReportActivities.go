@@ -46,7 +46,7 @@ func NewRegistryReportActivitiesWithService(svc interfaces.RegistryReportService
 
 // permanent marks the refusals a retry would only repeat.
 func permanentRegistryReportError(err error) error {
-	for _, refusal := range []error{entities.ErrRegistryReportSelectionInvalid, entities.ErrReportMonthInvalid, entities.ErrReferenceEntryInvalid} {
+	for _, refusal := range []error{entities.ErrRegistryReportSelectionInvalid, entities.ErrRegistryReportKindInvalid, entities.ErrReportMonthInvalid, entities.ErrReferenceEntryInvalid} {
 		if errors.Is(err, refusal) {
 			return temporal.NewNonRetryableApplicationError(err.Error(), RegistryReportSelectionErrorType, err)
 		}
@@ -77,14 +77,14 @@ func (a *RegistryReportActivities) PlanRegistryReports(ctx context.Context, corr
 // retry is safe: bytes already stored are stored once.
 func (a *RegistryReportActivities) FetchRegistryReport(ctx context.Context, correlationID string, ref entities.RegistryReportRef) (queries.RegistryReportRefresh, error) {
 	if activity.IsActivity(ctx) {
-		activity.GetLogger(ctx).Info("Fetching registry report", "correlationID", correlationID, "tld", ref.TLD, "month", ref.Month.String())
-		stop := heartbeat(ctx, tmchHeartbeatEvery, "fetching registry report "+ref.TLD+" "+ref.Month.String())
+		activity.GetLogger(ctx).Info("Fetching registry report", "correlationID", correlationID, "tld", ref.TLD, "kind", ref.ReportKind(), "month", ref.Month.String())
+		stop := heartbeat(ctx, tmchHeartbeatEvery, "fetching registry report "+ref.String())
 		defer stop()
 	}
 	result, err := a.svc.Refresh(ctx, ref)
 	if err != nil {
-		return queries.RegistryReportRefresh{TLD: ref.TLD, Month: ref.Month, Outcome: queries.RegistryReportFailed, Error: err.Error()},
-			permanentRegistryReportError(fmt.Errorf("fetch registry report %s %s: %w", ref.TLD, ref.Month, err))
+		return queries.RegistryReportRefresh{TLD: ref.TLD, Month: ref.Month, Kind: ref.ReportKind(), Outcome: queries.RegistryReportFailed, Error: err.Error()},
+			permanentRegistryReportError(fmt.Errorf("fetch registry report %s: %w", ref, err))
 	}
 	return *result, nil
 }

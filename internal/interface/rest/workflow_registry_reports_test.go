@@ -23,6 +23,14 @@ func TestRegistryReportsParams(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, workflows.RefreshRegistryReportsParams{TLDs: []string{"accountants", "accountant"}, From: "202608"}, got)
 
+	// The kinds of report, as a list or as one string; both when left out.
+	got, err = registryReportsParams(map[string]interface{}{"tlds": "gym", "kinds": []interface{}{"activity"}, "from": "2026-07"}, now)
+	require.NoError(t, err)
+	assert.Equal(t, workflows.RefreshRegistryReportsParams{TLDs: []string{"gym"}, Kinds: []string{"activity"}, From: "2026-07"}, got)
+	got, err = registryReportsParams(map[string]interface{}{"tlds": "gym", "kinds": "transactions, activity", "from": "2026-07"}, now)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"transactions", "activity"}, got.Kinds)
+
 	// No parameters: the scheduled run, started by hand.
 	for _, params := range []map[string]interface{}{nil, {}, {"tlds": []interface{}{}}, {"tlds": " "}} {
 		got, err = registryReportsParams(params, now)
@@ -44,6 +52,10 @@ func TestRegistryReportsParams(t *testing.T) {
 		"backwards":                  {map[string]interface{}{"tlds": "gym", "from": "2026-08", "to": "2026-07"}, entities.ErrRegistryReportSelectionInvalid},
 		"not a TLD":                  {map[string]interface{}{"tlds": "example.com", "from": "2026-07"}, entities.ErrReferenceEntryInvalid},
 		"too many":                   {map[string]interface{}{"tlds": "gym,fit", "from": "2001-01", "to": "2026-08"}, entities.ErrRegistryReportSelectionInvalid},
+		"not a kind":                 {map[string]interface{}{"tlds": "gym", "kinds": "zone", "from": "2026-07"}, entities.ErrRegistryReportKindInvalid},
+		"kinds of the wrong type":    {map[string]interface{}{"tlds": "gym", "kinds": 7, "from": "2026-07"}, entities.ErrRegistryReportSelectionInvalid},
+		"kinds and nothing else":     {map[string]interface{}{"kinds": "activity"}, entities.ErrRegistryReportSelectionInvalid},
+		"too many with both kinds":   {map[string]interface{}{"tlds": "gym", "from": "2005-01", "to": "2026-08"}, entities.ErrRegistryReportSelectionInvalid},
 	} {
 		_, err := registryReportsParams(tc.params, now)
 		assert.ErrorIs(t, err, tc.want, name)

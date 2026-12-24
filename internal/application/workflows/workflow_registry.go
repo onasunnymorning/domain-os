@@ -199,7 +199,7 @@ func GetWorkflowRegistry() []WorkflowMeta {
 		{
 			Key:          "refresh-registry-reports",
 			Name:         "Refresh Registry Reports",
-			Description:  "Fetches ICANN's monthly per-registrar reports, one request at a time and at least ten seconds apart, and stores each file as a version: published, or quarantined when it does not add up. On the schedule it asks for the months that are due for the TLDs that already have a report; launched with TLDs and a month range it is the backfill (ADR 0029)",
+			Description:  "Fetches ICANN's two monthly registry reports (per-registrar transactions, registry functions activity), one request at a time and at least ten seconds apart, and stores each file as a version: published, or quarantined when a transactions report does not add up. On the schedule it asks for the months that are due for the TLDs that already have a report; launched with TLDs and a month range it is the backfill (ADR 0029)",
 			Queue:        temporal.QueueScheduled,
 			Category:     "data",
 			Tags:         []string{"data", "reference", "icann", "explore"},

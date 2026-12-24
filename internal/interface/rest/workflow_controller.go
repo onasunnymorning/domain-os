@@ -1017,37 +1017,26 @@ func findBucketForKey(ctx context.Context, key string) (*storage.S3Client, error
 }
 
 // registryReportsParams reads the parameters of a refresh-registry-reports
-// launch: tlds (a list, or one string with commas), from and to (months,
-// "2026-07"; to is from when left out). None at all asks for what is due.
-// A selection that cannot be asked for is refused here, with the domain's
-// own reason, before a workflow is started for it.
+// launch: tlds (a list, or one string with commas), kinds (the same; both
+// kinds of report when left out), from and to (months, "2026-07"; to is
+// from when left out). None at all asks for what is due. A selection that
+// cannot be asked for is refused here, with the domain's own reason, before
+// a workflow is started for it.
 func registryReportsParams(params map[string]interface{}, now time.Time) (workflows.RefreshRegistryReportsParams, error) {
-	var out workflows.RefreshRegistryReportsParams
-	switch v := params["tlds"].(type) {
-	case string:
-		for _, name := range strings.Split(v, ",") {
-			if name = strings.TrimSpace(name); name != "" {
-				out.TLDs = append(out.TLDs, name)
-			}
-		}
-	case []interface{}:
-		for _, item := range v {
-			name, ok := item.(string)
-			if !ok {
-				return out, fmt.Errorf("%w: tlds must be a list of strings", entities.ErrRegistryReportSelectionInvalid)
-			}
-			if name = strings.TrimSpace(name); name != "" {
-				out.TLDs = append(out.TLDs, name)
-			}
-		}
-	case nil:
-	default:
-		return out, fmt.Errorf("%w: tlds must be a list of strings", entities.ErrRegistryReportSelectionInvalid)
+	var (
+		out workflows.RefreshRegistryReportsParams
+		err error
+	)
+	if out.TLDs, err = registryReportsList(params, "tlds"); err != nil {
+		return out, err
+	}
+	if out.Kinds, err = registryReportsList(params, "kinds"); err != nil {
+		return out, err
 	}
 	out.From, _ = params["from"].(string)
 	out.To, _ = params["to"].(string)
 	out.From, out.To = strings.TrimSpace(out.From), strings.TrimSpace(out.To)
-	if len(out.TLDs) == 0 && out.From == "" && out.To == "" {
+	if len(out.TLDs) == 0 && len(out.Kinds) == 0 && out.From == "" && out.To == "" {
 		return out, nil
 	}
 	if out.From == "" {
@@ -1063,8 +1052,36 @@ func registryReportsParams(params map[string]interface{}, now time.Time) (workfl
 			return out, err
 		}
 	}
-	if _, err := entities.NewRegistryReportRefs(out.TLDs, from, to, now); err != nil {
+	if _, err := entities.NewRegistryReportRefs(out.TLDs, out.Kinds, from, to, now); err != nil {
 		return out, err
+	}
+	return out, nil
+}
+
+// registryReportsList reads a parameter that is a list of strings, or one
+// string with commas, without its blanks.
+func registryReportsList(params map[string]interface{}, key string) ([]string, error) {
+	var out []string
+	switch v := params[key].(type) {
+	case string:
+		for _, item := range strings.Split(v, ",") {
+			if item = strings.TrimSpace(item); item != "" {
+				out = append(out, item)
+			}
+		}
+	case []interface{}:
+		for _, raw := range v {
+			item, ok := raw.(string)
+			if !ok {
+				return nil, fmt.Errorf("%w: %s must be a list of strings", entities.ErrRegistryReportSelectionInvalid, key)
+			}
+			if item = strings.TrimSpace(item); item != "" {
+				out = append(out, item)
+			}
+		}
+	case nil:
+	default:
+		return nil, fmt.Errorf("%w: %s must be a list of strings", entities.ErrRegistryReportSelectionInvalid, key)
 	}
 	return out, nil
 }

@@ -21,10 +21,11 @@ const (
 	RegistryReportFetchSpacingMax = 5 * time.Minute
 	// RegistryReportSelectionMax is how many reports one run may ask for.
 	// At the least spacing that is about an hour and a half of requests;
-	// the pilot's backfill (30 TLDs, 13 months) is 390.
+	// the pilot's backfill (30 TLDs, 13 months) is 390 for one kind of
+	// report, and two runs for both.
 	RegistryReportSelectionMax = 500
 	// registryReportsDueMax is how many months past the last one stored a
-	// scheduled run asks for, per TLD.
+	// scheduled run asks for, per TLD and kind.
 	registryReportsDueMax = 12
 )
 
@@ -46,11 +47,59 @@ var (
 	ErrRegistryReportDirectoryEmpty = errors.New("the registrar directory is empty, so a registry report cannot be read")
 )
 
-// RegistryReportRef names one report: a TLD's, for one month.
+// RegistryReportRef names one report: a TLD's, of one kind, for one month.
 type RegistryReportRef struct {
 	// TLD is the TLD's A-label.
 	TLD   string      `json:"tld"`
 	Month ReportMonth `json:"month"`
+	// Kind is one of RegistryReportKinds. Empty is read as the
+	// transactions report, which was the only kind when a reference had
+	// none.
+	Kind string `json:"kind,omitempty"`
+	// Leading is set by RegistryReportsDue for a report of a kind of which
+	// the TLD has nothing stored yet. A scheduled run goes on past such a
+	// report when ICANN does not have it or it is refused, until one of
+	// that kind is stored: with nothing stored the next run would start at
+	// the same month again, and never get past it.
+	Leading bool `json:"leading,omitempty"`
+}
+
+// ReportKind is the kind of report the reference names.
+func (r RegistryReportRef) ReportKind() string {
+	if r.Kind == "" {
+		return RegistryReportKindTransactions
+	}
+	return r.Kind
+}
+
+// String names the report, as a run's notes do.
+func (r RegistryReportRef) String() string {
+	return r.TLD + " " + r.ReportKind() + " " + r.Month.String()
+}
+
+// NormalizeRegistryReportKinds reads the kinds a selection asks for: each
+// once, in the order of RegistryReportKinds, and all of them when none is
+// named. It returns ErrRegistryReportKindInvalid for one that is not a
+// kind.
+func NormalizeRegistryReportKinds(kinds []string) ([]string, error) {
+	asked := map[string]bool{}
+	for _, raw := range kinds {
+		kind, err := ParseRegistryReportKind(raw)
+		if err != nil {
+			return nil, err
+		}
+		asked[kind] = true
+	}
+	if len(asked) == 0 {
+		return RegistryReportKinds(), nil
+	}
+	out := make([]string, 0, len(asked))
+	for _, kind := range RegistryReportKinds() {
+		if asked[kind] {
+			out = append(out, kind)
+		}
+	}
+	return out, nil
 }
 
 // Next is the month after m.
@@ -72,16 +121,23 @@ func LastEndedReportMonth(now time.Time) ReportMonth {
 }
 
 // NewRegistryReportRefs is the selection a backfill asks for: every month
-// from from to to, both included, for every TLD, ordered by TLD and then
-// by month. The TLDs are normalised to A-labels and listed once each.
+// from from to to, both included, of every kind named, for every TLD,
+// ordered by TLD, then kind, then month. With no kind named it is every
+// kind (NormalizeRegistryReportKinds). The TLDs are normalised to A-labels
+// and listed once each.
 //
 // It refuses (ErrRegistryReportSelectionInvalid) no TLD, a month that is
 // not valid, a range that ends before it starts or after the last month
 // that has ended at now, and more than RegistryReportSelectionMax reports;
-// and a TLD that is not one DNS label (ErrReferenceEntryInvalid).
-func NewRegistryReportRefs(tlds []string, from, to ReportMonth, now time.Time) ([]RegistryReportRef, error) {
+// a kind that is not one (ErrRegistryReportKindInvalid); and a TLD that is
+// not one DNS label (ErrReferenceEntryInvalid).
+func NewRegistryReportRefs(tlds, kinds []string, from, to ReportMonth, now time.Time) ([]RegistryReportRef, error) {
 	if len(tlds) == 0 {
 		return nil, fmt.Errorf("%w: no TLD", ErrRegistryReportSelectionInvalid)
+	}
+	asked, err := NormalizeRegistryReportKinds(kinds)
+	if err != nil {
+		return nil, err
 	}
 	if !from.Valid() || !to.Valid() {
 		return nil, fmt.Errorf("%w: from %s to %s", ErrRegistryReportSelectionInvalid, from, to)
@@ -108,53 +164,88 @@ func NewRegistryReportRefs(tlds []string, from, to ReportMonth, now time.Time) (
 	months := 0
 	for m := from; !to.Before(m); m = m.Next() {
 		months++
-		if months*len(names) > RegistryReportSelectionMax {
+		if months*len(names)*len(asked) > RegistryReportSelectionMax {
 			return nil, fmt.Errorf("%w: more than %d reports in one run", ErrRegistryReportSelectionInvalid, RegistryReportSelectionMax)
 		}
 	}
-	refs := make([]RegistryReportRef, 0, months*len(names))
+	refs := make([]RegistryReportRef, 0, months*len(names)*len(asked))
 	for _, name := range names {
-		for m := from; !to.Before(m); m = m.Next() {
-			refs = append(refs, RegistryReportRef{TLD: name, Month: m})
+		for _, kind := range asked {
+			for m := from; !to.Before(m); m = m.Next() {
+				refs = append(refs, RegistryReportRef{TLD: name, Month: m, Kind: kind})
+			}
 		}
 	}
 	return refs, nil
 }
 
 // RegistryReportsDue is what a scheduled run asks for: for every TLD that
-// has a transactions report stored, the months after the latest one stored
-// up to the last month that has ended at now, ordered by TLD and then by
-// month. A TLD is followed once a backfill has stored a report for it; a
-// TLD with nothing stored is not asked for.
+// has a report stored, and for each kind of report, the months after the
+// latest one stored of that kind, up to the last month that has ended at
+// now, ordered by TLD, then kind, then month. A TLD is followed once a
+// backfill has stored a report of either kind for it; a TLD with nothing
+// stored is not asked for.
+//
+// A kind of which a followed TLD has nothing stored is asked for from the
+// TLD's earliest stored month on: that is how a TLD followed for one kind
+// comes to have the other. Those references are marked Leading, since no
+// stored month says where the next run should start: a run does not stop
+// at one ICANN does not have.
 //
 // The latest month counts whatever state its versions are in: a month that
 // was received and quarantined or withdrawn was still published by ICANN,
-// and the next one is due. At most a year of months is listed per TLD. The
-// list as a whole has no limit: a run that stops each TLD at its first
-// month that is not there makes about one request per TLD, and a limit on
-// the list would leave the same TLDs, the last by name, out of every run.
+// and the next one is due. At most a year of months is listed per TLD and
+// kind. The list as a whole has no limit: a run that stops each TLD's kind
+// at its first month that is not there makes about one request for each,
+// and a limit on the list would leave the same TLDs, the last by name, out
+// of every run.
 func RegistryReportsDue(coverage []RegistryReportCoverage, now time.Time) []RegistryReportRef {
-	latest := map[string]ReportMonth{}
+	type span struct{ earliest, latest ReportMonth }
+	stored := map[string]map[string]span{}
+	first := map[string]ReportMonth{}
 	for _, c := range coverage {
-		if c.Kind != RegistryReportKindTransactions || len(c.Versions) == 0 {
+		if len(c.Versions) == 0 {
 			continue
 		}
-		if have, ok := latest[c.TLD]; !ok || have.Before(c.Month) {
-			latest[c.TLD] = c.Month
+		if _, err := ParseRegistryReportKind(c.Kind); err != nil {
+			continue
 		}
+		if have, ok := first[c.TLD]; !ok || c.Month.Before(have) {
+			first[c.TLD] = c.Month
+		}
+		if stored[c.TLD] == nil {
+			stored[c.TLD] = map[string]span{}
+		}
+		have, ok := stored[c.TLD][c.Kind]
+		if !ok {
+			have = span{earliest: c.Month, latest: c.Month}
+		}
+		if c.Month.Before(have.earliest) {
+			have.earliest = c.Month
+		}
+		if have.latest.Before(c.Month) {
+			have.latest = c.Month
+		}
+		stored[c.TLD][c.Kind] = have
 	}
-	names := make([]string, 0, len(latest))
-	for name := range latest {
+	names := make([]string, 0, len(first))
+	for name := range first {
 		names = append(names, name)
 	}
 	sort.Strings(names)
 	last := LastEndedReportMonth(now)
 	refs := []RegistryReportRef{}
 	for _, name := range names {
-		asked := 0
-		for m := latest[name].Next(); !last.Before(m) && asked < registryReportsDueMax; m = m.Next() {
-			refs = append(refs, RegistryReportRef{TLD: name, Month: m})
-			asked++
+		for _, kind := range RegistryReportKinds() {
+			start, leading := first[name], true
+			if have, ok := stored[name][kind]; ok {
+				start, leading = have.latest.Next(), false
+			}
+			asked := 0
+			for m := start; !last.Before(m) && asked < registryReportsDueMax; m = m.Next() {
+				refs = append(refs, RegistryReportRef{TLD: name, Month: m, Kind: kind, Leading: leading})
+				asked++
+			}
 		}
 	}
 	return refs

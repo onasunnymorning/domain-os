@@ -174,14 +174,20 @@ func reportCount(raw string) (int64, error) {
 }
 
 // describeHeaderDifference says where a header first departs from the
-// report's, for the person who has to find out what changed.
+// transactions report's, for the person who has to find out what changed.
 func describeHeaderDifference(header []string) string {
-	if len(header) != len(registryTransactionsHeader) {
-		return fmt.Sprintf("%d columns, the per-registrar transactions report has %d", len(header), len(registryTransactionsHeader))
+	return describeReportHeaderDifference(header, registryTransactionsHeader, "per-registrar transactions")
+}
+
+// describeReportHeaderDifference says where a header first departs from
+// the one a report of this name has.
+func describeReportHeaderDifference(header, want []string, report string) string {
+	if len(header) != len(want) {
+		return fmt.Sprintf("%d columns, the %s report has %d", len(header), report, len(want))
 	}
-	for i, want := range registryTransactionsHeader {
-		if header[i] != want {
-			return fmt.Sprintf("column %d is %q, expected %q", i+1, header[i], want)
+	for i, column := range want {
+		if header[i] != column {
+			return fmt.Sprintf("column %d is %q, expected %q", i+1, header[i], column)
 		}
 	}
 	return "no difference"

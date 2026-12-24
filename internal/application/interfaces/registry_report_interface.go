@@ -13,20 +13,21 @@ import (
 type RegistryReportFetcher interface {
 	// Enabled reports whether the installation fetches the reports.
 	Enabled() bool
-	// FetchTransactionsReport makes one request for the per-registrar
-	// transactions report of a TLD and month, reads it and returns it ready
-	// to be stored, with its bytes as received. The implementation keeps
-	// the publisher's crawl delay: a call waits until the least spacing
-	// has passed since the request before it, whoever made that one.
-	// registrar says whether an IANA ID is a registrar
-	// (entities.RegistryReportRegistrars); the fetcher looks nothing up.
+	// Fetch makes one request for the report a reference names (a TLD's,
+	// of one kind, for one month), reads it and returns it ready to be
+	// stored, with its bytes as received. The implementation keeps the
+	// publisher's crawl delay: a call waits until the least spacing has
+	// passed since the request before it, whoever made that one and
+	// whatever kind it asked for. registrar says whether an IANA ID is a
+	// registrar (entities.RegistryReportRegistrars); the fetcher looks
+	// nothing up, and asks it only for a transactions report.
 	//
 	// A month the publisher does not have is
 	// entities.ErrRegistryReportNotPublished. A request that fails is
 	// entities.ErrReferenceFetch. Anything else is a refusal of what was
 	// received: entities.ErrReferenceResponseLarge, or one of the report's
 	// own sentinels (entities.ErrRegistryReportHeader and the like).
-	FetchTransactionsReport(ctx context.Context, tld string, month entities.ReportMonth, registrar func(ianaID int) bool) (*entities.ReceivedRegistryReport, error)
+	Fetch(ctx context.Context, ref entities.RegistryReportRef, registrar func(ianaID int) bool) (*entities.ReceivedRegistryReport, error)
 }
 
 // RegistryReportService fetches ICANN's monthly registry reports and
@@ -37,7 +38,8 @@ type RegistryReportService interface {
 	// nothing is the scheduled run: what is due for the TLDs that have a
 	// report stored. It refuses a selection that cannot be asked for
 	// (entities.ErrRegistryReportSelectionInvalid,
-	// entities.ErrReportMonthInvalid, entities.ErrReferenceEntryInvalid)
+	// entities.ErrRegistryReportKindInvalid, entities.ErrReportMonthInvalid,
+	// entities.ErrReferenceEntryInvalid)
 	// and returns entities.ErrRegistryReportDirectoryEmpty while there is
 	// no registrar directory to read a report against. With the source
 	// turned off the plan is not enabled and lists nothing.
