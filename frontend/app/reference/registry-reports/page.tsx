@@ -38,8 +38,8 @@ import {
 const KIND_LABEL: Record<RegistryReportKind, string> = { transactions: "Transactions", activity: "Activity" };
 
 const STATE_CLASS: Record<RegistryReportFileState, string> = {
-  published: "border-emerald-600/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400",
-  quarantined: "border-amber-600/40 bg-amber-500/10 text-amber-700 dark:text-amber-400",
+  published: "border-success/30 bg-success/10 text-success",
+  quarantined: "border-warning/30 bg-warning/10 text-warning",
   superseded: "border-muted-foreground/30 bg-muted text-muted-foreground",
   withdrawn: "border-destructive/40 bg-destructive/10 text-destructive",
 };
@@ -145,7 +145,7 @@ function Versions({ coverage, onWithdraw }: { coverage: RegistryReportCoverage; 
                   <div className="space-y-1">
                     <StateBadge state={file.state} />
                     {(file.problems ?? []).map((problem) => (
-                      <p key={problem} className="max-w-md text-xs text-amber-700 dark:text-amber-400">
+                      <p key={problem} className="max-w-md text-xs text-warning">
                         {problem}
                       </p>
                     ))}
