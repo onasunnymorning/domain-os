@@ -670,7 +670,7 @@ func (s *DirectDBImporter) ImportDomains(ctx context.Context, sqliteDB *sql.DB, 
 		log.Printf("IngestDomains: Failed to count total rows: %v", err)
 	}
 
-	dsStaged, err := stagedTableExists(sqliteDB, stagedDSRecordsTable)
+	dsStaged, err := stagedTableExists(sqliteDB, StagedDSRecordsTable)
 	if err != nil {
 		return total, inserted, updated, fmt.Errorf("IngestDomains: check for staged DS records: %w", err)
 	}
@@ -992,7 +992,7 @@ func stagedTableExists(sqliteDB *sql.DB, table string) (bool, error) {
 // for the report rather than failing the batch, as RDEDomain.ToEntity does on
 // the other path.
 func readStagedDSRecords(sqliteDB *sql.DB, first, last string) (map[string][]entities.DSRecord, []SkippedItem, error) {
-	rows, err := sqliteDB.Query(`SELECT domain_name, key_tag, algorithm, digest_type, digest FROM `+stagedDSRecordsTable+` WHERE domain_name >= ? AND domain_name <= ? ORDER BY domain_name, id`, first, last)
+	rows, err := sqliteDB.Query(`SELECT domain_name, key_tag, algorithm, digest_type, digest FROM `+StagedDSRecordsTable+` WHERE domain_name >= ? AND domain_name <= ? ORDER BY domain_name, id`, first, last)
 	if err != nil {
 		return nil, nil, fmt.Errorf("IngestDomains: read staged DS records: %w", err)
 	}
