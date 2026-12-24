@@ -1203,71 +1203,9 @@ func (a *EscrowImportActivities) ApplyRegistrarMappings(ctx context.Context, arg
 	// Ensure we start fresh, especially if local storage emulator keeps stale files
 	_ = os.Remove(stagedPath)
 
-	db, err := sql.Open("sqlite", stagedPath)
-	if err != nil {
-		return ApplyRegistrarMappingsResult{}, fmt.Errorf("open staged db failed: %w", err)
+	if err := buildStagedDatabase(srcPath, stagedPath, activity.GetLogger(ctx)); err != nil {
+		return ApplyRegistrarMappingsResult{}, err
 	}
-	defer db.Close()
-
-	// Attach Source DB
-	if _, err := db.Exec(fmt.Sprintf("ATTACH DATABASE '%s' AS src", srcPath)); err != nil {
-		return ApplyRegistrarMappingsResult{}, fmt.Errorf("attach failed: %w", err)
-	}
-
-	// Build a pre-normalized mapping lookup table (once).
-	// This eliminates the TRIM()/COLLATE NOCASE overhead that was defeating index
-	// usage on the PRIMARY KEY. ~500 rows, instant to build.
-	if _, err := db.Exec(`
-		CREATE TEMP TABLE _mapping AS 
-		SELECT TRIM(LOWER(escrow_id)) AS eid, registrar_clid 
-		FROM src.registrar_mapping
-		WHERE registrar_clid IS NOT NULL AND registrar_clid != ''
-	`); err != nil {
-		return ApplyRegistrarMappingsResult{}, fmt.Errorf("build mapping lookup failed: %w", err)
-	}
-	if _, err := db.Exec(`CREATE INDEX _idx_mapping_eid ON _mapping(eid)`); err != nil {
-		return ApplyRegistrarMappingsResult{}, fmt.Errorf("index mapping lookup failed: %w", err)
-	}
-
-	stageTable := func(table string, strictCols []string, nullableCols []string) error {
-		return stageMappedTable(db, activity.GetLogger(ctx), table, strictCols, nullableCols)
-	}
-
-	// Stage entity tables (single indexed-lookup UPDATE each)
-	if err := stageTable("contacts", []string{"clID"}, []string{"crRr", "upRr"}); err != nil {
-		return ApplyRegistrarMappingsResult{}, fmt.Errorf("stage contacts failed: %w", err)
-	}
-	if err := stageTable("hosts", []string{"clID"}, []string{"crRr", "upRr"}); err != nil {
-		return ApplyRegistrarMappingsResult{}, fmt.Errorf("stage hosts failed: %w", err)
-	}
-	if err := stageTable("domains", []string{"clID"}, []string{"crRr", "upRr"}); err != nil {
-		return ApplyRegistrarMappingsResult{}, fmt.Errorf("stage domains failed: %w", err)
-	}
-
-	// The deposit's transfer blocks, when they were staged: both registrars
-	// of each become ClIDs, and one that is not mapped keeps the deposit's ID
-	// so that QA can name it.
-	if err := stageTable(services.StagedDomainTransfersTable, []string{"re_rr", "ac_rr"}, nil); err != nil {
-		return ApplyRegistrarMappingsResult{}, fmt.Errorf("stage domain transfers failed: %w", err)
-	}
-
-	// Copy auxiliary tables without updates
-	knownTables := []string{"host_addresses", "domain_hosts", "domain_statuses", "contact_statuses", "host_statuses", "domain_nameservers", "domain_rgp_statuses", "nndns", "registrars", "registrar_mapping", "registrar_postal_info"}
-	for _, t := range knownTables {
-		if _, err := db.Exec(fmt.Sprintf("CREATE TABLE IF NOT EXISTS %s AS SELECT * FROM src.%s", t, t)); err != nil {
-			if strings.Contains(err.Error(), "no such table") {
-				activity.GetLogger(ctx).Warn("⚠️ ApplyRegistrarMappings: missing aux table in source, skipping", "table", t)
-				continue
-			}
-			return ApplyRegistrarMappingsResult{}, fmt.Errorf("stage aux table %s failed: %w", t, err)
-		}
-	}
-
-	// Detach
-	_, _ = db.Exec("DETACH DATABASE src") // best-effort cleanup of a scratch object
-
-	// Close the DB to ensure WAL is flushed to the main file
-	db.Close()
 
 	// Upload Staged DB
 	if err := s3c.UploadFile(ctx, stagedKey, stagedPath, "application/octet-stream"); err != nil {
@@ -2655,6 +2593,15 @@ func (a *EscrowImportActivities) QAStagedDatabase(ctx context.Context, args QASt
 		for _, check := range checks {
 			report.AddCheck(check)
 		}
+	}
+
+	// --- DS records ---
+	{
+		check, err := checkStagedDSRecords(db, report.Summary)
+		if err != nil {
+			return QAStagedDatabaseResult{}, err
+		}
+		report.AddCheck(check)
 	}
 
 	// --- Registrars that are not ready (ADR 0028, decision 6) ---
