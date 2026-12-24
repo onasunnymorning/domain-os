@@ -67,6 +67,26 @@ type RegistryReportFactRecord struct {
 
 func (RegistryReportFactRecord) TableName() string { return "reference_registrar_month_facts" }
 
+// RegistryReportActivityRecord is one field of one activity file version:
+// reference_registry_month_activity. It is one row per field and not one
+// column per field, because the report's columns are the Registry
+// Agreement's and have changed with it. TLD and month repeat the file's, so
+// a TLD's months can be read without the files table. Position keeps the
+// order of the report's header.
+type RegistryReportActivityRecord struct {
+	FileID      int64  `gorm:"primaryKey;autoIncrement:false"`
+	Field       string `gorm:"primaryKey;size:64"`
+	TLD         string `gorm:"column:tld;size:63;not null;index:idx_reference_registry_month_activity_tld,priority:1"`
+	ReportMonth string `gorm:"size:7;not null;index:idx_reference_registry_month_activity_tld,priority:2"`
+	Position    int    `gorm:"not null"`
+	Value       int64  `gorm:"not null"`
+	// TextValue is what the registry wrote where it gave no count
+	// (entities.RegistryActivityValue.Text); empty for a count.
+	TextValue string `gorm:"size:16;not null;default:''"`
+}
+
+func (RegistryReportActivityRecord) TableName() string { return "reference_registry_month_activity" }
+
 // RegistryReportOriginalRecord is one file version's bytes as received:
 // reference_registry_report_originals. They are in a table of their own,
 // not in a column of the file row, so that no read of the versions carries
@@ -235,16 +255,30 @@ func (r *RegistryReportRepository) Store(ctx context.Context, received *entities
 		if err := tx.Create(&record).Error; err != nil {
 			return fmt.Errorf("write registry report %s %s version %d: %w", file.TLD, file.Month, file.Version, err)
 		}
-		facts := make([]RegistryReportFactRecord, 0, len(received.Report.Rows))
-		for _, row := range received.Report.Rows {
-			facts = append(facts, RegistryReportFactRecord{
-				FileID: file.ID, IANAID: row.IANAID, TLD: file.TLD, ReportMonth: file.Month.String(),
-				ReportedName: row.ReportedName, TotalDomains: row.TotalDomains, RowClass: string(row.Class),
-			})
+		if received.Report != nil {
+			facts := make([]RegistryReportFactRecord, 0, len(received.Report.Rows))
+			for _, row := range received.Report.Rows {
+				facts = append(facts, RegistryReportFactRecord{
+					FileID: file.ID, IANAID: row.IANAID, TLD: file.TLD, ReportMonth: file.Month.String(),
+					ReportedName: row.ReportedName, TotalDomains: row.TotalDomains, RowClass: string(row.Class),
+				})
+			}
+			if len(facts) > 0 {
+				if err := tx.CreateInBatches(&facts, referenceBatch).Error; err != nil {
+					return fmt.Errorf("write the rows of registry report %s %s version %d: %w", file.TLD, file.Month, file.Version, err)
+				}
+			}
 		}
-		if len(facts) > 0 {
-			if err := tx.CreateInBatches(&facts, referenceBatch).Error; err != nil {
-				return fmt.Errorf("write the rows of registry report %s %s version %d: %w", file.TLD, file.Month, file.Version, err)
+		if received.Activity != nil {
+			values := make([]RegistryReportActivityRecord, 0, len(received.Activity.Values))
+			for i, v := range received.Activity.Values {
+				values = append(values, RegistryReportActivityRecord{
+					FileID: file.ID, Field: v.Field, TLD: file.TLD, ReportMonth: file.Month.String(),
+					Position: i, Value: v.Value, TextValue: v.Text,
+				})
+			}
+			if err := tx.CreateInBatches(&values, referenceBatch).Error; err != nil {
+				return fmt.Errorf("write the fields of registry report %s %s version %d: %w", file.TLD, file.Month, file.Version, err)
 			}
 		}
 		if err := tx.Create(&RegistryReportOriginalRecord{FileID: file.ID, Body: received.Body}).Error; err != nil {
@@ -453,4 +487,32 @@ func (r *RegistryReportRepository) Original(ctx context.Context, fileID int64) (
 		return nil, fmt.Errorf("read the original of registry report file %d: %w", fileID, err)
 	}
 	return record.Body, nil
+}
+
+// Activity returns the fields of an activity report's version, in the
+// order of the report's header.
+func (r *RegistryReportRepository) Activity(ctx context.Context, fileID int64) (*entities.RegistryActivityReport, error) {
+	var report *entities.RegistryActivityReport
+	err := dbFrom(ctx, r.db).Transaction(func(tx *gorm.DB) error {
+		file, err := readRegistryReportFile(tx, fileID)
+		if err != nil {
+			return err
+		}
+		if file.Kind != entities.RegistryReportKindActivity {
+			return fmt.Errorf("%w: file %d is a %s report, not an activity report", entities.ErrRegistryReportFileNotFound, fileID, file.Kind)
+		}
+		var records []RegistryReportActivityRecord
+		if err := tx.Where("file_id = ?", fileID).Order("position").Find(&records).Error; err != nil {
+			return fmt.Errorf("read the fields of registry report file %d: %w", fileID, err)
+		}
+		report = &entities.RegistryActivityReport{TLD: file.TLD, Month: file.Month, Values: make([]entities.RegistryActivityValue, 0, len(records))}
+		for _, record := range records {
+			report.Values = append(report.Values, entities.RegistryActivityValue{Field: record.Field, Value: record.Value, Text: record.TextValue})
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return report, nil
 }

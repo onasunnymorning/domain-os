@@ -88,7 +88,7 @@ type RegistryReportFile struct {
 	// TLD is the TLD's A-label.
 	TLD   string      `json:"tld"`
 	Month ReportMonth `json:"month"`
-	// Kind is the report: RegistryReportKindTransactions.
+	// Kind is the report: one of RegistryReportKinds.
 	Kind string `json:"kind"`
 	// Version counts the files received for the TLD, month and kind, from
 	// 1, quarantined ones included; 0 before the version is stored.
@@ -103,9 +103,9 @@ type RegistryReportFile struct {
 	// by an older one can be found and read again.
 	ParserVersion string                  `json:"parserVersion"`
 	State         RegistryReportFileState `json:"state"`
-	// ReportedTotal and RowTotal are the report's (see
+	// ReportedTotal and RowTotal are a transactions report's (see
 	// RegistryTransactionsReport); they differ only in a quarantined
-	// version.
+	// version. Both are 0 for an activity report, which has no total.
 	ReportedTotal int64 `json:"reportedTotal"`
 	RowTotal      int64 `json:"rowTotal"`
 	// Problems are why the version was quarantined; empty otherwise.
@@ -123,12 +123,62 @@ type RegistryReportFile struct {
 
 // ReceivedRegistryReport is a report file as received and parsed, ready to
 // be stored: the version, the report read from it and the bytes themselves.
+// Exactly one of Report and Activity is set, the one File.Kind names.
 type ReceivedRegistryReport struct {
-	File   RegistryReportFile
+	File RegistryReportFile
+	// Report is the per-registrar report of a transactions file.
 	Report *RegistryTransactionsReport
+	// Activity is the report of an activity file.
+	Activity *RegistryActivityReport
 	// Body is the file as received, byte for byte. It is kept so that any
 	// number shown can be reproduced.
 	Body []byte
+}
+
+// newRegistryReportFile makes the version of a file of one kind, published,
+// from what every kind has: whose report it is, its bytes, where they came
+// from and how they were read. It refuses what cannot be a version
+// (ErrRegistryReportFileInvalid): a TLD that is not an A-label, no bytes or
+// more than RegistryReportMaxBytes, a source that is not an http or https
+// address, no parser version, no retrieval time.
+func newRegistryReportFile(kind, reportTLD string, month ReportMonth, body []byte, sourceURL string, retrievedAt time.Time, parserVersion string) (RegistryReportFile, error) {
+	tld, err := NormalizeReferenceTLDName(reportTLD)
+	if err != nil {
+		return RegistryReportFile{}, err
+	}
+	if tld != reportTLD {
+		return RegistryReportFile{}, fmt.Errorf("%w: the report's TLD %q is not an A-label", ErrRegistryReportFileInvalid, reportTLD)
+	}
+	if !month.Valid() {
+		return RegistryReportFile{}, fmt.Errorf("%w: %s", ErrReportMonthInvalid, month)
+	}
+	if len(body) == 0 {
+		return RegistryReportFile{}, fmt.Errorf("%w: no bytes", ErrRegistryReportFileInvalid)
+	}
+	if len(body) > RegistryReportMaxBytes {
+		return RegistryReportFile{}, fmt.Errorf("%w: %d bytes, more than %d", ErrRegistryReportFileInvalid, len(body), RegistryReportMaxBytes)
+	}
+	source := strings.TrimSpace(sourceURL)
+	if len(source) > registryReportSourceURLMax {
+		return RegistryReportFile{}, fmt.Errorf("%w: a source address of %d bytes", ErrRegistryReportFileInvalid, len(source))
+	}
+	if u, err := url.Parse(source); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		return RegistryReportFile{}, fmt.Errorf("%w: the source %q is not an http or https address", ErrRegistryReportFileInvalid, sourceURL)
+	}
+	parser := strings.TrimSpace(parserVersion)
+	if parser == "" || len(parser) > registryReportParserVersionMax {
+		return RegistryReportFile{}, fmt.Errorf("%w: parser version %q", ErrRegistryReportFileInvalid, parserVersion)
+	}
+	if retrievedAt.IsZero() {
+		return RegistryReportFile{}, fmt.Errorf("%w: no retrieval time", ErrRegistryReportFileInvalid)
+	}
+	sum := sha256.Sum256(body)
+	return RegistryReportFile{
+		TLD: tld, Month: month, Kind: kind,
+		SHA256: hex.EncodeToString(sum[:]), ByteSize: int64(len(body)),
+		SourceURL: source, RetrievedAt: retrievedAt.UTC(), ParserVersion: parser,
+		State: RegistryReportFilePublished,
+	}, nil
 }
 
 // NewReceivedRegistryReport makes the version for a parsed transactions
@@ -144,44 +194,11 @@ func NewReceivedRegistryReport(report *RegistryTransactionsReport, body []byte, 
 	if report == nil {
 		return nil, fmt.Errorf("%w: no report", ErrRegistryReportFileInvalid)
 	}
-	tld, err := NormalizeReferenceTLDName(report.TLD)
+	file, err := newRegistryReportFile(RegistryReportKindTransactions, report.TLD, report.Month, body, sourceURL, retrievedAt, parserVersion)
 	if err != nil {
 		return nil, err
 	}
-	if tld != report.TLD {
-		return nil, fmt.Errorf("%w: the report's TLD %q is not an A-label", ErrRegistryReportFileInvalid, report.TLD)
-	}
-	if !report.Month.Valid() {
-		return nil, fmt.Errorf("%w: %s", ErrReportMonthInvalid, report.Month)
-	}
-	if len(body) == 0 {
-		return nil, fmt.Errorf("%w: no bytes", ErrRegistryReportFileInvalid)
-	}
-	if len(body) > RegistryReportMaxBytes {
-		return nil, fmt.Errorf("%w: %d bytes, more than %d", ErrRegistryReportFileInvalid, len(body), RegistryReportMaxBytes)
-	}
-	source := strings.TrimSpace(sourceURL)
-	if len(source) > registryReportSourceURLMax {
-		return nil, fmt.Errorf("%w: a source address of %d bytes", ErrRegistryReportFileInvalid, len(source))
-	}
-	if u, err := url.Parse(source); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-		return nil, fmt.Errorf("%w: the source %q is not an http or https address", ErrRegistryReportFileInvalid, sourceURL)
-	}
-	parser := strings.TrimSpace(parserVersion)
-	if parser == "" || len(parser) > registryReportParserVersionMax {
-		return nil, fmt.Errorf("%w: parser version %q", ErrRegistryReportFileInvalid, parserVersion)
-	}
-	if retrievedAt.IsZero() {
-		return nil, fmt.Errorf("%w: no retrieval time", ErrRegistryReportFileInvalid)
-	}
-	sum := sha256.Sum256(body)
-	file := RegistryReportFile{
-		TLD: tld, Month: report.Month, Kind: RegistryReportKindTransactions,
-		SHA256: hex.EncodeToString(sum[:]), ByteSize: int64(len(body)),
-		SourceURL: source, RetrievedAt: retrievedAt.UTC(), ParserVersion: parser,
-		State:         RegistryReportFilePublished,
-		ReportedTotal: report.ReportedTotal, RowTotal: report.RowTotal,
-	}
+	file.ReportedTotal, file.RowTotal = report.ReportedTotal, report.RowTotal
 	// Reconciles is asked as well as Quarantine, as NewExploreComparison
 	// does: a report built by hand may differ in its totals and say nothing.
 	if report.Quarantine() || !report.Reconciles() {
@@ -194,39 +211,68 @@ func NewReceivedRegistryReport(report *RegistryTransactionsReport, body []byte, 
 	return &ReceivedRegistryReport{File: file, Report: report, Body: body}, nil
 }
 
-// Validate reports whether the three parts still belong together, as
-// NewReceivedRegistryReport made them: a version that is not stored yet,
-// published or quarantined as its report asks, with the digest and size of
-// these bytes and the TLD and month of this report. The repository asks
-// before it writes, so that a value put together or changed by hand cannot
-// store a version in a state it never was in, or under another file's
-// digest. It returns ErrRegistryReportFileInvalid.
+// NewReceivedRegistryActivityReport makes the version for a parsed activity
+// report and the bytes it was parsed from. An activity report has nothing
+// to be checked against, so its version is always published; its totals
+// are 0. It refuses what NewReceivedRegistryReport refuses.
+func NewReceivedRegistryActivityReport(report *RegistryActivityReport, body []byte, sourceURL string, retrievedAt time.Time, parserVersion string) (*ReceivedRegistryReport, error) {
+	if report == nil || len(report.Values) == 0 {
+		return nil, fmt.Errorf("%w: no report", ErrRegistryReportFileInvalid)
+	}
+	file, err := newRegistryReportFile(RegistryReportKindActivity, report.TLD, report.Month, body, sourceURL, retrievedAt, parserVersion)
+	if err != nil {
+		return nil, err
+	}
+	return &ReceivedRegistryReport{File: file, Activity: report, Body: body}, nil
+}
+
+// Validate reports whether the parts still belong together, as
+// NewReceivedRegistryReport or NewReceivedRegistryActivityReport made them:
+// a version that is not stored yet, with the report its kind names and no
+// other, published or quarantined as that report asks, with the digest and
+// size of these bytes and the TLD and month of this report. The repository
+// asks before it writes, so that a value put together or changed by hand
+// cannot store a version in a state it never was in, or under another
+// file's digest. It returns ErrRegistryReportFileInvalid.
 func (r *ReceivedRegistryReport) Validate() error {
-	if r == nil || r.Report == nil {
+	if r == nil || (r.Report == nil && r.Activity == nil) {
 		return fmt.Errorf("%w: nothing received", ErrRegistryReportFileInvalid)
 	}
 	f := r.File
 	if f.ID != 0 || f.Version != 0 {
 		return fmt.Errorf("%w: file %d, version %d, is stored already", ErrRegistryReportFileInvalid, f.ID, f.Version)
 	}
-	if f.Kind != RegistryReportKindTransactions {
-		return fmt.Errorf("%w: kind %q", ErrRegistryReportFileInvalid, f.Kind)
+	var (
+		tld                     string
+		month                   ReportMonth
+		reportedTotal, rowTotal int64
+	)
+	want := RegistryReportFilePublished
+	switch {
+	case f.Kind == RegistryReportKindTransactions && r.Report != nil && r.Activity == nil:
+		tld, month, reportedTotal, rowTotal = r.Report.TLD, r.Report.Month, r.Report.ReportedTotal, r.Report.RowTotal
+		if r.Report.Quarantine() || !r.Report.Reconciles() {
+			want = RegistryReportFileQuarantined
+		}
+	case f.Kind == RegistryReportKindActivity && r.Activity != nil && r.Report == nil:
+		if len(r.Activity.Values) == 0 {
+			return fmt.Errorf("%w: an activity report with no field", ErrRegistryReportFileInvalid)
+		}
+		tld, month = r.Activity.TLD, r.Activity.Month
+	default:
+		return fmt.Errorf("%w: kind %q does not name the report received", ErrRegistryReportFileInvalid, f.Kind)
 	}
-	if f.TLD == "" || f.TLD != r.Report.TLD || !f.Month.Valid() || f.Month != r.Report.Month {
-		return fmt.Errorf("%w: the file is of %q %s, its report of %q %s", ErrRegistryReportFileInvalid, f.TLD, f.Month, r.Report.TLD, r.Report.Month)
+	if f.TLD == "" || f.TLD != tld || !f.Month.Valid() || f.Month != month {
+		return fmt.Errorf("%w: the file is of %q %s, its report of %q %s", ErrRegistryReportFileInvalid, f.TLD, f.Month, tld, month)
 	}
 	sum := sha256.Sum256(r.Body)
 	if len(r.Body) == 0 || f.ByteSize != int64(len(r.Body)) || f.SHA256 != hex.EncodeToString(sum[:]) {
 		return fmt.Errorf("%w: the digest or size of %s %s is not that of its bytes", ErrRegistryReportFileInvalid, f.TLD, f.Month)
 	}
-	want := RegistryReportFilePublished
-	if r.Report.Quarantine() || !r.Report.Reconciles() {
-		want = RegistryReportFileQuarantined
-	}
 	if f.State != want {
 		return fmt.Errorf("%w: %s %s is received as %q, its report makes it %s", ErrRegistryReportFileInvalid, f.TLD, f.Month, f.State, want)
 	}
-	if f.ReportedTotal != r.Report.ReportedTotal || f.RowTotal != r.Report.RowTotal {
+	if f.ReportedTotal != reportedTotal || f.RowTotal != rowTotal {
 		return fmt.Errorf("%w: the totals of %s %s are not its report's", ErrRegistryReportFileInvalid, f.TLD, f.Month)
 	}
 	if f.PublishedAt != nil || f.SupersededBy != nil || f.WithdrawnAt != nil {

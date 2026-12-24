@@ -173,7 +173,7 @@ func TestRegistryReportBackfill(t *testing.T) {
 	tx := backfillDB(t).Begin()
 	require.NoError(t, tx.Error)
 	defer tx.Rollback()
-	for _, table := range []string{"reference_registry_report_originals", "reference_registrar_month_facts", "reference_registry_report_files"} {
+	for _, table := range []string{"reference_registry_report_originals", "reference_registrar_month_facts", "reference_registry_month_activity", "reference_registry_report_files"} {
 		require.NoError(t, tx.Exec("DELETE FROM "+table).Error)
 	}
 	versions := func() int64 {
@@ -198,33 +198,45 @@ func TestRegistryReportBackfill(t *testing.T) {
 		out := map[string]queries.RegistryReportRefresh{}
 		for _, ref := range plan.Reports {
 			fetched, err := acts.FetchRegistryReport(ctx, "test", ref)
-			require.NoError(t, err, "%s %s", ref.TLD, ref.Month)
-			out[ref.TLD+" "+ref.Month.String()] = fetched
+			require.NoError(t, err, ref.String())
+			out[ref.String()] = fetched
 		}
 		return out
 	}
 	demo := queries.RegistryReportSelection{TLDs: []string{"accountants", "accountant"}, From: "2026-07", To: "2026-08"}
-	reported := map[string]int64{"accountants 2026-07": 1796, "accountants 2026-08": 1807, "accountant 2026-07": 1476, "accountant 2026-08": 1621}
+	reported := map[string]int64{"accountants transactions 2026-07": 1796, "accountants transactions 2026-08": 1807, "accountant transactions 2026-07": 1476, "accountant transactions 2026-08": 1621}
+	// operational-registrars of the four activity reports.
+	operational := map[string]int64{"accountants activity 2026-07": 1652, "accountants activity 2026-08": 1657, "accountant activity 2026-07": 199, "accountant activity 2026-08": 201}
 	july, august := entities.ReportMonth{Year: 2026, Month: time.July}, entities.ReportMonth{Year: 2026, Month: time.August}
 	both := []string{"accountants", "accountant"}
 
-	t.Run("the demo backfill stores four published versions with ICANN's reported totals", func(t *testing.T) {
+	t.Run("the demo backfill stores both reports of each month, published, with ICANN's reported totals", func(t *testing.T) {
 		got := run(t, demo)
-		require.Len(t, got, 4)
+		require.Len(t, got, 8)
+		for key, registrars := range operational {
+			assert.Equal(t, queries.RegistryReportPublished, got[key].Outcome, key)
+			assert.Equal(t, entities.RegistryReportKindActivity, got[key].Kind, key)
+			assert.Equal(t, 1, got[key].Version, key)
+			activity, err := repo.Activity(ctx, got[key].FileID)
+			require.NoError(t, err, key)
+			n, counted := activity.Value("operational-registrars")
+			assert.True(t, counted, key)
+			assert.Equal(t, registrars, n, key)
+		}
 		for key, total := range reported {
 			assert.Equal(t, queries.RegistryReportPublished, got[key].Outcome, key)
 			assert.Equal(t, 1, got[key].Version, key)
 			assert.Equal(t, entities.RegistryReportFilePublished, got[key].State, key)
 			assert.Equal(t, total, got[key].ReportedTotal, key)
 		}
-		assert.EqualValues(t, 4, versions())
+		assert.EqualValues(t, 8, versions())
 
 		for _, month := range []entities.ReportMonth{july, august} {
 			published, err := repo.PublishedTransactionsReports(ctx, both, month)
 			require.NoError(t, err)
 			require.Len(t, published, 2)
 			for _, p := range published {
-				key := p.File.TLD + " " + month.String()
+				key := p.File.TLD + " transactions " + month.String()
 				assert.Equal(t, reported[key], p.Report.ReportedTotal, key)
 				assert.True(t, p.Report.Reconciles(), key)
 				assert.Equal(t, site.server.URL+"/mrr/"+p.File.TLD+"/"+p.File.TLD+"-transactions-"+month.Compact()+"-en.csv", p.File.SourceURL)
@@ -265,23 +277,29 @@ func TestRegistryReportBackfill(t *testing.T) {
 	t.Run("running it again makes the same requests and creates no version", func(t *testing.T) {
 		before := versions()
 		got := run(t, demo)
+		require.Len(t, got, 8)
+		for key := range operational {
+			assert.Equal(t, queries.RegistryReportUnchanged, got[key].Outcome, key)
+		}
 		for key := range reported {
 			assert.Equal(t, queries.RegistryReportUnchanged, got[key].Outcome, key)
 			assert.Equal(t, 1, got[key].Version, key)
 			assert.Equal(t, entities.RegistryReportFilePublished, got[key].State, key)
 		}
 		assert.Equal(t, before, versions(), "zero new versions")
-		assert.EqualValues(t, 4, versions())
+		assert.EqualValues(t, 8, versions())
 	})
 
 	t.Run("a month ICANN does not have yet is recorded as not published and stores nothing", func(t *testing.T) {
 		before := versions()
 		got := run(t, queries.RegistryReportSelection{TLDs: []string{"accountant"}, From: "2026-09"})
-		require.Len(t, got, 1)
-		september := got["accountant 2026-09"]
-		assert.Equal(t, queries.RegistryReportNotPublished, september.Outcome)
-		assert.Empty(t, september.Error, "not a failure")
-		assert.Zero(t, september.FileID)
+		require.Len(t, got, 2, "one of each kind")
+		for _, key := range []string{"accountant transactions 2026-09", "accountant activity 2026-09"} {
+			september := got[key]
+			assert.Equal(t, queries.RegistryReportNotPublished, september.Outcome, key)
+			assert.Empty(t, september.Error, "not a failure")
+			assert.Zero(t, september.FileID, key)
+		}
 		assert.Equal(t, before, versions())
 	})
 
@@ -294,13 +312,13 @@ func TestRegistryReportBackfill(t *testing.T) {
 		assert.Equal(t, 1, published[0].File.Version)
 		assert.EqualValues(t, 1621, published[0].Report.ReportedTotal)
 	}
-	one := queries.RegistryReportSelection{TLDs: []string{"accountant"}, From: "2026-08"}
+	one := queries.RegistryReportSelection{TLDs: []string{"accountant"}, Kinds: []string{entities.RegistryReportKindTransactions}, From: "2026-08"}
 
 	t.Run("an oversized body is refused and the published version stands", func(t *testing.T) {
 		before := versions()
 		site.serve(augustFile, make([]byte, entities.RegistryReportMaxBytes+1))
 		defer site.serve(augustFile, nil)
-		got := run(t, one)["accountant 2026-08"]
+		got := run(t, one)["accountant transactions 2026-08"]
 		assert.Equal(t, queries.RegistryReportRefused, got.Outcome)
 		assert.Contains(t, got.Error, entities.ErrReferenceResponseLarge.Error())
 		assert.Equal(t, before, versions())
@@ -318,7 +336,7 @@ func TestRegistryReportBackfill(t *testing.T) {
 			}(),
 		} {
 			site.serve(augustFile, body)
-			got := run(t, one)["accountant 2026-08"]
+			got := run(t, one)["accountant transactions 2026-08"]
 			assert.Equal(t, queries.RegistryReportRefused, got.Outcome, name)
 			assert.NotEmpty(t, got.Error, name)
 			assert.Equal(t, before, versions(), name)
@@ -341,7 +359,7 @@ func TestRegistryReportBackfill(t *testing.T) {
 		defer site.serve(augustFile, nil)
 
 		before := versions()
-		got := run(t, one)["accountant 2026-08"]
+		got := run(t, one)["accountant transactions 2026-08"]
 		assert.Equal(t, queries.RegistryReportQuarantined, got.Outcome)
 		assert.Equal(t, 2, got.Version)
 		assert.Equal(t, entities.RegistryReportFileQuarantined, got.State)
@@ -352,17 +370,20 @@ func TestRegistryReportBackfill(t *testing.T) {
 
 	t.Run("the scheduled run asks for the month after the latest one stored", func(t *testing.T) {
 		// The clock stands in December 2026: September to November are
-		// due for both TLDs, and ICANN has none of them yet.
+		// due for both TLDs, of both kinds, and ICANN has none of them
+		// yet.
 		plan, err := acts.PlanRegistryReports(ctx, "test", queries.RegistryReportSelection{})
 		require.NoError(t, err)
 		assert.True(t, plan.StopAtUnpublished)
 		var due []string
 		for _, ref := range plan.Reports {
-			due = append(due, ref.TLD+" "+ref.Month.String())
+			due = append(due, ref.String())
 		}
 		assert.Equal(t, []string{
-			"accountant 2026-09", "accountant 2026-10", "accountant 2026-11",
-			"accountants 2026-09", "accountants 2026-10", "accountants 2026-11",
+			"accountant transactions 2026-09", "accountant transactions 2026-10", "accountant transactions 2026-11",
+			"accountant activity 2026-09", "accountant activity 2026-10", "accountant activity 2026-11",
+			"accountants transactions 2026-09", "accountants transactions 2026-10", "accountants transactions 2026-11",
+			"accountants activity 2026-09", "accountants activity 2026-10", "accountants activity 2026-11",
 		}, due)
 	})
 

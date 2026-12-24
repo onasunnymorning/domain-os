@@ -11,9 +11,11 @@ import (
 
 // ICANN's monthly registry reports (ADR 0029): what each gTLD registry
 // reports to ICANN per registrar, published by ICANN three months later as
-// one CSV file per TLD and month. The per-registrar transactions report is
-// the only one read so far, and of its 39 columns only total-domains is
-// kept: the domains a registrar sponsors in the TLD at the end of the month.
+// CSV files per TLD and month. There are two: the per-registrar transactions
+// report, of whose 39 columns only total-domains is kept (the domains a
+// registrar sponsors in the TLD at the end of the month), and the registry
+// functions activity report (RegistryActivityReport), one row of counts for
+// the whole TLD, kept field by field.
 //
 // Like every reference source (ADR 0027) it is a copy of what someone else
 // published: no protocol path reads it and it decides nothing in the
@@ -23,6 +25,9 @@ const (
 	// RegistryReportKindTransactions is the per-registrar transactions
 	// report ("{tld}-transactions-{YYYYMM}-en.csv").
 	RegistryReportKindTransactions = "transactions"
+	// RegistryReportKindActivity is the registry functions activity report
+	// ("{tld}-activity-{YYYYMM}-en.csv").
+	RegistryReportKindActivity = "activity"
 	// RegistryReportMaxBytes bounds one report file. The largest seen
 	// (.accountants, 1,657 registrars) is 300 kB.
 	RegistryReportMaxBytes = 8 << 20
@@ -45,6 +50,9 @@ var (
 	// ErrReportMonthInvalid refuses a report month that is not a calendar
 	// month written YYYY-MM or YYYYMM.
 	ErrReportMonthInvalid = errors.New("invalid report month")
+	// ErrRegistryReportKindInvalid refuses a kind of report that is not
+	// one of RegistryReportKinds.
+	ErrRegistryReportKindInvalid = errors.New("invalid registry report kind")
 	// ErrRegistryReportHeader refuses a file whose header is not, column
 	// for column, the header of the report it is read as: it is another
 	// file, or the format has changed and the parser has to.
@@ -61,6 +69,24 @@ var (
 	// ID twice: which of the two counts is the registrar's cannot be known.
 	ErrRegistryReportDuplicateRegistrar = errors.New("the registry report lists an IANA ID twice")
 )
+
+// RegistryReportKinds lists the kinds of report, in the order a run asks
+// for them.
+func RegistryReportKinds() []string {
+	return []string{RegistryReportKindTransactions, RegistryReportKindActivity}
+}
+
+// ParseRegistryReportKind reads a kind, in any case. It returns
+// ErrRegistryReportKindInvalid for anything that is not one.
+func ParseRegistryReportKind(raw string) (string, error) {
+	kind := strings.ToLower(strings.TrimSpace(raw))
+	for _, known := range RegistryReportKinds() {
+		if kind == known {
+			return kind, nil
+		}
+	}
+	return "", fmt.Errorf("%w: %q is not %s", ErrRegistryReportKindInvalid, raw, strings.Join(RegistryReportKinds(), " or "))
+}
 
 // ReportMonth is the calendar month a registry report covers.
 type ReportMonth struct {

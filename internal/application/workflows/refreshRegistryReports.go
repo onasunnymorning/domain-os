@@ -23,9 +23,12 @@ const registryReportsBrokenMax = 3
 // RefreshRegistryReportsParams is the input of the RefreshRegistryReports
 // workflow. The schedule starts it with zero values, which asks for what
 // is due for the TLDs that are followed. A backfill names the TLDs and the
-// months, both ends included.
+// months, both ends included, and may name the kinds of report.
 type RefreshRegistryReportsParams struct {
 	TLDs []string `json:"tlds,omitempty"`
+	// Kinds are the kinds of report a backfill asks for: "transactions",
+	// "activity". Both when empty.
+	Kinds []string `json:"kinds,omitempty"`
 	// From and To are months, "2026-07" or "202607". To is From when
 	// empty.
 	From string `json:"from,omitempty"`
@@ -46,17 +49,19 @@ type RefreshRegistryReportsResult struct {
 	NotPublished int `json:"notPublished"`
 	Refused      int `json:"refused"`
 	Failed       int `json:"failed"`
-	// Skipped counts the months of a scheduled run that were not asked
-	// for because an earlier month of the TLD was not stored: not
-	// published yet, failed or refused. They are counted and not listed.
+	// Skipped counts the reports of a scheduled run that were not asked
+	// for because an earlier month of the TLD's report of that kind was
+	// not stored: not published yet, failed or refused. They are counted
+	// and not listed.
 	Skipped int `json:"skipped"`
 	// Reports are the reports asked for, in order.
 	Reports []queries.RegistryReportRefresh `json:"reports"`
 	Notes   []string                        `json:"notes"`
 }
 
-// RefreshRegistryReports fetches ICANN's monthly per-registrar reports and
-// stores them as versioned files (ADR 0029 decisions 4 and 8). One
+// RefreshRegistryReports fetches ICANN's monthly registry reports, the
+// per-registrar transactions report and the registry functions activity
+// report, and stores them as versioned files (ADR 0029 decisions 4 and 8). One
 // activity says which reports to ask for; then one activity per report
 // asks for it and stores what it gets, one after the other. The spacing
 // between two requests is kept by the activity, not here: it holds the
@@ -88,7 +93,7 @@ func RefreshRegistryReports(ctx workflow.Context, params RefreshRegistryReportsP
 		},
 	})
 	var plan queries.RegistryReportPlan
-	selection := queries.RegistryReportSelection{TLDs: params.TLDs, From: params.From, To: params.To}
+	selection := queries.RegistryReportSelection{TLDs: params.TLDs, Kinds: params.Kinds, From: params.From, To: params.To}
 	if err := workflow.ExecuteActivity(planCtx, "PlanRegistryReports", getWorkflowID(ctx), selection).Get(ctx, &plan); err != nil {
 		logger.Error("Planning the registry reports failed", "error", err)
 		result.CompletedAt = workflow.Now(ctx)
@@ -124,22 +129,31 @@ func RefreshRegistryReports(ctx workflow.Context, params RefreshRegistryReportsP
 		},
 	})
 
-	// stopped holds the TLDs of a scheduled run for which a month was not
-	// stored: their later months are not asked for. The next run asks only
-	// for the months after the latest one stored, so going on past a month
-	// that failed would leave it behind for good.
+	// stopped holds the reports of a scheduled run, by TLD and kind, for
+	// which a month was not stored: their later months are not asked for.
+	// The next run asks only for the months after the latest one stored of
+	// that kind, so going on past a month that failed would leave it
+	// behind for good. One kind stopping does not stop the other.
 	stopped := map[string]bool{}
+	// storedOf holds the reports, by TLD and kind, of which this run found
+	// a month at ICANN. Until then a report marked Leading (nothing of its
+	// kind is stored for the TLD) that ICANN does not have, or that is
+	// refused, does not stop the months after it: the next run would start
+	// at the same month, and the kind would never get past it. A request
+	// that failed still stops it, since that month may be there next time.
+	storedOf := map[string]bool{}
 	var problems []string
 	// broken counts the activities in a row that ended in an error, which
 	// is the database being out of reach and not the publisher: the run
 	// stops then, since every report after would wait as long to fail.
 	broken := 0
 	for _, ref := range plan.Reports {
+		series := ref.TLD + " " + ref.ReportKind()
 		if broken == registryReportsBrokenMax {
-			problems = append(problems, fmt.Sprintf("stopped before %s %s: %d reports in a row could not be dealt with", ref.TLD, ref.Month, broken))
+			problems = append(problems, fmt.Sprintf("stopped before %s: %d reports in a row could not be dealt with", ref, broken))
 			break
 		}
-		if plan.StopAtUnpublished && stopped[ref.TLD] {
+		if plan.StopAtUnpublished && stopped[series] {
 			result.Skipped++
 			continue
 		}
@@ -147,11 +161,11 @@ func RefreshRegistryReports(ctx workflow.Context, params RefreshRegistryReportsP
 		if err := workflow.ExecuteActivity(fetchCtx, "FetchRegistryReport", getWorkflowID(ctx), ref).Get(ctx, &fetched); err != nil {
 			if temporal.IsCanceledError(err) {
 				result.CompletedAt = workflow.Now(ctx)
-				result.Notes = append(result.Notes, "Cancelled before "+ref.TLD+" "+ref.Month.String())
+				result.Notes = append(result.Notes, "Cancelled before "+ref.String())
 				return result, err
 			}
-			logger.Error("Fetching a registry report failed", "tld", ref.TLD, "month", ref.Month.String(), "error", err)
-			fetched = queries.RegistryReportRefresh{TLD: ref.TLD, Month: ref.Month, Outcome: queries.RegistryReportFailed, Error: err.Error()}
+			logger.Error("Fetching a registry report failed", "tld", ref.TLD, "kind", ref.ReportKind(), "month", ref.Month.String(), "error", err)
+			fetched = queries.RegistryReportRefresh{TLD: ref.TLD, Month: ref.Month, Kind: ref.ReportKind(), Outcome: queries.RegistryReportFailed, Error: err.Error()}
 			broken++
 		} else {
 			broken = 0
@@ -160,28 +174,31 @@ func RefreshRegistryReports(ctx workflow.Context, params RefreshRegistryReportsP
 		switch fetched.Outcome {
 		case queries.RegistryReportPublished:
 			result.Published++
+			storedOf[series] = true
 			if fetched.SupersededVersion > 0 {
-				result.Notes = append(result.Notes, fmt.Sprintf("%s %s: version %d takes the place of version %d", ref.TLD, ref.Month, fetched.Version, fetched.SupersededVersion))
+				result.Notes = append(result.Notes, fmt.Sprintf("%s: version %d takes the place of version %d", ref, fetched.Version, fetched.SupersededVersion))
 			}
 		case queries.RegistryReportQuarantined:
 			result.Quarantined++
-			result.Notes = append(result.Notes, fmt.Sprintf("%s %s: version %d is quarantined: %s", ref.TLD, ref.Month, fetched.Version, strings.Join(fetched.Problems, "; ")))
+			storedOf[series] = true
+			result.Notes = append(result.Notes, fmt.Sprintf("%s: version %d is quarantined: %s", ref, fetched.Version, strings.Join(fetched.Problems, "; ")))
 		case queries.RegistryReportUnchanged:
 			result.Unchanged++
+			storedOf[series] = true
 			if fetched.State != entities.RegistryReportFilePublished {
-				result.Notes = append(result.Notes, fmt.Sprintf("%s %s: ICANN still has the bytes of version %d, which is %s", ref.TLD, ref.Month, fetched.Version, fetched.State))
+				result.Notes = append(result.Notes, fmt.Sprintf("%s: ICANN still has the bytes of version %d, which is %s", ref, fetched.Version, fetched.State))
 			}
 		case queries.RegistryReportNotPublished:
 			result.NotPublished++
-			stopped[ref.TLD] = true
+			stopped[series] = !ref.Leading || storedOf[series]
 		case queries.RegistryReportRefused:
 			result.Refused++
-			stopped[ref.TLD] = true
-			problems = append(problems, fmt.Sprintf("%s %s refused: %s", ref.TLD, ref.Month, fetched.Error))
+			stopped[series] = !ref.Leading || storedOf[series]
+			problems = append(problems, fmt.Sprintf("%s refused: %s", ref, fetched.Error))
 		default:
 			result.Failed++
-			stopped[ref.TLD] = true
-			problems = append(problems, fmt.Sprintf("%s %s failed: %s", ref.TLD, ref.Month, fetched.Error))
+			stopped[series] = true
+			problems = append(problems, fmt.Sprintf("%s failed: %s", ref, fetched.Error))
 		}
 	}
 

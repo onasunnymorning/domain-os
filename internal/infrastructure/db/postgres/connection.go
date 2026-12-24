@@ -100,6 +100,7 @@ func AutoMigrate(db *gorm.DB) error {
 		&ReferenceRegistrarLookupRecord{},
 		&RegistryReportFileRecord{},
 		&RegistryReportFactRecord{},
+		&RegistryReportActivityRecord{},
 		&RegistryReportOriginalRecord{},
 		&PeerLinkRecord{},
 	)

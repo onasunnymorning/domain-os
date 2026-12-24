@@ -4,3 +4,4 @@ internal/infrastructure/reference/testdata/gtld-applications.csv -text
 # ICANN's monthly registry reports are kept byte for byte, CRLF line ends
 # included (same PROVENANCE.md).
 internal/infrastructure/reference/testdata/*-transactions-*-en.csv -text
+internal/infrastructure/reference/testdata/*-activity-*-en.csv -text

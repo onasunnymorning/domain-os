@@ -379,9 +379,21 @@ function lastEndedMonth(now: Date = new Date()): string {
   return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
 }
 
+/** The kinds of report ICANN publishes per TLD and month. */
+const REGISTRY_REPORT_KINDS = ['transactions', 'activity'] as const;
+
+/** The kinds the backfill form asks for: both unless one is chosen. */
+function registryReportKinds(params: Params): string[] {
+  return REGISTRY_REPORT_KINDS.filter((kind) => !params.kind || params.kind === 'both' || params.kind === kind);
+}
+
 /** How many reports the backfill form asks for as it stands. */
-function registryReportCount(params: Params): number {
-  return registryReportTLDs(params.tldsText).length * registryReportMonths(params.from, params.to);
+export function registryReportCount(params: Params): number {
+  return (
+    registryReportTLDs(params.tldsText).length *
+    registryReportMonths(params.from, params.to) *
+    registryReportKinds(params).length
+  );
 }
 
 /**
@@ -395,6 +407,7 @@ export function registryReportParams(params: Params): Params {
     tlds: registryReportTLDs(params.tldsText),
     from: params.from,
     ...(params.to ? { to: params.to } : {}),
+    ...(registryReportKinds(params).length === 1 ? { kinds: registryReportKinds(params) } : {}),
   };
 }
 
@@ -460,6 +473,22 @@ function RegistryReportsForm({
                 onChange={(e) => onChange({ ...params, to: e.target.value })}
               />
             </div>
+          </div>
+          <div className="grid gap-2">
+            <Label htmlFor="registry-reports-kind">Reports</Label>
+            <Select
+              value={params.kind ?? 'both'}
+              onValueChange={(value) => onChange({ ...params, kind: value })}
+            >
+              <SelectTrigger id="registry-reports-kind">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="both">Both</SelectItem>
+                <SelectItem value="transactions">Transactions (per registrar)</SelectItem>
+                <SelectItem value="activity">Activity (registry functions)</SelectItem>
+              </SelectContent>
+            </Select>
           </div>
           <p
             className={cn(

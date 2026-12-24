@@ -20,13 +20,19 @@ type fakeReportFetcher struct {
 	off   bool
 	asked []string
 	fetch func(ctx context.Context, tld string, month entities.ReportMonth, registrar func(int) bool) (*entities.ReceivedRegistryReport, error)
+	// fetchActivity answers for an activity report.
+	fetchActivity func(ctx context.Context, ref entities.RegistryReportRef, registrar func(int) bool) (*entities.ReceivedRegistryReport, error)
 }
 
 func (f *fakeReportFetcher) Enabled() bool { return !f.off }
 
-func (f *fakeReportFetcher) FetchTransactionsReport(ctx context.Context, tld string, month entities.ReportMonth, registrar func(int) bool) (*entities.ReceivedRegistryReport, error) {
-	f.asked = append(f.asked, tld+" "+month.String())
-	return f.fetch(ctx, tld, month, registrar)
+func (f *fakeReportFetcher) Fetch(ctx context.Context, ref entities.RegistryReportRef, registrar func(int) bool) (*entities.ReceivedRegistryReport, error) {
+	if ref.ReportKind() == entities.RegistryReportKindActivity {
+		f.asked = append(f.asked, ref.String())
+		return f.fetchActivity(ctx, ref, registrar)
+	}
+	f.asked = append(f.asked, ref.TLD+" "+ref.Month.String())
+	return f.fetch(ctx, ref.TLD, ref.Month, registrar)
 }
 
 // fakeReportRepository records what it was given to store.
@@ -214,6 +220,56 @@ func TestRegistryReportService_Refresh(t *testing.T) {
 	})
 }
 
+func TestRegistryReportService_Refresh_Activity(t *testing.T) {
+	august := entities.ReportMonth{Year: 2026, Month: time.August}
+	ctx := context.Background()
+	received := func(t *testing.T, ref entities.RegistryReportRef) *entities.ReceivedRegistryReport {
+		t.Helper()
+		report, err := entities.NewRegistryActivityReport(ref.TLD, ref.Month, []entities.RegistryActivityValue{{Field: "srs-dom-create", Value: 173}})
+		require.NoError(t, err)
+		out, err := entities.NewReceivedRegistryActivityReport(report, []byte("srs-dom-create\r\n173"), "https://reports.example/mrr/"+ref.TLD, reportServiceNow, "1")
+		require.NoError(t, err)
+		return out
+	}
+
+	// The directory cannot be read, and is not: an activity report names
+	// no registrar.
+	directory := fakeReportDirectory{err: errors.New("not asked")}
+	repo := &fakeReportRepository{}
+	var asked entities.RegistryReportRef
+	var passed func(int) bool
+	fetcher := &fakeReportFetcher{fetchActivity: func(_ context.Context, ref entities.RegistryReportRef, registrar func(int) bool) (*entities.ReceivedRegistryReport, error) {
+		asked, passed = ref, registrar
+		return received(t, ref), nil
+	}}
+	svc := NewRegistryReportService(repo, directory, fetcher, WithRegistryReportClock(reportServiceClock))
+
+	result, err := svc.Refresh(ctx, entities.RegistryReportRef{TLD: "Accountant.", Month: august, Kind: "Activity"})
+	require.NoError(t, err)
+	assert.Equal(t, entities.RegistryReportRef{TLD: "accountant", Month: august, Kind: entities.RegistryReportKindActivity}, asked, "the fetcher gets the reference normalised")
+	assert.Nil(t, passed)
+	assert.Equal(t, queries.RegistryReportPublished, result.Outcome)
+	assert.Equal(t, entities.RegistryReportKindActivity, result.Kind)
+	assert.Zero(t, result.ReportedTotal)
+	require.Len(t, repo.stored, 1)
+	assert.NotNil(t, repo.stored[0].Activity)
+
+	// A month ICANN does not have yet is an outcome for this kind too.
+	fetcher.fetchActivity = func(context.Context, entities.RegistryReportRef, func(int) bool) (*entities.ReceivedRegistryReport, error) {
+		return nil, entities.ErrRegistryReportNotPublished
+	}
+	result, err = svc.Refresh(ctx, entities.RegistryReportRef{TLD: "accountant", Month: august, Kind: entities.RegistryReportKindActivity})
+	require.NoError(t, err)
+	assert.Equal(t, queries.RegistryReportNotPublished, result.Outcome)
+	assert.Equal(t, entities.RegistryReportKindActivity, result.Kind)
+
+	// A kind that is not one makes no request.
+	before := len(fetcher.asked)
+	_, err = svc.Refresh(ctx, entities.RegistryReportRef{TLD: "accountant", Month: august, Kind: "zone"})
+	assert.ErrorIs(t, err, entities.ErrRegistryReportKindInvalid)
+	assert.Len(t, fetcher.asked, before)
+}
+
 func TestRegistryReportService_Plan(t *testing.T) {
 	ctx := context.Background()
 	version := []entities.RegistryReportFile{{State: entities.RegistryReportFilePublished}}
@@ -228,16 +284,23 @@ func TestRegistryReportService_Plan(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, plan.Enabled)
 	assert.True(t, plan.StopAtUnpublished)
-	assert.Equal(t, []entities.RegistryReportRef{{TLD: "accountant", Month: entities.ReportMonth{Year: 2026, Month: time.November}}}, plan.Reports)
+	tx, act := entities.RegistryReportKindTransactions, entities.RegistryReportKindActivity
+	october, november := entities.ReportMonth{Year: 2026, Month: time.October}, entities.ReportMonth{Year: 2026, Month: time.November}
+	// The TLD has no activity report yet: it is due from the first month
+	// stored.
+	assert.Equal(t, []entities.RegistryReportRef{
+		{TLD: "accountant", Month: november, Kind: tx},
+		{TLD: "accountant", Month: october, Kind: act, Leading: true}, {TLD: "accountant", Month: november, Kind: act, Leading: true},
+	}, plan.Reports)
 
 	plan, err = svc.Plan(ctx, queries.RegistryReportSelection{TLDs: []string{"gym"}, From: "202607", To: "2026-08"})
 	require.NoError(t, err)
 	assert.False(t, plan.StopAtUnpublished, "a backfill asks for every month of its range")
-	assert.Len(t, plan.Reports, 2)
+	assert.Len(t, plan.Reports, 4, "two months of both kinds")
 
-	plan, err = svc.Plan(ctx, queries.RegistryReportSelection{TLDs: []string{"gym"}, From: "2026-07"})
+	plan, err = svc.Plan(ctx, queries.RegistryReportSelection{TLDs: []string{"gym"}, Kinds: []string{tx}, From: "2026-07"})
 	require.NoError(t, err)
-	assert.Len(t, plan.Reports, 1, "to is from when left out")
+	assert.Equal(t, []entities.RegistryReportRef{{TLD: "gym", Month: entities.ReportMonth{Year: 2026, Month: time.July}, Kind: tx}}, plan.Reports, "to is from when left out")
 
 	for name, tc := range map[string]struct {
 		selection queries.RegistryReportSelection
@@ -249,6 +312,8 @@ func TestRegistryReportService_Plan(t *testing.T) {
 		"not a month":         {queries.RegistryReportSelection{TLDs: []string{"gym"}, From: "July"}, entities.ErrReportMonthInvalid},
 		"the month under way": {queries.RegistryReportSelection{TLDs: []string{"gym"}, From: "2026-12"}, entities.ErrRegistryReportSelectionInvalid},
 		"not a TLD":           {queries.RegistryReportSelection{TLDs: []string{"a.b"}, From: "2026-07"}, entities.ErrReferenceEntryInvalid},
+		"not a kind":          {queries.RegistryReportSelection{TLDs: []string{"gym"}, Kinds: []string{"zone"}, From: "2026-07"}, entities.ErrRegistryReportKindInvalid},
+		"kinds and no TLD":    {queries.RegistryReportSelection{Kinds: []string{"activity"}}, entities.ErrRegistryReportSelectionInvalid},
 	} {
 		_, err := svc.Plan(ctx, tc.selection)
 		assert.ErrorIs(t, err, tc.want, name)
@@ -271,6 +336,14 @@ func TestRegistryReportService_Plan(t *testing.T) {
 	empty := NewRegistryReportService(repo, fakeReportDirectory{}, on, WithRegistryReportClock(reportServiceClock))
 	_, err = empty.Plan(ctx, queries.RegistryReportSelection{})
 	assert.ErrorIs(t, err, entities.ErrRegistryReportDirectoryEmpty)
+
+	// Activity reports are not read against the directory, so a backfill
+	// of them alone does not need one.
+	plan, err = empty.Plan(ctx, queries.RegistryReportSelection{TLDs: []string{"gym"}, Kinds: []string{act}, From: "2026-07"})
+	require.NoError(t, err)
+	assert.Len(t, plan.Reports, 1)
+	_, err = empty.Plan(ctx, queries.RegistryReportSelection{TLDs: []string{"gym"}, From: "2026-07"})
+	assert.ErrorIs(t, err, entities.ErrRegistryReportDirectoryEmpty, "both kinds include the one that needs it")
 
 	// With nothing to ask for the directory is not looked at: the schedule
 	// runs on installations that follow no TLD and have no directory.

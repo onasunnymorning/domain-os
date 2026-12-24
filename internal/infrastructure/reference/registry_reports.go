@@ -18,7 +18,7 @@ import (
 // 0018).
 type RegistryReportsConfig struct {
 	// BaseURL is the address the reports are under, without the
-	// /{tld}/{tld}-transactions-{YYYYMM}-en.csv a request adds. Empty means
+	// /{tld}/{tld}-{kind}-{YYYYMM}-en.csv a request adds. Empty means
 	// the installation turned the source off.
 	BaseURL string
 	// Contact is how the publisher can reach whoever runs this
@@ -147,29 +147,41 @@ func (f *RegistryReports) userAgent() string {
 	return userAgent + " (+" + f.cfg.Contact + ")"
 }
 
-// transactionsURL is where a TLD's transactions report for a month is.
-func (f *RegistryReports) transactionsURL(tld string, month entities.ReportMonth) string {
-	return f.base.JoinPath(tld, tld+"-"+entities.RegistryReportKindTransactions+"-"+month.Compact()+"-en.csv").String()
+// reportURL is where a TLD's report of one kind for a month is.
+func (f *RegistryReports) reportURL(tld, kind string, month entities.ReportMonth) string {
+	return f.base.JoinPath(tld, tld+"-"+kind+"-"+month.Compact()+"-en.csv").String()
 }
 
-// FetchTransactionsReport makes one request for the transactions report of
-// a TLD and month and reads what it gets. See
+// Fetch makes one request for the report a reference names and reads what
+// it gets, with the parser of the reference's kind. See
 // interfaces.RegistryReportFetcher for the errors.
-func (f *RegistryReports) FetchTransactionsReport(ctx context.Context, tld string, month entities.ReportMonth, registrar func(ianaID int) bool) (*entities.ReceivedRegistryReport, error) {
+func (f *RegistryReports) Fetch(ctx context.Context, ref entities.RegistryReportRef, registrar func(ianaID int) bool) (*entities.ReceivedRegistryReport, error) {
 	if f.base == nil {
 		return nil, fmt.Errorf("%w: registry reports", ErrDisabled)
 	}
-	name, err := entities.NormalizeReferenceTLDName(tld)
+	name, err := entities.NormalizeReferenceTLDName(ref.TLD)
 	if err != nil {
 		return nil, err
 	}
+	kind, err := entities.ParseRegistryReportKind(ref.ReportKind())
+	if err != nil {
+		return nil, err
+	}
+	month := ref.Month
 	if !month.Valid() {
 		return nil, fmt.Errorf("%w: %s", entities.ErrReportMonthInvalid, month)
 	}
-	target := f.transactionsURL(name, month)
+	target := f.reportURL(name, kind, month)
 	body, retrievedAt, err := f.spaced(ctx, target)
 	if err != nil {
 		return nil, err
+	}
+	if kind == entities.RegistryReportKindActivity {
+		report, err := ParseRegistryActivity(body, name, month)
+		if err != nil {
+			return nil, err
+		}
+		return entities.NewReceivedRegistryActivityReport(report, body, redacted(target), retrievedAt, RegistryActivityParserVersion)
 	}
 	report, err := ParseRegistryTransactions(body, name, month, registrar)
 	if err != nil {

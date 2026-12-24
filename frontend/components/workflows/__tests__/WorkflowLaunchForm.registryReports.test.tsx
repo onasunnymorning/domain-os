@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { launchWorkflow, type WorkflowMeta } from '@/lib/api/workflows';
 import {
   WorkflowLaunchForm,
+  registryReportCount,
   registryReportMonths,
   registryReportParams,
   registryReportTLDs,
@@ -60,6 +61,23 @@ describe('registry reports launch parameters', () => {
       tlds: ['accountant'],
       from: '2026-07',
     });
+  });
+});
+
+describe('registry report kinds', () => {
+  const backfill = { mode: 'backfill', tldsText: 'accountant accountants', from: '2026-07', to: '2026-08' };
+
+  it('asks for both kinds unless one is chosen, and names only a single kind', () => {
+    expect(registryReportParams(backfill)).not.toHaveProperty('kinds');
+    expect(registryReportParams({ ...backfill, kind: 'both' })).not.toHaveProperty('kinds');
+    expect(registryReportParams({ ...backfill, kind: 'activity' }).kinds).toEqual(['activity']);
+    expect(registryReportParams({ ...backfill, kind: 'transactions' }).kinds).toEqual(['transactions']);
+  });
+
+  it('counts each kind as a report', () => {
+    expect(registryReportCount(backfill)).toBe(8);
+    expect(registryReportCount({ ...backfill, kind: 'activity' })).toBe(4);
+    expect(registryReportCount({ mode: 'backfill', tldsText: '', from: '2026-07' })).toBe(0);
   });
 });
 

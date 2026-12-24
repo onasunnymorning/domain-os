@@ -86,6 +86,18 @@ func (s *RegistryReportService) Plan(ctx context.Context, selection queries.Regi
 		// has to end well there whatever their directory holds.
 		return plan, nil
 	}
+	// Only a transactions report is read against the directory; a plan of
+	// activity reports alone needs none.
+	transactions := false
+	for _, ref := range plan.Reports {
+		if ref.ReportKind() == entities.RegistryReportKindTransactions {
+			transactions = true
+			break
+		}
+	}
+	if !transactions {
+		return plan, nil
+	}
 	known, err := s.directory.Count(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("count the registrar directory: %w", err)
@@ -111,7 +123,7 @@ func registryReportSelection(selection queries.RegistryReportSelection, now time
 			return nil, err
 		}
 	}
-	return entities.NewRegistryReportRefs(selection.TLDs, from, to, now)
+	return entities.NewRegistryReportRefs(selection.TLDs, selection.Kinds, from, to, now)
 }
 
 // registrars reads the whole stored directory and returns the test a
@@ -145,16 +157,25 @@ func (s *RegistryReportService) Refresh(ctx context.Context, ref entities.Regist
 	if !ref.Month.Valid() {
 		return nil, fmt.Errorf("%w: %s", entities.ErrReportMonthInvalid, ref.Month)
 	}
-	result := &queries.RegistryReportRefresh{TLD: tld, Month: ref.Month}
-	if !s.enabled() {
-		return nil, fmt.Errorf("%w: registry reports", entities.ErrReferenceSourceDisabled)
-	}
-	registrar, err := s.registrars(ctx)
+	kind, err := entities.ParseRegistryReportKind(ref.ReportKind())
 	if err != nil {
 		return nil, err
 	}
+	ref = entities.RegistryReportRef{TLD: tld, Month: ref.Month, Kind: kind}
+	result := &queries.RegistryReportRefresh{TLD: tld, Month: ref.Month, Kind: kind}
+	if !s.enabled() {
+		return nil, fmt.Errorf("%w: registry reports", entities.ErrReferenceSourceDisabled)
+	}
+	// Only a transactions report is read against the registrar directory:
+	// an activity report names no registrar.
+	var registrar func(ianaID int) bool
+	if kind == entities.RegistryReportKindTransactions {
+		if registrar, err = s.registrars(ctx); err != nil {
+			return nil, err
+		}
+	}
 
-	received, err := s.fetcher.FetchTransactionsReport(ctx, tld, ref.Month, registrar)
+	received, err := s.fetcher.Fetch(ctx, ref, registrar)
 	switch {
 	case err == nil:
 	case errors.Is(err, entities.ErrRegistryReportNotPublished):
@@ -162,7 +183,7 @@ func (s *RegistryReportService) Refresh(ctx context.Context, ref entities.Regist
 		return result, nil
 	case ctx.Err() != nil:
 		// The caller gave up: not an outcome of the publisher's.
-		return nil, fmt.Errorf("fetch registry report %s %s: %w", tld, ref.Month, err)
+		return nil, fmt.Errorf("fetch registry report %s: %w", ref, err)
 	case errors.Is(err, entities.ErrReferenceFetch), errors.Is(err, entities.ErrReferenceSourceDisabled):
 		result.Outcome, result.Error = queries.RegistryReportFailed, err.Error()
 		return result, nil
@@ -179,7 +200,7 @@ func (s *RegistryReportService) Refresh(ctx context.Context, ref entities.Regist
 			result.Outcome, result.Error = queries.RegistryReportRefused, err.Error()
 			return result, nil
 		}
-		return nil, fmt.Errorf("store registry report %s %s: %w", tld, ref.Month, err)
+		return nil, fmt.Errorf("store registry report %s: %w", ref, err)
 	}
 	file := stored.File
 	result.FileID, result.Version, result.State, result.ReportedTotal = file.ID, file.Version, file.State, file.ReportedTotal

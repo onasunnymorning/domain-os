@@ -9,7 +9,8 @@ import (
 
 // RegistryReportRepository stores ICANN's monthly registry reports as
 // versioned files (ADR 0029 decision 4): one version per file received for
-// a TLD, month and kind, each with its rows and its original bytes. Unlike
+// a TLD, month and kind, each with its rows (a transactions report's
+// registrars, an activity report's fields) and its original bytes. Unlike
 // every other reference source it is never replaced whole.
 //
 // Store and Withdraw each run in one transaction, under a lock for the
@@ -47,6 +48,11 @@ type RegistryReportRepository interface {
 	// Coverage lists what is stored for the TLDs, per TLD, month and kind:
 	// every version and its state. With no TLDs it lists every TLD.
 	Coverage(ctx context.Context, tlds []string) ([]entities.RegistryReportCoverage, error)
+	// Activity returns the fields of an activity report's version, in the
+	// order of the report's header, whatever state the version is in. It
+	// returns entities.ErrRegistryReportFileNotFound for an ID that is not
+	// stored or is not an activity report's.
+	Activity(ctx context.Context, fileID int64) (*entities.RegistryActivityReport, error)
 	// Original returns a version's bytes as they were received, or
 	// entities.ErrRegistryReportFileNotFound.
 	Original(ctx context.Context, fileID int64) ([]byte, error)
