@@ -89,25 +89,6 @@ type StreamingXMLEscrowService struct {
 	reader io.Reader
 }
 
-// NewStreamingXMLEscrowService creates a new streaming service wrapper
-func NewStreamingXMLEscrowService(xmlFilename string) (*StreamingXMLEscrowService, error) {
-	baseService, err := NewXMLEscrowService(xmlFilename)
-	if err != nil {
-		return nil, err
-	}
-
-	service := &StreamingXMLEscrowService{
-		XMLEscrowService: baseService,
-	}
-
-	// Initialize CSV writers
-	if err := service.initializeCSVWriters(); err != nil {
-		return nil, err
-	}
-
-	return service, nil
-}
-
 // NewStreamingXMLEscrowServiceFromReader creates a streaming service that reads
 // XML from an io.Reader (e.g. S3 stream → gzip.Reader) instead of a local file.
 // outputDir is where the output CSV files are written. baseName is the stem used

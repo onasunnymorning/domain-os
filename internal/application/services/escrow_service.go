@@ -21,7 +21,8 @@ var (
 // XMLEscrowService holds what an analysis of a deposit found (deposit and
 // header tags, registrars, IDN table references, the analysis itself) and
 // the checks that run over the extracted CSV files. It does not read the
-// deposit: StreamingXMLEscrowService embeds it and fills it in one pass.
+// deposit and is not built on its own: StreamingXMLEscrowService embeds it
+// and fills it in one pass.
 type XMLEscrowService struct {
 	Deposit          entities.RDEDeposit             `json:"deposit"`
 	Header           entities.RDEHeader              `json:"header"`
@@ -30,53 +31,6 @@ type XMLEscrowService struct {
 	RegistrarMapping entities.RegistrarMapping       `json:"registrarMapping"`
 	Analysis         entities.EscrowAnalysis         `json:"analysis"`
 	uniqueContactIDs map[string]bool                 `json:"-"`
-}
-
-// NewXMLEscrowService returns the state for an analysis of the deposit in
-// XMLFilename, failing if the file cannot be opened.
-func NewXMLEscrowService(XMLFilename string) (*XMLEscrowService, error) {
-	// Fail fast if we can't open the file
-	f, err := os.Open(XMLFilename)
-	if err != nil {
-		return nil, err
-	}
-	defer f.Close()
-	fi, err := f.Stat()
-	if err != nil {
-		return nil, err
-	}
-
-	d := XMLEscrowService{}
-	// Set filename and size
-	d.Deposit.FileName = XMLFilename
-	d.Deposit.FileSize = fi.Size()
-	log.Printf("Escow file %s is %d MB\n", XMLFilename, d.Deposit.FileSize/1024/1024)
-
-	// Initialize the registrar mapping
-	d.RegistrarMapping = entities.NewRegistrarMapping()
-
-	// Initialize the unique contact IDs map
-	d.uniqueContactIDs = make(map[string]bool)
-
-	return &d, nil
-}
-
-// GetDeposit returns the RdeDeposit element in JSON format
-func (svc *XMLEscrowService) GetDepositJSON() string {
-	jsonDepositBytes, err := json.MarshalIndent(svc.Deposit, "", "	")
-	if err != nil {
-		log.Fatal(err)
-	}
-	return string(jsonDepositBytes)
-}
-
-// GetHeader returns the RdeHeader element in JSON format
-func (svc *XMLEscrowService) GetHeaderJSON() string {
-	jsonHeaderBytes, err := json.MarshalIndent(svc.Header, "", "	")
-	if err != nil {
-		log.Fatal(err)
-	}
-	return string(jsonHeaderBytes)
 }
 
 // GetDepositFileNameWoExtension Returns the XML Deposit Filename without exitension
