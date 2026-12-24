@@ -1,18 +1,23 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { getRegistrars } from '@/lib/api/registrars';
+import { getRegistrarByClID, getRegistrars } from '@/lib/api/registrars';
 import { signalWorkflow, terminateWorkflow } from '@/lib/api/workflows';
 import { RegistrarOverrideForm, type UnmappedRegistrar } from '../RegistrarOverrideForm';
 
 vi.mock('@/lib/api/workflows', () => ({ signalWorkflow: vi.fn(), terminateWorkflow: vi.fn() }));
-vi.mock('@/lib/api/registrars', () => ({ getRegistrars: vi.fn(), getIANARegistrarByGurID: vi.fn() }));
+vi.mock('@/lib/api/registrars', () => ({
+  getRegistrars: vi.fn(),
+  getRegistrarByClID: vi.fn(),
+  getIANARegistrarByGurID: vi.fn(),
+}));
 vi.mock('@/lib/api/client', () => ({ apiClient: { post: vi.fn() } }));
-vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn() } }));
 
 const signal = vi.mocked(signalWorkflow);
 const terminate = vi.mocked(terminateWorkflow);
 const search = vi.mocked(getRegistrars);
+const lookup = vi.mocked(getRegistrarByClID);
 
 const KEY = 'registrarOverrides:wf-1';
 
@@ -36,6 +41,8 @@ describe('RegistrarOverrideForm saved selections', () => {
     signal.mockResolvedValue(undefined as never);
     terminate.mockReset();
     terminate.mockResolvedValue(undefined as never);
+    lookup.mockReset();
+    lookup.mockResolvedValue({} as never);
     search.mockReset();
     search.mockResolvedValue({ Data: [{ ClID: '21607-hello', Name: 'Hello Internet Corp', GurID: 21607 }] } as never);
   });
@@ -97,6 +104,26 @@ describe('RegistrarOverrideForm saved selections', () => {
     await userEvent.click(screen.getByRole('button', { name: /apply 1 override & continue/i }));
     await waitFor(() => expect(signal).toHaveBeenCalled());
     expect(saved()).toEqual({ 'Hello Internet Corp': '21607-hello' });
+  });
+
+  it('drops a restored selection whose registrar no longer exists', async () => {
+    lookup.mockImplementation(async (clid) => {
+      if (clid === 'gone') throw { response: { status: 404 } };
+      return {} as never;
+    });
+    localStorage.setItem(KEY, JSON.stringify({ 'Hello Internet Corp': '21607-hello', 'CLICK PANDA SAS': 'gone' }));
+    renderForm();
+    await waitFor(() => expect(saved()).toEqual({ 'Hello Internet Corp': '21607-hello' }));
+    expect(screen.getByRole('button', { name: /apply 1 override & continue/i })).toBeEnabled();
+  });
+
+  it('keeps a restored selection when the registrar cannot be checked', async () => {
+    lookup.mockRejectedValue({ response: { status: 503 } });
+    localStorage.setItem(KEY, JSON.stringify({ 'Hello Internet Corp': '21607-hello' }));
+    renderForm();
+    await waitFor(() => expect(lookup).toHaveBeenCalledWith('21607-hello'));
+    expect(saved()).toEqual({ 'Hello Internet Corp': '21607-hello' });
+    expect(screen.getByRole('button', { name: /apply 1 override & continue/i })).toBeEnabled();
   });
 
   it('starts empty when what is stored cannot be read', () => {

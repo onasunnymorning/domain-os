@@ -37,7 +37,7 @@ import {
 } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
 import { toast } from 'sonner';
-import { getRegistrars, getIANARegistrarByGurID } from '@/lib/api/registrars';
+import { getRegistrars, getRegistrarByClID, getIANARegistrarByGurID } from '@/lib/api/registrars';
 import { signalWorkflow, terminateWorkflow } from '@/lib/api/workflows';
 import { apiClient } from '@/lib/api/client';
 import type { RegistrarListItem } from '@/lib/types/registrar';
@@ -614,6 +614,32 @@ export function RegistrarOverrideForm({
     if (settledRef.current) return;
     saveOverrides(workflowId, chosen);
   }, [workflowId, chosen]);
+
+  // A restored choice may be days old. One whose registrar no longer exists
+  // is dropped here, where the operator can still choose again: the import
+  // would reject it and go on without asking a second time.
+  const restoredRef = useRef(chosen);
+  useEffect(() => {
+    let cancelled = false;
+    const clids = [...new Set(Object.values(restoredRef.current))];
+    clids.forEach(async (clid) => {
+      try {
+        await getRegistrarByClID(clid);
+      } catch (err: unknown) {
+        const status = (err as { response?: { status?: number } })?.response?.status;
+        if (cancelled || status !== 404) return; // any other failure proves nothing
+        setOverrides((prev) =>
+          Object.fromEntries(Object.entries(prev).filter(([, v]) => v !== clid))
+        );
+        toast.warning('Saved override removed', {
+          description: `Registrar ${clid} no longer exists. Choose another target.`,
+        });
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const settle = () => {
     settledRef.current = true;
