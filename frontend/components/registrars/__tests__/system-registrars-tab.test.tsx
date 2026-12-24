@@ -3,7 +3,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { SystemRegistrarsTab } from '../system-registrars-tab';
 import * as registrarHooks from '@/lib/hooks/useRegistrars';
@@ -64,9 +64,9 @@ describe('SystemRegistrarsTab', () => {
 
       render(<SystemRegistrarsTab />, { wrapper: createWrapper() });
 
-      // While loading, skeleton table with headers is shown
-      expect(screen.getByText('Client ID')).toBeInTheDocument();
-      expect(screen.getByText('Name')).toBeInTheDocument();
+      // While loading, the table's headers stand over skeleton rows
+      expect(screen.getByRole('columnheader', { name: 'Name' })).toBeInTheDocument();
+      expect(screen.getByRole('columnheader', { name: 'Domains' })).toBeInTheDocument();
     });
   });
 
@@ -116,7 +116,8 @@ describe('SystemRegistrarsTab', () => {
       expect(screen.getByText('Test Registrar')).toBeInTheDocument();
       expect(screen.getByText('REG123')).toBeInTheDocument();
       expect(screen.getByText('REG456')).toBeInTheDocument();
-      expect(screen.getByText('Showing 2 registrars')).toBeInTheDocument();
+      // Where the page sits in the whole list
+      expect(screen.getByText('1–2 of 2')).toBeInTheDocument();
     });
 
     it('should display empty state when no registrars found', () => {
@@ -206,7 +207,8 @@ describe('SystemRegistrarsTab', () => {
 
       render(<SystemRegistrarsTab />, { wrapper: createWrapper() });
 
-      expect(screen.getByText(/Error loading registrars/)).toBeInTheDocument();
+      expect(screen.getByRole('alert')).toHaveTextContent('The registrar list could not be shown.');
+      expect(screen.getByRole('alert')).toHaveTextContent('Failed to fetch registrars');
     });
   });
 
@@ -284,12 +286,9 @@ describe('SystemRegistrarsTab', () => {
 
       render(<SystemRegistrarsTab />, { wrapper: createWrapper() });
 
-      expect(screen.getByText('Client ID')).toBeInTheDocument();
-      expect(screen.getByText('IANA ID')).toBeInTheDocument();
-      expect(screen.getByText('Name')).toBeInTheDocument();
-      expect(screen.getByText('Status')).toBeInTheDocument();
-      // Note: "Created At" column was removed, replaced with "Auto-renew"
-      expect(screen.getByText('Auto-renew')).toBeInTheDocument();
+      // The client ID and IANA ID are no longer columns: they sit under the name.
+      const headers = screen.getAllByRole('columnheader').map((h) => h.textContent);
+      expect(headers).toEqual(['Name', 'Domains', 'Family', 'Status', 'Connection', 'Auto-renew', 'TLDs']);
     });
   });
 
@@ -315,7 +314,8 @@ describe('SystemRegistrarsTab', () => {
       expect(screen.getByRole('link', { name: 'Acme Group' })).toHaveAttribute('href', '/registrar-families/acme');
       // A family without a display name shows its name.
       expect(screen.getByRole('link', { name: 'bare' })).toHaveAttribute('href', '/registrar-families/bare');
-      expect(screen.getAllByRole('link')).toHaveLength(2);
+      // Three names and two families: the registrar in no family links nowhere else.
+      expect(screen.getAllByRole('link')).toHaveLength(5);
     });
 
     it('asks for every registrar until a family is chosen', () => {
@@ -327,7 +327,7 @@ describe('SystemRegistrarsTab', () => {
       const params = vi.mocked(registrarHooks.useRegistrars).mock.calls[0][0];
       expect(params).not.toHaveProperty('family_equals');
       expect(params).not.toHaveProperty('no_family');
-      expect(screen.getByRole('combobox', { name: 'Family' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Family: All' })).toBeInTheDocument();
     });
   });
 
@@ -396,12 +396,11 @@ describe('SystemRegistrarsTab', () => {
 
       render(<SystemRegistrarsTab />, { wrapper: createWrapper() });
 
-      // Use getAllByText since "1" appears in both count badge and table
-      const ianaIds = screen.getAllByText('1');
-      expect(ianaIds.length).toBeGreaterThanOrEqual(1);
+      // Under the name, beside the client ID
+      expect(screen.getByText('IANA 1')).toBeInTheDocument();
     });
 
-    it('should display "-" when IANA ID is not available', () => {
+    it('leaves the IANA ID out when there is none', () => {
       const mockData = {
         Data: [
           {
@@ -429,10 +428,100 @@ describe('SystemRegistrarsTab', () => {
 
       render(<SystemRegistrarsTab />, { wrapper: createWrapper() });
 
-      // Look for the "-" in the IANA ID cell
-      const cells = screen.getAllByRole('cell');
-      const ianaIdCell = cells.find((cell: HTMLElement) => cell.textContent === '-');
-      expect(ianaIdCell).toBeInTheDocument();
+      expect(screen.getByText('REG123')).toBeInTheDocument();
+      expect(screen.queryByText(/^IANA \d/)).not.toBeInTheDocument();
+    });
+  });
+  describe('Name and its identifiers', () => {
+    it('links the name to the registrar and shows the full domain count beside it', () => {
+      vi.mocked(registrarHooks.useRegistrars).mockReturnValue({
+        data: { Data: [{ ClID: '146-godaddycom', GurID: 146, Name: 'GoDaddy.com, LLC', Status: RegistrarStatus.OK, DomainCount: 1100234 }] },
+        isLoading: false,
+        error: null,
+      } as any);
+      vi.mocked(registrarHooks.useRegistrarCount).mockReturnValue({ data: { Count: 1 }, isLoading: false } as any);
+
+      render(<SystemRegistrarsTab />, { wrapper: createWrapper() });
+
+      expect(screen.getByRole('link', { name: 'GoDaddy.com, LLC' })).toHaveAttribute('href', '/registrars/146-godaddycom');
+      expect(screen.getByText('146-godaddycom')).toBeInTheDocument();
+      expect(screen.getByText('IANA 146')).toBeInTheDocument();
+      expect(screen.getByText('1,100,234')).toBeInTheDocument();
+    });
+  });
+
+  describe('Search shortcut', () => {
+    beforeEach(() => {
+      vi.mocked(registrarHooks.useRegistrars).mockReturnValue({ data: { Data: [] }, isLoading: false, error: null } as any);
+      vi.mocked(registrarHooks.useRegistrarCount).mockReturnValue({ data: { Count: 0 }, isLoading: false } as any);
+    });
+
+    it('moves the caret to the search field on "/", without typing the slash', () => {
+      render(<SystemRegistrarsTab />, { wrapper: createWrapper() });
+      const search = screen.getByRole('searchbox', { name: 'Search registrars' });
+      expect(search).not.toHaveFocus();
+
+      const notPrevented = fireEvent.keyDown(document.body, { key: '/' });
+
+      expect(search).toHaveFocus();
+      expect(notPrevented).toBe(false);
+      expect(search).toHaveAttribute('aria-keyshortcuts', '/');
+    });
+
+    it('leaves "/" alone while another field is being typed in, and with a modifier', () => {
+      render(<SystemRegistrarsTab />, { wrapper: createWrapper() });
+      const search = screen.getByRole('searchbox', { name: 'Search registrars' });
+      const ianaId = screen.getByPlaceholderText('any');
+
+      ianaId.focus();
+      expect(fireEvent.keyDown(ianaId, { key: '/' })).toBe(true);
+      expect(ianaId).toHaveFocus();
+
+      ianaId.blur();
+      fireEvent.keyDown(document.body, { key: '/', metaKey: true });
+      expect(search).not.toHaveFocus();
+    });
+  });
+  describe('Paging and export', () => {
+    it('keeps the page on screen, with paging held, while the next one is fetched', () => {
+      vi.mocked(registrarHooks.useRegistrars).mockReturnValue({
+        data: { Data: [{ ClID: 'REG123', GurID: 1, Name: 'Example Registrar', Status: RegistrarStatus.OK }], Meta: { PageCursor: 'next' } },
+        isLoading: false,
+        isPlaceholderData: true,
+        error: null,
+      } as any);
+      vi.mocked(registrarHooks.useRegistrarCount).mockReturnValue({ data: { Count: 120 }, isLoading: false } as any);
+
+      render(<SystemRegistrarsTab />, { wrapper: createWrapper() });
+
+      expect(vi.mocked(registrarHooks.useRegistrars).mock.calls[0][1]).toEqual({ keepPrevious: true });
+      expect(screen.getByText('Example Registrar')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled();
+      expect(screen.getByRole('button', { name: 'Previous' })).toBeDisabled();
+    });
+
+    it('exports a name that starts like a formula as text', async () => {
+      const api = await import('@/lib/api/registrars');
+      const table = await import('@/lib/portfolio/table');
+      vi.spyOn(api, 'getRegistrars').mockResolvedValue({
+        Data: [{ ClID: 'REG1', GurID: 7, Name: '=HYPERLINK("http://x","y")', Status: RegistrarStatus.OK, Autorenew: true, DomainCount: 3 }],
+      } as any);
+      const download = vi.spyOn(table, 'downloadCSV').mockImplementation(() => {});
+      vi.mocked(registrarHooks.useRegistrars).mockReturnValue({
+        data: { Data: [{ ClID: 'REG1', GurID: 7, Name: 'x', Status: RegistrarStatus.OK }] },
+        isLoading: false,
+        error: null,
+      } as any);
+      vi.mocked(registrarHooks.useRegistrarCount).mockReturnValue({ data: { Count: 1 }, isLoading: false } as any);
+
+      render(<SystemRegistrarsTab />, { wrapper: createWrapper() });
+      fireEvent.click(screen.getByRole('button', { name: /Export CSV/ }));
+
+      await vi.waitFor(() => expect(download).toHaveBeenCalled());
+      const csv = download.mock.calls[0][1];
+      expect(csv).toContain(`"'=HYPERLINK(""http://x"",""y"")"`);
+      expect(csv).toContain('"REG1"');
+      expect(csv).toContain('"3"');
     });
   });
 });

@@ -118,7 +118,7 @@ describe('RegistrarsPage', () => {
       
       // Description was removed per "no stating the obvious" UI rule
       // Verify the page renders with the Create Registrar action instead
-      expect(screen.getByText('Create Registrar')).toBeInTheDocument();
+      expect(screen.getByRole('link', { name: 'Create registrar' })).toBeInTheDocument();
     });
   });
 
@@ -126,15 +126,15 @@ describe('RegistrarsPage', () => {
     it('should display both tabs', () => {
       render(<RegistrarsPage />, { wrapper: createWrapper() });
       
-      expect(screen.getByRole('tab', { name: /System Registrars/i })).toBeInTheDocument();
-      expect(screen.getByRole('tab', { name: /IANA Registrars/i })).toBeInTheDocument();
+      expect(screen.getByRole('tab', { name: /^System/ })).toBeInTheDocument();
+      expect(screen.getByRole('tab', { name: /^IANA directory/ })).toBeInTheDocument();
     });
 
     it('shows the Families tab, with its count, and opens it from the URL', () => {
       vi.mocked(useSearchParams).mockReturnValue(new URLSearchParams('tab=families') as any);
       render(<RegistrarsPage />, { wrapper: createWrapper() });
 
-      const tab = screen.getByRole('tab', { name: /Families \(1\)/ });
+      const tab = screen.getByRole('tab', { name: /^Families 1$/ });
       expect(tab).toHaveAttribute('aria-selected', 'true');
       expect(screen.getByRole('link', { name: 'acme' })).toHaveAttribute('href', '/registrar-families/acme');
       expect(screen.getByRole('link', { name: 'New family' })).toHaveAttribute('href', '/new-registrar-family');
@@ -148,7 +148,7 @@ describe('RegistrarsPage', () => {
       } as any);
       render(<RegistrarsPage />, { wrapper: createWrapper() });
 
-      const tab = screen.getByRole('tab', { name: /Terminations \(1\)/ });
+      const tab = screen.getByRole('tab', { name: /^Terminations 1$/ });
       expect(tab).toHaveAttribute('aria-selected', 'true');
       expect(screen.getByText('Gone Registrar Inc.')).toBeInTheDocument();
     });
@@ -156,15 +156,15 @@ describe('RegistrarsPage', () => {
     it('should have System Registrars tab selected by default', () => {
       render(<RegistrarsPage />, { wrapper: createWrapper() });
       
-      const systemTab = screen.getByRole('tab', { name: /System Registrars/i });
+      const systemTab = screen.getByRole('tab', { name: /^System/ });
       expect(systemTab).toHaveAttribute('aria-selected', 'true');
     });
 
     it('should switch to IANA Registrars tab when clicked', () => {
       render(<RegistrarsPage />, { wrapper: createWrapper() });
       
-      const ianaTab = screen.getByRole('tab', { name: /IANA Registrars/i });
-      const systemTab = screen.getByRole('tab', { name: /System Registrars/i });
+      const ianaTab = screen.getByRole('tab', { name: /^IANA directory/ });
+      const systemTab = screen.getByRole('tab', { name: /^System/ });
       
       // System tab should be active by default
       expect(systemTab).toHaveAttribute('aria-selected', 'true');
@@ -229,7 +229,7 @@ describe('RegistrarsPage', () => {
     it('should have IANA tab available', () => {
       render(<RegistrarsPage />, { wrapper: createWrapper() });
       
-      const ianaTab = screen.getByRole('tab', { name: /IANA Registrars/i });
+      const ianaTab = screen.getByRole('tab', { name: /^IANA directory/ });
       expect(ianaTab).toBeInTheDocument();
     });
 
@@ -239,8 +239,8 @@ describe('RegistrarsPage', () => {
       render(<RegistrarsPage />, { wrapper: createWrapper() });
       
       // Verify both tab triggers exist
-      expect(screen.getByRole('tab', { name: /System Registrars/i })).toBeInTheDocument();
-      expect(screen.getByRole('tab', { name: /IANA Registrars/i })).toBeInTheDocument();
+      expect(screen.getByRole('tab', { name: /^System/ })).toBeInTheDocument();
+      expect(screen.getByRole('tab', { name: /^IANA directory/ })).toBeInTheDocument();
     });
   });
 
