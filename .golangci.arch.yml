@@ -115,7 +115,6 @@ linters:
             # opens its databases through the package; a composition root
             # in cmd/ would take that over.
             - "!**/internal/interface/cli/escrow/csvToSQLiteController.go"
-            - "!**/internal/interface/cli/escrow/escrowAnalysis_controller.go"
             - "!**/internal/interface/cli/escrow/streamingEscrowAnalysis_controller.go"
             - "!**/internal/interface/cli/jisc/jisc_controller.go"
           deny:

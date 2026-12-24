@@ -8,12 +8,11 @@ import (
 	"runtime"
 	"time"
 
-	"github.com/onasunnymorning/domain-os/internal/application/services"
 	"github.com/onasunnymorning/domain-os/internal/interface/cli/escrow"
 	"github.com/urfave/cli/v2"
 )
 
-const APP_VERSION = "0.3.0"
+const APP_VERSION = "0.4.0"
 
 func main() {
 	start := time.Now()
@@ -53,9 +52,13 @@ func main() {
 				Usage:   "analyze an RDE escrow deposit file (XML)",
 				Action:  analyzeDeposit,
 				Flags: []cli.Flag{
+					// The analysis is always the single-pass streaming one, the
+					// parser the import workflow uses. The flag is still accepted
+					// so that a script which passes it keeps working.
 					&cli.BoolFlag{
-						Name:  "streaming",
-						Usage: "Use optimized single-pass streaming analysis (recommended for large files)",
+						Name:   "streaming",
+						Usage:  "no effect: the analysis is always streaming",
+						Hidden: true,
 					},
 				},
 			},
@@ -101,33 +104,20 @@ func main() {
 	log.Printf("[DEBUG] Maximum memory usage: %d Mbytes\n", maxAlloc/1024/1024)
 }
 
-// Modified analyzeDeposit function to support both approaches
+// analyzeDeposit reads the deposit in one pass with the streaming parser, the
+// one the import workflow uses, and writes its CSV files and analysis next to
+// the deposit.
 func analyzeDeposit(c *cli.Context) error {
-	if c.Args().First() == "" {
+	filename := c.Args().First()
+	if filename == "" {
 		return errors.New("please provide a filename")
 	}
 
-	filename := c.Args().First()
-	useStreaming := c.Bool("streaming")
-
-	if useStreaming {
-		// Use the optimized streaming approach
-		streamingController, err := escrow.NewStreamingEscrowAnalysisController(filename)
-		if err != nil {
-			return err
-		}
-
-		return streamingController.AnalyzeStreaming()
-	} else {
-		// Use the original approach
-		escrowService, err := services.NewXMLEscrowService(filename)
-		if err != nil {
-			return err
-		}
-
-		escrowController := escrow.NewEscrowAnalysisController(escrowService)
-		return escrowController.Analyze()
+	controller, err := escrow.NewStreamingEscrowAnalysisController(filename)
+	if err != nil {
+		return err
 	}
+	return controller.AnalyzeStreaming()
 }
 
 func generateDeposit(c *cli.Context) error {

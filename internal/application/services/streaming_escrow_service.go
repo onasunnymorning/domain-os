@@ -662,7 +662,6 @@ func (svc *StreamingXMLEscrowService) processDepositTag(decoder *xml.Decoder, st
 }
 
 func (svc *StreamingXMLEscrowService) processHeaderTag(decoder *xml.Decoder, startElement xml.StartElement) error {
-	// Same logic as original AnalyzeHeaderTag
 	if err := decoder.DecodeElement(&svc.Header, &startElement); err != nil {
 		return errors.Join(ErrDecodingXML, err)
 	}
@@ -803,7 +802,6 @@ func (svc *StreamingXMLEscrowService) processHostTag(decoder *xml.Decoder, start
 }
 
 func (svc *StreamingXMLEscrowService) processRegistrarTag(decoder *xml.Decoder, startElement xml.StartElement) error {
-	// Same logic as original AnalyzeRegistrarTags
 	var registrar entities.RDERegistrar
 	if err := decoder.DecodeElement(&registrar, &startElement); err != nil {
 		return errors.Join(ErrDecodingXML, err)
@@ -825,7 +823,6 @@ func (svc *StreamingXMLEscrowService) processRegistrarTag(decoder *xml.Decoder, 
 }
 
 func (svc *StreamingXMLEscrowService) processIDNTableRefTag(decoder *xml.Decoder, startElement xml.StartElement) error {
-	// Same logic as original AnalyzeIDNTableRefTags
 	var idnTableRef entities.RDEIdnTableReference
 	if err := decoder.DecodeElement(&idnTableRef, &startElement); err != nil {
 		return errors.Join(ErrDecodingXML, err)
@@ -835,7 +832,6 @@ func (svc *StreamingXMLEscrowService) processIDNTableRefTag(decoder *xml.Decoder
 }
 
 func (svc *StreamingXMLEscrowService) processNNDNTag(decoder *xml.Decoder, startElement xml.StartElement) error {
-	// Same logic as original ExtractNNDNS but simplified for single element
 	var nndn entities.RDENNDN
 	if err := decoder.DecodeElement(&nndn, &startElement); err != nil {
 		return errors.Join(ErrDecodingXML, err)

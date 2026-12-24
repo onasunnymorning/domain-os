@@ -4,8 +4,7 @@ The Escrow CLI tool provides comprehensive functionality for analyzing and conve
 
 ## Features
 
-- **XML Analysis**: Parse and analyze RDE escrow deposit files
-- **Streaming Analysis**: High-performance single-pass XML processing for large files (8GB+)
+- **XML Analysis**: Parse and analyze RDE escrow deposit files in a single streaming pass, with the parser the import workflow uses (large files, 8GB+, included)
 - **CSV Export**: Export analyzed data to CSV files for further processing
 - **SQLite Database**: Convert CSV files to optimized SQLite database for fast queries
 - **Data Validation**: Comprehensive validation of escrow data integrity
@@ -17,19 +16,14 @@ The Escrow CLI tool provides comprehensive functionality for analyzing and conve
 Analyze an RDE escrow deposit file and export data to CSV files.
 
 ```bash
-escrow analyze [options] <escrow-file.xml>
+escrow analyze <escrow-file.xml>
 ```
 
-**Options:**
-- `--streaming`: Use optimized single-pass streaming analysis (recommended for large files) (default: false)
+The deposit is read once, as a stream, by the same parser the import workflow uses. There is no other mode: the older analysis that read the deposit once per object type has been removed. `--streaming` is still accepted and has no effect.
 
 **Example:**
 ```bash
-# Basic analysis
 escrow analyze co_2025-09-29_full_S1_R0.xml
-
-# Streaming analysis (recommended for large files)
-escrow analyze --streaming co_2025-09-29_full_S1_R0.xml
 ```
 
 **Generated CSV Files:**
@@ -37,8 +31,8 @@ escrow analyze --streaming co_2025-09-29_full_S1_R0.xml
 - `{base}-domainStatuses.csv` - Domain status information
 - `{base}-domainNameservers.csv` - Domain nameserver relationships
 - `{base}-domainTransfers.csv` - Domain transfer data
-- `{base}-domainDnssec.csv` - DNSSEC information
-- `{base}-domainRgpStatuses.csv` - RGP (Redemption Grace Period) statuses
+- `{base}-DomainDnssec.csv` - DNSSEC information
+- `{base}-domainRgpStatus.csv` - RGP (Redemption Grace Period) statuses
 - `{base}-contacts.csv` - Contact records
 - `{base}-contactStatuses.csv` - Contact status information
 - `{base}-contactPostalInfo.csv` - Contact postal addresses
@@ -47,8 +41,9 @@ escrow analyze --streaming co_2025-09-29_full_S1_R0.xml
 - `{base}-hostAddresses.csv` - Host IP addresses
 - `{base}-registrars.csv` - Registrar information
 - `{base}-registrarPostalInfo.csv` - Registrar postal addresses
-- `{base}-nndn.csv` - NN DN records
-- `{base}-uniqueContactID.csv` - Unique contact ID mappings
+- `{base}-nndns.csv` - NN DN records
+- `{base}-uniqueDomainContactIDs.csv` - Contact IDs the domains refer to
+- `{base}-analysis.json` - What the analysis found
 
 ### CSV-to-SQLite Command
 
@@ -100,39 +95,19 @@ Print the version of the escrow tool.
 escrow version
 ```
 
-## Performance
-
-The tool includes two analysis modes:
-
-1. **Standard Mode**: Loads entire XML into memory (suitable for smaller files)
-2. **Streaming Mode**: Single-pass XML processing (recommended for large files >1GB)
-
-**Performance Comparison:**
-- **File Size**: 8.8GB XML file
-- **Standard Mode**: ~15+ minutes processing time
-- **Streaming Mode**: ~3 minutes processing time
-
 ## Usage Examples
 
 ### Complete Workflow
 
 ```bash
-# 1. Analyze escrow file with streaming (fast for large files)
-escrow analyze --streaming co_2025-09-29_full_S1_R0.xml
+# 1. Analyze the escrow file
+escrow analyze co_2025-09-29_full_S1_R0.xml
 
 # 2. Convert CSV files to SQLite database for fast queries
 escrow csv-to-sqlite co_2025-09-29_full_S1_R0
 
 # 3. Query the database (example using sqlite3 CLI)
 sqlite3 co_2025-09-29_full_S1_R0.db "SELECT name, registrant FROM domains WHERE name LIKE '%.com' LIMIT 10;"
-```
-
-### Large File Processing
-
-For escrow files larger than 1GB, always use streaming mode:
-
-```bash
-escrow analyze --streaming co_2025-09-29_full_S1_R0.xml
 ```
 
 ### Database Queries
