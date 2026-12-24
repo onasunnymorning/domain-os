@@ -426,3 +426,37 @@ func NewRegistryReportCoverage(files []RegistryReportFile) ([]RegistryReportCove
 	}
 	return coverage, nil
 }
+
+// RegistryReportSeries sums up what is stored of one kind of report for
+// one TLD: how many months, from when to when, and how many versions are
+// in each state. It is what an administrator's overview lists, so that
+// every version need not be read to show it.
+type RegistryReportSeries struct {
+	// TLD is the TLD's A-label.
+	TLD  string `json:"tld"`
+	Kind string `json:"kind"`
+	// Months is how many months have at least one version.
+	Months int         `json:"months"`
+	First  ReportMonth `json:"first"`
+	Latest ReportMonth `json:"latest"`
+	// Versions counts every version; the four that follow count them by
+	// state. Published is also the number of months that can be shown.
+	Versions    int `json:"versions"`
+	Published   int `json:"published"`
+	Quarantined int `json:"quarantined"`
+	Superseded  int `json:"superseded"`
+	Withdrawn   int `json:"withdrawn"`
+	// LastRetrievedAt is when the newest of the versions was fetched.
+	LastRetrievedAt time.Time `json:"lastRetrievedAt"`
+}
+
+// RegistryReportFileDetail is one version with what was read from it: the
+// registrars' rows of a transactions report, or the fields of an activity
+// report.
+type RegistryReportFileDetail struct {
+	File RegistryReportFile `json:"file"`
+	// Rows are a transactions report's registrars, by IANA ID.
+	Rows []RegistryReportRow `json:"rows,omitempty"`
+	// Values are an activity report's fields, in the order of its header.
+	Values []RegistryActivityValue `json:"values,omitempty"`
+}

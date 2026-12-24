@@ -49,9 +49,18 @@ export default function WorkflowsPage() {
   );
 }
 
+const REGISTRY_REPORTS_WORKFLOW = 'refresh-registry-reports';
+
 function WorkflowsPageContent() {
   const searchParams = useSearchParams();
   const highlightKey = searchParams.get('highlight');
+  // A link from the stored reports page opens the refresh-registry-reports
+  // form, as a backfill for the TLDs it names. Only that form opens this way,
+  // and opening it launches nothing.
+  const linkedLaunch = searchParams.get('launch') === REGISTRY_REPORTS_WORKFLOW;
+  const linkedTLDs = searchParams.get('tlds') ?? '';
+  const [linkHandled, setLinkHandled] = useState(false);
+  const [linkedParams, setLinkedParams] = useState<Record<string, string> | undefined>(undefined);
 
   const [filter, setFilter] = useState<WorkflowFilter>(NO_FILTER);
   const [expandedKey, setExpandedKey] = useState<string | null>(highlightKey);
@@ -76,6 +85,17 @@ function WorkflowsPageContent() {
   const terms = useMemo(() => searchTerms(filter.query), [filter.query]);
   const shown = groups.reduce((n, group) => n + group.workflows.length, 0);
   const isFiltered = filter.query.trim() !== '' || filter.kind !== 'all' || filter.area !== null;
+
+  const linkedWorkflow = linkedLaunch && !linkHandled ? workflows.find((wf) => wf.key === REGISTRY_REPORTS_WORKFLOW) : undefined;
+  if (linkedWorkflow) {
+    setLinkHandled(true);
+    setLinkedParams(linkedTLDs ? { mode: 'backfill', tldsText: linkedTLDs } : undefined);
+    setLaunchTarget(linkedWorkflow);
+  }
+  const closeLaunch = () => {
+    setLinkedParams(undefined);
+    setLaunchTarget(null);
+  };
 
   // A link from global search names one workflow: open it and bring it into view.
   const loaded = workflows.length > 0;
@@ -218,8 +238,9 @@ function WorkflowsPageContent() {
       {/* Launch Form Dialog — routes serial-drift to dedicated dialog */}
       <WorkflowLaunchForm
         workflow={launchTarget?.key === 'serial-drift' ? null : launchTarget}
-        onClose={() => setLaunchTarget(null)}
+        onClose={closeLaunch}
         onLaunched={handleLaunched}
+        initialParams={launchTarget?.key === REGISTRY_REPORTS_WORKFLOW ? linkedParams : undefined}
       />
       <SerialDriftDialog
         workflow={launchTarget?.key === 'serial-drift' ? launchTarget : null}

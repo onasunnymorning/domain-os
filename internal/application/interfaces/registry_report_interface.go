@@ -52,3 +52,27 @@ type RegistryReportService interface {
 	// directory or the store could not be read or written.
 	Refresh(ctx context.Context, ref entities.RegistryReportRef) (*queries.RegistryReportRefresh, error)
 }
+
+// RegistryReportAdminService shows an administrator what is stored of
+// ICANN's monthly registry reports and lets them withdraw a version (ADR
+// 0029 decision 4). The admin API goes through it; nothing public does.
+type RegistryReportAdminService interface {
+	// Series sums up what is stored per TLD and kind.
+	Series(ctx context.Context) ([]entities.RegistryReportSeries, error)
+	// Coverage lists every version stored for one TLD, per month and kind.
+	// It returns entities.ErrReferenceEntryInvalid for a name that is not a
+	// TLD; a TLD with nothing stored is an empty list.
+	Coverage(ctx context.Context, tld string) ([]entities.RegistryReportCoverage, error)
+	// File returns one version with the rows or fields read from it, or
+	// entities.ErrRegistryReportFileNotFound.
+	File(ctx context.Context, fileID int64) (*entities.RegistryReportFileDetail, error)
+	// Original returns a version and its bytes as they were received, or
+	// entities.ErrRegistryReportFileNotFound.
+	Original(ctx context.Context, fileID int64) (*entities.RegistryReportFile, []byte, error)
+	// Withdraw takes back a published version and publishes its
+	// predecessor again, if it has one. It returns
+	// entities.ErrRegistryReportFileNotFound for an ID that is not stored
+	// and entities.ErrRegistryReportFileTransition for a version that is
+	// not published.
+	Withdraw(ctx context.Context, fileID int64) (*entities.RegistryReportWithdrawn, error)
+}

@@ -516,3 +516,102 @@ func (r *RegistryReportRepository) Activity(ctx context.Context, fileID int64) (
 	}
 	return report, nil
 }
+
+// registryReportSeriesRow is one line of the grouped read behind Series.
+type registryReportSeriesRow struct {
+	TLD             string `gorm:"column:tld"`
+	Kind            string
+	Months          int
+	First           string
+	Latest          string
+	Versions        int
+	Published       int
+	Quarantined     int
+	Superseded      int
+	Withdrawn       int
+	LastRetrievedAt time.Time
+}
+
+// Series sums up what is stored per TLD and kind in one grouped read.
+func (r *RegistryReportRepository) Series(ctx context.Context) ([]entities.RegistryReportSeries, error) {
+	var rows []registryReportSeriesRow
+	err := dbFrom(ctx, r.db).Model(&RegistryReportFileRecord{}).
+		Select(`tld, kind,
+			COUNT(DISTINCT report_month) AS months,
+			MIN(report_month) AS first, MAX(report_month) AS latest,
+			COUNT(*) AS versions,
+			COUNT(*) FILTER (WHERE state = 'published') AS published,
+			COUNT(*) FILTER (WHERE state = 'quarantined') AS quarantined,
+			COUNT(*) FILTER (WHERE state = 'superseded') AS superseded,
+			COUNT(*) FILTER (WHERE state = 'withdrawn') AS withdrawn,
+			MAX(retrieved_at) AS last_retrieved_at`).
+		Group("tld, kind").Order("tld, kind").Scan(&rows).Error
+	if err != nil {
+		return nil, fmt.Errorf("read the stored registry reports by TLD: %w", err)
+	}
+	series := make([]entities.RegistryReportSeries, 0, len(rows))
+	for _, row := range rows {
+		first, err := entities.ParseReportMonth(row.First)
+		if err != nil {
+			return nil, err
+		}
+		latest, err := entities.ParseReportMonth(row.Latest)
+		if err != nil {
+			return nil, err
+		}
+		series = append(series, entities.RegistryReportSeries{
+			TLD: row.TLD, Kind: row.Kind, Months: row.Months, First: first, Latest: latest,
+			Versions: row.Versions, Published: row.Published, Quarantined: row.Quarantined,
+			Superseded: row.Superseded, Withdrawn: row.Withdrawn, LastRetrievedAt: row.LastRetrievedAt.UTC(),
+		})
+	}
+	return series, nil
+}
+
+// Version returns one version.
+func (r *RegistryReportRepository) Version(ctx context.Context, fileID int64) (*entities.RegistryReportFile, error) {
+	file, err := readRegistryReportFile(dbFrom(ctx, r.db), fileID)
+	if err != nil {
+		return nil, err
+	}
+	return &file, nil
+}
+
+// Detail returns one version with what was read from it. Both reads are in
+// one transaction; rows and fields are never changed once written.
+func (r *RegistryReportRepository) Detail(ctx context.Context, fileID int64) (*entities.RegistryReportFileDetail, error) {
+	var detail *entities.RegistryReportFileDetail
+	err := dbFrom(ctx, r.db).Transaction(func(tx *gorm.DB) error {
+		file, err := readRegistryReportFile(tx, fileID)
+		if err != nil {
+			return err
+		}
+		detail = &entities.RegistryReportFileDetail{File: file}
+		if file.Kind == entities.RegistryReportKindActivity {
+			var records []RegistryReportActivityRecord
+			if err := tx.Where("file_id = ?", fileID).Order("position").Find(&records).Error; err != nil {
+				return fmt.Errorf("read the fields of registry report file %d: %w", fileID, err)
+			}
+			detail.Values = make([]entities.RegistryActivityValue, 0, len(records))
+			for _, record := range records {
+				detail.Values = append(detail.Values, entities.RegistryActivityValue{Field: record.Field, Value: record.Value, Text: record.TextValue})
+			}
+			return nil
+		}
+		var facts []RegistryReportFactRecord
+		if err := tx.Where("file_id = ?", fileID).Order("iana_id").Find(&facts).Error; err != nil {
+			return fmt.Errorf("read the rows of registry report file %d: %w", fileID, err)
+		}
+		detail.Rows = make([]entities.RegistryReportRow, 0, len(facts))
+		for _, fact := range facts {
+			detail.Rows = append(detail.Rows, entities.RegistryReportRow{
+				IANAID: fact.IANAID, ReportedName: fact.ReportedName, TotalDomains: fact.TotalDomains, Class: entities.RegistryReportRowClass(fact.RowClass),
+			})
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return detail, nil
+}

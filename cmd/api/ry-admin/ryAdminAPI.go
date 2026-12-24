@@ -512,6 +512,9 @@ func main() {
 	// Explore's peer links (ADR 0029, "Peer links"): an administrator's upload
 	// of a reviewed file, as the 2026 round applications are.
 	rest.NewPeerLinkController(r, appservices.NewPeerLinkService(postgres.NewPeerLinkRepository(gormDB), reference.ParsePeerLinkFile), authMiddleware)
+	// What is stored of ICANN's monthly registry reports (ADR 0029 decision
+	// 4): an administrator's view of the versions, and their withdrawal.
+	rest.NewRegistryReportController(r, appservices.NewRegistryReportAdminService(postgres.NewRegistryReportRepository(gormDB), nil), authMiddleware)
 	rest.NewWhoisController(r, whoisService, authMiddleware)
 	rest.NewDnssecController(r, dnssecService, authMiddleware)
 	// Workflows

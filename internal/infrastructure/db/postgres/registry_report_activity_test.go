@@ -125,6 +125,41 @@ func TestRegistryReportRepository_Activity(t *testing.T) {
 	require.Len(t, published, 1)
 	assert.Equal(t, transactions.File.ID, published[0].File.ID)
 
+	// The overview sums the versions up per kind, without reading them.
+	july := store2(t, repo, ctx, receiveReport(t, reportFixture(t, tld, reportJuly), tld, reportJuly), at)
+	series, err := repo.Series(ctx)
+	require.NoError(t, err)
+	require.Len(t, series, 2)
+	assert.Equal(t, entities.RegistryReportSeries{
+		TLD: tld, Kind: entities.RegistryReportKindActivity, Months: 1, First: reportAug, Latest: reportAug,
+		Versions: 2, Published: 1, Superseded: 1, LastRetrievedAt: second.File.RetrievedAt,
+	}, series[0])
+	assert.Equal(t, entities.RegistryReportKindTransactions, series[1].Kind)
+	assert.Equal(t, 2, series[1].Months)
+	assert.Equal(t, reportJuly, series[1].First)
+	assert.Equal(t, reportAug, series[1].Latest)
+	assert.Equal(t, 2, series[1].Published)
+
+	// One version, with what was read from it.
+	detail, err := repo.Detail(ctx, second.File.ID)
+	require.NoError(t, err)
+	assert.Equal(t, second.File.ID, detail.File.ID)
+	assert.Empty(t, detail.Rows)
+	require.Len(t, detail.Values, 38)
+	assert.EqualValues(t, 202, detail.Values[0].Value)
+	detail, err = repo.Detail(ctx, july.File.ID)
+	require.NoError(t, err)
+	assert.Empty(t, detail.Values)
+	assert.Len(t, detail.Rows, 199, "the registrars of the July transactions report")
+	assert.Equal(t, 1, detail.Rows[0].IANAID, "by IANA ID")
+	version, err := repo.Version(ctx, july.File.ID)
+	require.NoError(t, err)
+	assert.Equal(t, july.File, *version)
+	_, err = repo.Detail(ctx, 1<<40)
+	assert.ErrorIs(t, err, entities.ErrRegistryReportFileNotFound)
+	_, err = repo.Version(ctx, 1<<40)
+	assert.ErrorIs(t, err, entities.ErrRegistryReportFileNotFound)
+
 	// Withdrawing the restated version publishes the first one again.
 	withdrawn, err := repo.Withdraw(ctx, second.File.ID, at.Add(3*time.Hour))
 	require.NoError(t, err)
@@ -133,4 +168,12 @@ func TestRegistryReportRepository_Activity(t *testing.T) {
 	first, err := repo.Activity(ctx, stored.File.ID)
 	require.NoError(t, err)
 	assert.EqualValues(t, 201, first.Values[0].Value)
+}
+
+func store2(t *testing.T, repo *RegistryReportRepository, ctx context.Context, received *entities.ReceivedRegistryReport, at time.Time) *entities.RegistryReportStored {
+	t.Helper()
+	stored, err := repo.Store(ctx, received, at)
+	require.NoError(t, err)
+	require.True(t, stored.Created)
+	return stored
 }
