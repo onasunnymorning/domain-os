@@ -2,19 +2,22 @@ package rest
 
 import (
 	"context"
+	"errors"
 	"fmt"
-	"github.com/onasunnymorning/domain-os/internal/appcontext"
+	"log/slog"
 	"net/http"
 	"os"
 	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/onasunnymorning/domain-os/internal/appcontext"
 	"github.com/onasunnymorning/domain-os/internal/application/serialdrift"
 	"github.com/onasunnymorning/domain-os/internal/application/workflows"
 	"github.com/onasunnymorning/domain-os/internal/infrastructure/storage"
 	"github.com/onasunnymorning/domain-os/internal/infrastructure/temporal"
 	"github.com/onasunnymorning/domain-os/pkg/domain/entities"
+	"go.temporal.io/api/serviceerror"
 	"go.temporal.io/api/workflowservice/v1"
 	"go.temporal.io/sdk/client"
 )
@@ -683,7 +686,9 @@ func (c *WorkflowController) ListActiveWorkflows(ctx *gin.Context) {
 // @Produce json
 // @Param workflowId path string true "Workflow ID"
 // @Success 200 {object} workflowStatusResponse
+// @Failure 404 {object} map[string]string "No workflow has this ID"
 // @Failure 500 {object} map[string]string
+// @Failure 503 {object} map[string]string "The workflow service cannot be reached"
 // @Router /workflows/{workflowId}/status [get]
 func (c *WorkflowController) GetWorkflowStatus(ctx *gin.Context) {
 	workflowID := ctx.Param("workflowId")
@@ -692,7 +697,7 @@ func (c *WorkflowController) GetWorkflowStatus(ctx *gin.Context) {
 
 	cli, err := temporal.GetTemporalClient(cfg)
 	if err != nil {
-		ctx.JSON(http.StatusInternalServerError, gin.H{"error": "failed to connect to workflow service: " + err.Error()})
+		respondWorkflowServiceUnreachable(ctx, workflowID, err)
 		return
 	}
 	defer cli.Close()
@@ -704,7 +709,7 @@ func (c *WorkflowController) GetWorkflowStatus(ctx *gin.Context) {
 
 	resp, err := cli.DescribeWorkflowExecution(ctx.Request.Context(), workflowID, "")
 	if err != nil {
-		ctx.JSON(http.StatusInternalServerError, gin.H{"error": "failed to describe workflow: " + err.Error()})
+		respondWorkflowLookupFailure(ctx, workflowID, err)
 		return
 	}
 
@@ -830,7 +835,9 @@ func deriveWorkflowType(workflowID string) string {
 // @Produce json
 // @Param workflowId path string true "Workflow ID"
 // @Success 200 {object} map[string]interface{}
+// @Failure 404 {object} map[string]string "No workflow has this ID"
 // @Failure 500 {object} map[string]string
+// @Failure 503 {object} map[string]string "The workflow service cannot be reached"
 // @Router /workflows/{workflowId}/result [get]
 func (c *WorkflowController) GetWorkflowResult(ctx *gin.Context) {
 	workflowID := ctx.Param("workflowId")
@@ -838,7 +845,7 @@ func (c *WorkflowController) GetWorkflowResult(ctx *gin.Context) {
 	cfg := temporal.NewClientConfigFromEnv("")
 	cli, err := temporal.GetTemporalClient(cfg)
 	if err != nil {
-		ctx.JSON(http.StatusInternalServerError, gin.H{"error": "failed to connect to workflow service: " + err.Error()})
+		respondWorkflowServiceUnreachable(ctx, workflowID, err)
 		return
 	}
 	defer cli.Close()
@@ -846,7 +853,7 @@ func (c *WorkflowController) GetWorkflowResult(ctx *gin.Context) {
 	// Check if workflow is closed
 	desc, err := cli.DescribeWorkflowExecution(ctx.Request.Context(), workflowID, "")
 	if err != nil {
-		ctx.JSON(http.StatusInternalServerError, gin.H{"error": "failed to describe workflow: " + err.Error()})
+		respondWorkflowLookupFailure(ctx, workflowID, err)
 		return
 	}
 
@@ -895,6 +902,50 @@ func (c *WorkflowController) GetWorkflowResult(ctx *gin.Context) {
 		"status": status,
 		"result": result,
 	})
+}
+
+// workflowLookupFailure says how to answer a request for a workflow that could
+// not be looked up. A workflow that does not exist (never started, or past the
+// namespace's retention) is a 404, and a workflow service that did not answer
+// is a 503: neither is this server failing, and a client that sees a 500
+// retries a lookup that cannot succeed. The message is fixed text; the cause
+// carries hostnames and namespace names and stays in the log.
+func workflowLookupFailure(err error) (int, string) {
+	var notFound *serviceerror.NotFound
+	var namespaceNotFound *serviceerror.NamespaceNotFound
+	var unavailable *serviceerror.Unavailable
+	var deadline *serviceerror.DeadlineExceeded
+	switch {
+	case errors.As(err, &namespaceNotFound):
+		// The namespace is this server's configuration, not the caller's
+		// input, so it is not the caller's 404.
+		return http.StatusInternalServerError, "failed to look up workflow"
+	case errors.As(err, &notFound):
+		return http.StatusNotFound, "workflow not found"
+	case errors.As(err, &unavailable), errors.As(err, &deadline), errors.Is(err, context.DeadlineExceeded):
+		return http.StatusServiceUnavailable, "workflow service unavailable"
+	default:
+		return http.StatusInternalServerError, "failed to look up workflow"
+	}
+}
+
+// respondWorkflowLookupFailure answers a failed lookup of workflowID and logs
+// the cause. A missing workflow is an ordinary answer and is not logged.
+func respondWorkflowLookupFailure(ctx *gin.Context, workflowID string, err error) {
+	status, message := workflowLookupFailure(err)
+	if status != http.StatusNotFound {
+		slog.ErrorContext(ctx.Request.Context(), "workflow lookup failed",
+			slog.String("workflow_id", workflowID), slog.Int("status", status), slog.String("error", err.Error()))
+	}
+	ctx.JSON(status, gin.H{"error": message})
+}
+
+// respondWorkflowServiceUnreachable answers a request that could not get a
+// workflow client at all.
+func respondWorkflowServiceUnreachable(ctx *gin.Context, workflowID string, err error) {
+	slog.ErrorContext(ctx.Request.Context(), "workflow service unreachable",
+		slog.String("workflow_id", workflowID), slog.String("error", err.Error()))
+	ctx.JSON(http.StatusServiceUnavailable, gin.H{"error": "workflow service unavailable"})
 }
 
 // GetDownloadURL returns a presigned GET URL for downloading a file from S3 storage
