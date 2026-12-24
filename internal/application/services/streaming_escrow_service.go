@@ -84,8 +84,7 @@ type StreamingXMLEscrowService struct {
 	*XMLEscrowService
 	// CSV writers for streaming output
 	csvWriters *StreamingCSVWriters
-	// reader is an optional streaming source for the XML data.
-	// When set, streamXML reads from this instead of opening Deposit.FileName.
+	// reader is the source of the deposit's XML.
 	reader io.Reader
 }
 
@@ -145,26 +144,15 @@ func (svc *StreamingXMLEscrowService) StreamAnalyze(heartbeat HeartbeatFunc) err
 
 // Removed complex handler system in favor of simple direct processing
 
-// streamXML performs the single-pass streaming through the XML data.
-// When svc.reader is set (via NewStreamingXMLEscrowServiceFromReader), the XML
-// is read directly from the stream (e.g. S3 → gzip → here) without touching disk.
-// Otherwise it opens the file at Deposit.FileName (legacy path).
+// streamXML performs the single-pass streaming through the XML data, read
+// directly from svc.reader (e.g. S3 → gzip → here) without touching disk.
 func (svc *StreamingXMLEscrowService) streamXML(heartbeat HeartbeatFunc) error {
-	var xmlReader io.Reader
-	if svc.reader != nil {
-		xmlReader = svc.reader
-		log.Printf("Streaming XML from reader (size hint: %d MB)...", svc.Deposit.FileSize/1024/1024)
-	} else {
-		file, err := os.Open(svc.Deposit.FileName)
-		if err != nil {
-			return err
-		}
-		defer file.Close()
-		xmlReader = file
-		log.Printf("Streaming through %s...", svc.Deposit.FileName)
+	if svc.reader == nil {
+		return errors.New("streaming escrow service has no reader for the deposit")
 	}
+	log.Printf("Streaming XML from reader (size hint: %d MB)...", svc.Deposit.FileSize/1024/1024)
 
-	decoder := xml.NewDecoder(xmlReader)
+	decoder := xml.NewDecoder(svc.reader)
 
 	// Simple counters for each tag type
 	var depositFound, headerFound bool
