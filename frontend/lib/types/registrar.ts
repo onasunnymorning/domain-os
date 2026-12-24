@@ -103,11 +103,17 @@ export interface ProvisionRegistrarRequest {
   GurID: number;
   Email: string;
   PostalInfo: [
-    { Type: "int" | "loc"; Address: { Street1?: string; City: string; SP?: string; PC?: string; CC: string } },
+    {
+      Type: "int" | "loc";
+      Address: { Street1?: string; Street2?: string; Street3?: string; City: string; SP?: string; PC?: string; CC: string };
+    },
     null,
   ];
   Voice?: string;
+  Fax?: string;
   URL?: string;
+  /** The registrar's WHOIS server, by host name. */
+  WhoisInfo?: { Name: string };
   /** "provisioned" (the default) or "onboarding"; never "connected". */
   Connection?: "provisioned" | "onboarding";
 }

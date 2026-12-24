@@ -233,7 +233,106 @@ export interface ReferenceOperatorParams {
   cursor?: string;
 }
 
+/** A value a source has for one field of the onboarding form, in the form the registrar accepts. */
+export interface RegistrarSuggestedValue {
+  value: string;
+  /** `icann-registrars`, `registrar-rdap`, `registry-rdap` or `registry-whois`. */
+  source: string;
+  /** The source named the registrar by its IANA ID. */
+  verified: boolean;
+  /** From an answer kept from an earlier lookup: the service failed when last asked. */
+  kept?: boolean;
+  /** When the source said it. */
+  asOf?: string;
+  /** `not-abuse-contact`: offered for the abuse contact, though its source does not call it one. */
+  caveat?: string;
+}
+
+/** What is suggested for one field. */
+export interface RegistrarSuggestedField {
+  field: string;
+  /** The value to put in the field for the administrator to confirm; null when none is good enough. */
+  proposed: RegistrarSuggestedValue | null;
+  /** Further values the administrator may pick instead. */
+  others: RegistrarSuggestedValue[] | null;
+}
+
+/** One service's answer in a registrar's stored lookup. */
+export interface RegistrarLookupAnswer {
+  source: string;
+  asked?: string;
+  fetchedAt?: string;
+  /** `answered`, `not-found`, `other-registrar`, `failed` or `not-asked`. */
+  outcome: string;
+  detail?: string;
+  verified: boolean;
+  kept?: boolean;
+}
+
+/** What the public services said about a registrar when it was last looked up. */
+export interface RegistrarLookup {
+  gurId: number;
+  domain?: string;
+  lookedUpAt: string;
+  answers: RegistrarLookupAnswer[] | null;
+}
+
+/**
+ * What to fill in when a registrar is onboarded (ADR 0027), with what it was
+ * worked out from. It suggests and never decides: nothing is sent until the
+ * administrator confirms the form.
+ */
+export interface RegistrarSuggestion {
+  /** IANA's list has a registrar with this ID. */
+  known: boolean;
+  suggestion: {
+    gurId: number;
+    postalInfoType: 'int' | 'loc';
+    fields: RegistrarSuggestedField[] | null;
+  };
+  reference: {
+    gurId: number;
+    accreditedRegistrar: { gurId: number; name: string } | null;
+    /** Null until ICANN's list of accredited registrars was fetched. */
+    icannRegistrars: ReferenceSetStatus | null;
+    /** Null when the registrar was never looked up. */
+    lookup: RegistrarLookup | null;
+  };
+  /** When a request to look the registrar up will next be accepted; null when now. */
+  lookupAllowedAt: string | null;
+}
+
+/** What a request to have a registrar looked up did. */
+export interface RegistrarLookupRequest {
+  gurId: number;
+  /** `started`, `running` (one was under way), `skipped` (looked up within the hour) or `disabled`. */
+  outcome: 'started' | 'running' | 'skipped' | 'disabled' | string;
+  dueAt?: string;
+  run?: { workflowId: string; runId: string };
+}
+
 export const referenceApi = {
+  /** What to fill in when the registrar with this IANA ID is onboarded. Asks nobody. */
+  suggestRegistrar: async (gurID: number): Promise<RegistrarSuggestion> => {
+    const { data } = await apiClient.get(`/reference/registrars/${gurID}/suggestion`);
+    return data;
+  },
+
+  /**
+   * Have the worker look a registrar up at the public services. Needs
+   * registry:policy:admin. It returns before the lookup is made: read the
+   * suggestion again to see what it found. `force` asks for a lookup when
+   * the stored one is not due.
+   */
+  requestRegistrarLookup: async (gurID: number, force: boolean = false): Promise<RegistrarLookupRequest> => {
+    const { data } = await apiClient.post(
+      `/reference/registrars/${gurID}/lookup`,
+      undefined,
+      force ? { params: { force: 'true' } } : undefined,
+    );
+    return data;
+  },
+
   /** Every source this version knows, fetched or not. */
   status: async (): Promise<ReferenceSourceStatus[]> => {
     const { data } = await apiClient.get('/reference');

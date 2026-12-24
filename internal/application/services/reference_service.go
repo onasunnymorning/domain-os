@@ -45,6 +45,9 @@ type ReferenceService struct {
 	// process that only reads, where RefreshRegistrarLookup does nothing.
 	lookups        interfaces.RegistrarLookupFetcher
 	lookupInterval time.Duration
+	// lookupStarter hands a lookup to the worker; nil in a process that
+	// starts none (the worker itself).
+	lookupStarter interfaces.RegistrarLookupStarter
 }
 
 // referenceFailure is a request to a once-a-day source that failed.
@@ -81,6 +84,12 @@ func WithRootRDAPInterval(d time.Duration) ReferenceOption {
 			s.rdapInterval = d
 		}
 	}
+}
+
+// WithRegistrarLookupStarter lets the service hand a registrar lookup to the
+// worker (RequestRegistrarLookup).
+func WithRegistrarLookupStarter(starter interfaces.RegistrarLookupStarter) ReferenceOption {
+	return func(s *ReferenceService) { s.lookupStarter = starter }
 }
 
 // WithRegistrarLookups lets the service look a registrar up at the public

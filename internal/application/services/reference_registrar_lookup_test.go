@@ -372,3 +372,137 @@ func TestReferenceService_RefreshRegistrarLookup_Refusals(t *testing.T) {
 	assert.ErrorIs(t, err, context.Canceled, "a lookup cut short stores nothing and is retried whole")
 	assert.Zero(t, repo.saved)
 }
+
+// fakeLookupStarter records the lookups it was handed.
+type fakeLookupStarter struct {
+	started []string
+	running bool
+	err     error
+}
+
+func (f *fakeLookupStarter) StartRegistrarLookup(_ context.Context, gurID int, force bool) (queries.RegistrarLookupRun, error) {
+	if f.err != nil {
+		return queries.RegistrarLookupRun{}, f.err
+	}
+	f.started = append(f.started, fmt.Sprintf("%d %t", gurID, force))
+	return queries.RegistrarLookupRun{WorkflowID: fmt.Sprintf("lookup-registrar-%d", gurID), RunID: "run-1", Running: f.running}, nil
+}
+
+func TestReferenceService_RequestRegistrarLookup(t *testing.T) {
+	ctx := context.Background()
+	svc, _, fetcher, now, _ := newLookupService(t)
+	starter := &fakeLookupStarter{}
+	WithRegistrarLookupStarter(starter)(svc)
+
+	t.Run("an ID that is not one, and one IANA does not list, start nothing", func(t *testing.T) {
+		_, err := svc.RequestRegistrarLookup(ctx, 0, false)
+		require.ErrorIs(t, err, entities.ErrReferenceEntryInvalid)
+		_, err = svc.RequestRegistrarLookup(ctx, 4242, true)
+		require.ErrorIs(t, err, entities.ErrReferenceRegistrarUnknown)
+		assert.Empty(t, starter.started)
+	})
+
+	t.Run("never looked up: the worker is handed the lookup, and nothing is asked here", func(t *testing.T) {
+		got, err := svc.RequestRegistrarLookup(ctx, 81, false)
+		require.NoError(t, err)
+		assert.Equal(t, queries.RegistrarLookupStarted, got.Outcome)
+		require.NotNil(t, got.Run)
+		assert.Equal(t, "lookup-registrar-81", got.Run.WorkflowID)
+		assert.Equal(t, []string{"81 false"}, starter.started)
+		assert.Empty(t, fetcher.asked, "a request path asks no third party")
+	})
+
+	t.Run("one already running is joined", func(t *testing.T) {
+		starter.running = true
+		defer func() { starter.running = false }()
+		got, err := svc.RequestRegistrarLookup(ctx, 81, true)
+		require.NoError(t, err)
+		assert.Equal(t, queries.RegistrarLookupRunning, got.Outcome)
+		assert.Equal(t, "81 true", starter.started[len(starter.started)-1])
+	})
+
+	t.Run("looked up within the hour: skipped, forced or not, and nothing starts", func(t *testing.T) {
+		_, err := svc.RefreshRegistrarLookup(ctx, 81, false)
+		require.NoError(t, err)
+		before := len(starter.started)
+		*now = now.Add(59 * time.Minute)
+		for _, force := range []bool{false, true} {
+			got, err := svc.RequestRegistrarLookup(ctx, 81, force)
+			require.NoError(t, err)
+			assert.Equal(t, queries.ReferenceSkipped, got.Outcome)
+			require.NotNil(t, got.DueAt)
+			assert.Equal(t, now.Add(time.Minute), *got.DueAt)
+			assert.Nil(t, got.Run)
+		}
+		assert.Len(t, starter.started, before)
+
+		*now = now.Add(time.Minute)
+		got, err := svc.RequestRegistrarLookup(ctx, 81, false)
+		require.NoError(t, err)
+		assert.Equal(t, queries.RegistrarLookupStarted, got.Outcome, "whether the stored lookup is due is the worker's to decide")
+	})
+
+	t.Run("the worker cannot be reached", func(t *testing.T) {
+		starter.err = fmt.Errorf("%w: no connection", entities.ErrRegistrarLookupNotStarted)
+		defer func() { starter.err = nil }()
+		_, err := svc.RequestRegistrarLookup(ctx, 146, false)
+		require.ErrorIs(t, err, entities.ErrRegistrarLookupNotStarted)
+	})
+
+	t.Run("a process that starts no lookups says disabled", func(t *testing.T) {
+		plain, _, _, _, _ := newLookupService(t)
+		got, err := plain.RequestRegistrarLookup(ctx, 81, false)
+		require.NoError(t, err)
+		assert.Equal(t, queries.ReferenceDisabled, got.Outcome)
+	})
+}
+
+func TestReferenceService_SuggestRegistrar(t *testing.T) {
+	ctx := context.Background()
+	svc, _, fetcher, now, _ := newLookupService(t)
+
+	_, err := svc.SuggestRegistrar(ctx, 0)
+	require.ErrorIs(t, err, entities.ErrReferenceEntryInvalid)
+
+	t.Run("before a lookup: what ICANN's list gives, and a lookup may be asked for", func(t *testing.T) {
+		got, err := svc.SuggestRegistrar(ctx, 81)
+		require.NoError(t, err)
+		assert.True(t, got.Known)
+		assert.Nil(t, got.LookupAllowedAt)
+		assert.Nil(t, got.Reference.Lookup)
+		assert.Nil(t, got.Suggestion.Field(entities.RegistrarFieldEmail).Proposed)
+		assert.Equal(t, "https://www.gandi.net/en", got.Suggestion.Field(entities.RegistrarFieldURL).Proposed.Value)
+		assert.Equal(t, "FR", got.Suggestion.Field(entities.RegistrarFieldCountryCode).Proposed.Value)
+		assert.Empty(t, fetcher.asked, "a suggestion asks nobody")
+	})
+
+	t.Run("after a lookup: the verified abuse contact, and when the next lookup is accepted", func(t *testing.T) {
+		_, err := svc.RefreshRegistrarLookup(ctx, 81, false)
+		require.NoError(t, err)
+		asked := len(fetcher.asked)
+		got, err := svc.SuggestRegistrar(ctx, 81)
+		require.NoError(t, err)
+		email := got.Suggestion.Field(entities.RegistrarFieldEmail).Proposed
+		require.NotNil(t, email)
+		assert.Equal(t, "abuse@gandi.net", email.Value)
+		assert.True(t, email.Verified)
+		assert.Equal(t, "Paris", got.Suggestion.Field(entities.RegistrarFieldCity).Proposed.Value)
+		require.NotNil(t, got.LookupAllowedAt)
+		assert.Equal(t, now.Add(time.Hour), *got.LookupAllowedAt)
+		assert.Len(t, fetcher.asked, asked)
+
+		*now = now.Add(time.Hour)
+		got, err = svc.SuggestRegistrar(ctx, 81)
+		require.NoError(t, err)
+		assert.Nil(t, got.LookupAllowedAt)
+	})
+
+	t.Run("a registrar nothing is known of proposes nothing", func(t *testing.T) {
+		got, err := svc.SuggestRegistrar(ctx, 4242)
+		require.NoError(t, err)
+		assert.False(t, got.Known)
+		for _, f := range got.Suggestion.Fields {
+			assert.Nil(t, f.Proposed, f.Field)
+		}
+	})
+}

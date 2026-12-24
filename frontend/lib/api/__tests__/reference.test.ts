@@ -17,6 +17,18 @@ describe('referenceApi', () => {
     vi.clearAllMocks();
   });
 
+  it('reads a registrar suggestion and asks for a lookup, forced only when told to', async () => {
+    get.mockResolvedValue({ data: { known: true } });
+    await expect(referenceApi.suggestRegistrar(81)).resolves.toEqual({ known: true });
+    expect(get).toHaveBeenCalledWith('/reference/registrars/81/suggestion');
+
+    post.mockResolvedValue({ data: { gurId: 81, outcome: 'started' } });
+    await expect(referenceApi.requestRegistrarLookup(81)).resolves.toEqual({ gurId: 81, outcome: 'started' });
+    expect(post).toHaveBeenLastCalledWith('/reference/registrars/81/lookup', undefined, undefined);
+    await referenceApi.requestRegistrarLookup(81, true);
+    expect(post).toHaveBeenLastCalledWith('/reference/registrars/81/lookup', undefined, { params: { force: 'true' } });
+  });
+
   it('reads the sources out of the status envelope', async () => {
     get.mockResolvedValue({ data: { sources: [{ source: 'icann-gtlds', enabled: true, stored: null }] } });
     await expect(referenceApi.status()).resolves.toEqual([{ source: 'icann-gtlds', enabled: true, stored: null }]);
