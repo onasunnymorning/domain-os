@@ -135,6 +135,13 @@ func RefreshRegistryReports(ctx workflow.Context, params RefreshRegistryReportsP
 	// that kind, so going on past a month that failed would leave it
 	// behind for good. One kind stopping does not stop the other.
 	stopped := map[string]bool{}
+	// storedOf holds the reports, by TLD and kind, of which this run found
+	// a month at ICANN. Until then a report marked Leading (nothing of its
+	// kind is stored for the TLD) that ICANN does not have, or that is
+	// refused, does not stop the months after it: the next run would start
+	// at the same month, and the kind would never get past it. A request
+	// that failed still stops it, since that month may be there next time.
+	storedOf := map[string]bool{}
 	var problems []string
 	// broken counts the activities in a row that ended in an error, which
 	// is the database being out of reach and not the publisher: the run
@@ -167,23 +174,26 @@ func RefreshRegistryReports(ctx workflow.Context, params RefreshRegistryReportsP
 		switch fetched.Outcome {
 		case queries.RegistryReportPublished:
 			result.Published++
+			storedOf[series] = true
 			if fetched.SupersededVersion > 0 {
 				result.Notes = append(result.Notes, fmt.Sprintf("%s: version %d takes the place of version %d", ref, fetched.Version, fetched.SupersededVersion))
 			}
 		case queries.RegistryReportQuarantined:
 			result.Quarantined++
+			storedOf[series] = true
 			result.Notes = append(result.Notes, fmt.Sprintf("%s: version %d is quarantined: %s", ref, fetched.Version, strings.Join(fetched.Problems, "; ")))
 		case queries.RegistryReportUnchanged:
 			result.Unchanged++
+			storedOf[series] = true
 			if fetched.State != entities.RegistryReportFilePublished {
 				result.Notes = append(result.Notes, fmt.Sprintf("%s: ICANN still has the bytes of version %d, which is %s", ref, fetched.Version, fetched.State))
 			}
 		case queries.RegistryReportNotPublished:
 			result.NotPublished++
-			stopped[series] = true
+			stopped[series] = !ref.Leading || storedOf[series]
 		case queries.RegistryReportRefused:
 			result.Refused++
-			stopped[series] = true
+			stopped[series] = !ref.Leading || storedOf[series]
 			problems = append(problems, fmt.Sprintf("%s refused: %s", ref, fetched.Error))
 		default:
 			result.Failed++

@@ -56,6 +56,12 @@ type RegistryReportRef struct {
 	// transactions report, which was the only kind when a reference had
 	// none.
 	Kind string `json:"kind,omitempty"`
+	// Leading is set by RegistryReportsDue for a report of a kind of which
+	// the TLD has nothing stored yet. A scheduled run goes on past such a
+	// report when ICANN does not have it or it is refused, until one of
+	// that kind is stored: with nothing stored the next run would start at
+	// the same month again, and never get past it.
+	Leading bool `json:"leading,omitempty"`
 }
 
 // ReportKind is the kind of report the reference names.
@@ -182,7 +188,9 @@ func NewRegistryReportRefs(tlds, kinds []string, from, to ReportMonth, now time.
 //
 // A kind of which a followed TLD has nothing stored is asked for from the
 // TLD's earliest stored month on: that is how a TLD followed for one kind
-// comes to have the other.
+// comes to have the other. Those references are marked Leading, since no
+// stored month says where the next run should start: a run does not stop
+// at one ICANN does not have.
 //
 // The latest month counts whatever state its versions are in: a month that
 // was received and quarantined or withdrawn was still published by ICANN,
@@ -229,13 +237,13 @@ func RegistryReportsDue(coverage []RegistryReportCoverage, now time.Time) []Regi
 	refs := []RegistryReportRef{}
 	for _, name := range names {
 		for _, kind := range RegistryReportKinds() {
-			start := first[name]
+			start, leading := first[name], true
 			if have, ok := stored[name][kind]; ok {
-				start = have.latest.Next()
+				start, leading = have.latest.Next(), false
 			}
 			asked := 0
 			for m := start; !last.Before(m) && asked < registryReportsDueMax; m = m.Next() {
-				refs = append(refs, RegistryReportRef{TLD: name, Month: m, Kind: kind})
+				refs = append(refs, RegistryReportRef{TLD: name, Month: m, Kind: kind, Leading: leading})
 				asked++
 			}
 		}

@@ -211,6 +211,40 @@ func (s *RefreshRegistryReportsWorkflowTestSuite) Test_Scheduled_DoesNotGoPastAM
 	s.Equal([]string{"accountant 2026-09", "accountants 2026-09", "gym 2026-09", "gym 2026-10"}, s.asked)
 }
 
+// A kind of which a TLD has nothing stored is asked for from the TLD's
+// earliest month, and the next run would start there again. So a month
+// ICANN does not have, or whose file is refused, does not stop it until a
+// month of the kind is found; after that a gap stops it as usual. A request
+// that failed stops it at once: that month may be there next time.
+func (s *RefreshRegistryReportsWorkflowTestSuite) Test_Scheduled_GoesPastAGapBeforeTheFirstStoredMonth() {
+	act := entities.RegistryReportKindActivity
+	month := func(m time.Month) entities.ReportMonth { return entities.ReportMonth{Year: 2026, Month: m} }
+	leading := func(tld string, m time.Month) entities.RegistryReportRef {
+		return entities.RegistryReportRef{TLD: tld, Month: month(m), Kind: act, Leading: true}
+	}
+	plan := queries.RegistryReportPlan{Enabled: true, StopAtUnpublished: true, Reports: []entities.RegistryReportRef{
+		leading("accountant", time.June), leading("accountant", time.July), leading("accountant", time.August),
+		leading("accountant", time.September), leading("accountant", time.October),
+		leading("gym", time.June), leading("gym", time.July),
+	}}
+	s.env.OnActivity("PlanRegistryReports", mock.Anything, mock.Anything, mock.Anything).Return(plan, nil)
+	s.fetches(map[string]queries.RegistryReportRefresh{
+		"accountant activity 2026-06": {Outcome: queries.RegistryReportNotPublished},
+		"accountant activity 2026-07": {Outcome: queries.RegistryReportRefused, Error: "the registry report does not have the expected header"},
+		// August is stored (the default): from here on a gap stops the kind.
+		"accountant activity 2026-09": {Outcome: queries.RegistryReportNotPublished},
+		"gym activity 2026-06":        {Outcome: queries.RegistryReportFailed, Error: "reference data fetch failed: 503 Service Unavailable"},
+	}, nil)
+
+	s.env.ExecuteWorkflow(RefreshRegistryReports, RefreshRegistryReportsParams{})
+	s.Require().True(s.env.IsWorkflowCompleted())
+	s.Require().Error(s.env.GetWorkflowError(), "a refused file and a failed request still fail the run at its end")
+	s.Equal([]string{
+		"accountant activity 2026-06", "accountant activity 2026-07", "accountant activity 2026-08", "accountant activity 2026-09",
+		"gym activity 2026-06",
+	}, s.asked)
+}
+
 // Each kind of a TLD's report is stopped on its own: an activity report
 // that is not published yet leaves the TLD's transactions reports asked
 // for, and the other way round.

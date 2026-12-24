@@ -30,8 +30,8 @@ func TestNewRegistryReportRefs(t *testing.T) {
 	refs, err := NewRegistryReportRefs([]string{"Accountants", ".accountant", "accountants."}, transactions, july, august, now)
 	require.NoError(t, err)
 	assert.Equal(t, []RegistryReportRef{
-		{"accountant", july, RegistryReportKindTransactions}, {"accountant", august, RegistryReportKindTransactions},
-		{"accountants", july, RegistryReportKindTransactions}, {"accountants", august, RegistryReportKindTransactions},
+		{TLD: "accountant", Month: july, Kind: RegistryReportKindTransactions}, {TLD: "accountant", Month: august, Kind: RegistryReportKindTransactions},
+		{TLD: "accountants", Month: july, Kind: RegistryReportKindTransactions}, {TLD: "accountants", Month: august, Kind: RegistryReportKindTransactions},
 	}, refs, "by TLD then month, each TLD once, as A-labels")
 
 	// With no kind named, both: a TLD's transactions reports, then its
@@ -39,19 +39,19 @@ func TestNewRegistryReportRefs(t *testing.T) {
 	refs, err = NewRegistryReportRefs([]string{"gym", "fit"}, nil, july, august, now)
 	require.NoError(t, err)
 	assert.Equal(t, []RegistryReportRef{
-		{"fit", july, RegistryReportKindTransactions}, {"fit", august, RegistryReportKindTransactions},
-		{"fit", july, RegistryReportKindActivity}, {"fit", august, RegistryReportKindActivity},
-		{"gym", july, RegistryReportKindTransactions}, {"gym", august, RegistryReportKindTransactions},
-		{"gym", july, RegistryReportKindActivity}, {"gym", august, RegistryReportKindActivity},
+		{TLD: "fit", Month: july, Kind: RegistryReportKindTransactions}, {TLD: "fit", Month: august, Kind: RegistryReportKindTransactions},
+		{TLD: "fit", Month: july, Kind: RegistryReportKindActivity}, {TLD: "fit", Month: august, Kind: RegistryReportKindActivity},
+		{TLD: "gym", Month: july, Kind: RegistryReportKindTransactions}, {TLD: "gym", Month: august, Kind: RegistryReportKindTransactions},
+		{TLD: "gym", Month: july, Kind: RegistryReportKindActivity}, {TLD: "gym", Month: august, Kind: RegistryReportKindActivity},
 	}, refs)
 
 	// Kinds are read in any case and order, each once.
 	refs, err = NewRegistryReportRefs([]string{"gym"}, []string{" Activity ", "transactions", "activity"}, july, july, now)
 	require.NoError(t, err)
-	assert.Equal(t, []RegistryReportRef{{"gym", july, RegistryReportKindTransactions}, {"gym", july, RegistryReportKindActivity}}, refs)
+	assert.Equal(t, []RegistryReportRef{{TLD: "gym", Month: july, Kind: RegistryReportKindTransactions}, {TLD: "gym", Month: july, Kind: RegistryReportKindActivity}}, refs)
 	refs, err = NewRegistryReportRefs([]string{"gym"}, activity, july, july, now)
 	require.NoError(t, err)
-	assert.Equal(t, []RegistryReportRef{{"gym", july, RegistryReportKindActivity}}, refs)
+	assert.Equal(t, []RegistryReportRef{{TLD: "gym", Month: july, Kind: RegistryReportKindActivity}}, refs)
 	_, err = NewRegistryReportRefs([]string{"gym"}, []string{"zone"}, july, july, now)
 	assert.ErrorIs(t, err, ErrRegistryReportKindInvalid)
 
@@ -151,7 +151,15 @@ func TestRegistryReportsDue(t *testing.T) {
 	assert.Equal(t, RegistryReportRef{TLD: "old", Month: ReportMonth{2021, time.January}, Kind: tx}, old[11])
 	// The other kind starts at the earliest month stored, that month
 	// included.
-	assert.Equal(t, RegistryReportRef{TLD: "old", Month: ReportMonth{2020, time.January}, Kind: act}, old[12])
+	// It is marked leading, every month of it: nothing of the kind is
+	// stored, so a run does not stop at a month ICANN does not have.
+	assert.Equal(t, RegistryReportRef{TLD: "old", Month: ReportMonth{2020, time.January}, Kind: act, Leading: true}, old[12])
+	assert.True(t, old[23].Leading)
+	for _, ref := range RegistryReportsDue(coverage, now) {
+		leading := ref.String() == "accountant activity 2026-10" || ref.String() == "accountant activity 2026-11" ||
+			ref.String() == "fit transactions 2026-10" || ref.String() == "fit transactions 2026-11"
+		assert.Equal(t, leading, ref.Leading, ref.String())
+	}
 
 	// The list has no limit of its own: with more TLDs than one backfill
 	// may ask for, the last by name are still on it.

@@ -290,7 +290,7 @@ func TestRegistryReportService_Plan(t *testing.T) {
 	// stored.
 	assert.Equal(t, []entities.RegistryReportRef{
 		{TLD: "accountant", Month: november, Kind: tx},
-		{TLD: "accountant", Month: october, Kind: act}, {TLD: "accountant", Month: november, Kind: act},
+		{TLD: "accountant", Month: october, Kind: act, Leading: true}, {TLD: "accountant", Month: november, Kind: act, Leading: true},
 	}, plan.Reports)
 
 	plan, err = svc.Plan(ctx, queries.RegistryReportSelection{TLDs: []string{"gym"}, From: "202607", To: "2026-08"})
