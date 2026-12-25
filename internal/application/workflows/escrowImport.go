@@ -340,6 +340,7 @@ func EscrowImportWorkflow(ctx workflow.Context, params EscrowImportParams) (Escr
 		TLD:         params.TLD,
 		StagedDBKey: stageOut.StagedDBKey,
 		RunPrefix:   assetsOut.RunPrefix,
+		AnalysisKey: assetsOut.AssetKeys[base+"-analysis.json"],
 	}).Get(ctxStaging, &qaOut); err != nil {
 		state.Phase = "failed"
 		state.Error = err.Error()

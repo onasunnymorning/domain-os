@@ -8,8 +8,10 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"unicode"
 
 	"github.com/onasunnymorning/domain-os/internal/application/dataqa"
+	"github.com/onasunnymorning/domain-os/internal/application/services"
 	"github.com/onasunnymorning/domain-os/pkg/domain/entities"
 )
 
@@ -225,10 +227,12 @@ func apiErrorText(body []byte) string {
 // registrarOnPlatform is what the checks read about a registrar.
 type registrarOnPlatform struct {
 	Name       string `json:"Name"`
+	GurID      int    `json:"GurID"`
 	Connection string `json:"Connection"`
 }
 
-// fetchRegistrarOnPlatform reads a registrar's name and connection state.
+// fetchRegistrarOnPlatform reads a registrar's name, IANA ID and connection
+// state.
 func fetchRegistrarOnPlatform(client *http.Client, baseURL, token, clid string) (registrarOnPlatform, error) {
 	req, err := http.NewRequest(http.MethodGet, baseURL+"/registrars/"+clid, nil)
 	if err != nil {
@@ -250,10 +254,119 @@ func fetchRegistrarOnPlatform(client *http.Client, baseURL, token, clid string) 
 	return rar, nil
 }
 
+// rememberRegistrars makes lookup ask about each registrar once: the two
+// checks below read mostly the same registrars.
+func rememberRegistrars(lookup func(clid string) (registrarOnPlatform, error)) func(clid string) (registrarOnPlatform, error) {
+	seen := map[string]registrarOnPlatform{}
+	return func(clid string) (registrarOnPlatform, error) {
+		if rar, ok := seen[clid]; ok {
+			return rar, nil
+		}
+		rar, err := lookup(clid)
+		if err != nil {
+			return rar, err
+		}
+		seen[clid] = rar
+		return rar, nil
+	}
+}
+
+// registrarNameKey is a registrar's name with everything but its letters and
+// digits left out, in lower case: "GoDaddy.com, LLC" and "GoDaddy.com LLC"
+// are one name.
+func registrarNameKey(name string) string {
+	var b strings.Builder
+	for _, r := range strings.ToLower(name) {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) {
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
+}
+
+// sameRegistrarName says whether the deposit and the platform call a
+// registrar the same, punctuation, spacing and case aside. A provisioned
+// registrar has the directory's name, or that name with its IANA ID after it
+// when another registrar already held the name
+// (entities.DirectoryNameWithID).
+func sameRegistrarName(inDeposit, onPlatform string, gurID int) bool {
+	deposit := registrarNameKey(inDeposit)
+	if deposit == "" {
+		return false
+	}
+	return deposit == registrarNameKey(onPlatform) ||
+		registrarNameKey(entities.DirectoryNameWithID(inDeposit, gurID)) == registrarNameKey(onPlatform)
+}
+
+// provisionedClIDs is the registrars this import provisioned. A database
+// staged before the import could provision has none.
+func provisionedClIDs(db *sql.DB) (map[string]bool, error) {
+	out := map[string]bool{}
+	rows, err := db.Query(`SELECT DISTINCT registrar_clid FROM registrar_mapping
+		WHERE provisioned = 1 AND registrar_clid IS NOT NULL AND registrar_clid != ''`)
+	if err != nil {
+		if strings.Contains(err.Error(), "no such column") {
+			return out, nil
+		}
+		return nil, fmt.Errorf("read provisioned registrars: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var clid string
+		if err := rows.Scan(&clid); err != nil {
+			return nil, fmt.Errorf("read provisioned registrars: %w", err)
+		}
+		out[clid] = true
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("read provisioned registrars: %w", err)
+	}
+	return out, nil
+}
+
+// pendingTransfersRequestedBy counts, by registrar, the pending transfers of
+// the staged data that the registrar asked for. A database with no transfers
+// staged has none.
+func pendingTransfersRequestedBy(db *sql.DB) (map[string]int, error) {
+	out := map[string]int{}
+	staged, err := stagedHasTable(db, services.StagedDomainTransfersTable)
+	if err != nil {
+		return nil, fmt.Errorf("look for staged transfers: %w", err)
+	}
+	if !staged {
+		return out, nil
+	}
+	// #nosec G202 -- the table and the condition are compile-time constants
+	rows, err := db.Query(`SELECT TRIM(COALESCE(t.re_rr, '')), COUNT(*) FROM ` + services.StagedDomainTransfersTable + ` t
+		WHERE ` + sqlIsPendingTransferRow + ` GROUP BY 1`)
+	if err != nil {
+		return nil, fmt.Errorf("count requested transfers: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var clid string
+		var n int
+		if err := rows.Scan(&clid, &n); err != nil {
+			return nil, fmt.Errorf("count requested transfers: %w", err)
+		}
+		out[clid] = n
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("count requested transfers: %w", err)
+	}
+	return out, nil
+}
+
 // checkProvisionedByImport lists the registrars this import created from
-// the directory, with what the deposit calls them: a wrong IANA ID in a
-// deposit shows here as a registrar under an unexpected name.
-func checkProvisionedByImport(db *sql.DB) (QACheck, error) {
+// the directory, each with the name the deposit gives it beside the name the
+// directory gave it: a wrong IANA ID in a deposit shows as two names that
+// differ, and those are listed first, so that only they need reading.
+//
+// The import provisions every registrar of the deposit that holds something
+// (ResolveRegistrars), not only those that sponsor a domain, so this count
+// can be higher than the number of sponsors. The message says how many
+// sponsor no domain, and why they were made all the same.
+func checkProvisionedByImport(db *sql.DB, lookup func(clid string) (registrarOnPlatform, error)) (QACheck, error) {
 	check := QACheck{
 		Rule:        qaRuleProvisionedByImport,
 		Description: "Registrars this import created from the directory of IANA registrars, as sponsors of record with no users or credentials",
@@ -262,10 +375,11 @@ func checkProvisionedByImport(db *sql.DB) (QACheck, error) {
 		Message:     "The import provisioned no registrar",
 	}
 	rows, err := db.Query(`
-		SELECT m.registrar_clid, COALESCE(m.name, ''), COALESCE(m.gurid, 0),
+		SELECT m.registrar_clid, COALESCE(MIN(m.name), ''), COALESCE(MIN(m.gurid), 0),
 			(SELECT COUNT(*) FROM domains d WHERE d.clID = m.registrar_clid)
 		FROM registrar_mapping m
 		WHERE m.provisioned = 1 AND m.registrar_clid IS NOT NULL AND m.registrar_clid != ''
+		GROUP BY m.registrar_clid
 		ORDER BY 4 DESC, 1`)
 	if err != nil {
 		if strings.Contains(err.Error(), "no such column") {
@@ -274,33 +388,104 @@ func checkProvisionedByImport(db *sql.DB) (QACheck, error) {
 		}
 		return check, fmt.Errorf("read provisioned registrars: %w", err)
 	}
-	defer rows.Close()
-	var items []map[string]any
+	type provisioned struct {
+		clid, nameInDeposit string
+		gurid, domains      int
+	}
+	var registrars []provisioned
 	for rows.Next() {
-		var clid, name string
-		var gurid, domains int
-		if err := rows.Scan(&clid, &name, &gurid, &domains); err != nil {
+		var p provisioned
+		if err := rows.Scan(&p.clid, &p.nameInDeposit, &p.gurid, &p.domains); err != nil {
+			rows.Close()
 			return check, fmt.Errorf("read provisioned registrars: %w", err)
 		}
-		check.AffectedCount++
-		if len(items) < dataqa.MaxSampledItems {
-			items = append(items, map[string]any{"clid": clid, "nameInDeposit": name, "gurid": gurid, "domains": domains})
-		}
+		registrars = append(registrars, p)
 	}
 	if err := rows.Err(); err != nil {
+		rows.Close()
 		return check, fmt.Errorf("read provisioned registrars: %w", err)
 	}
-	if check.AffectedCount > 0 {
-		check.Passed = false
-		check.Message = fmt.Sprintf("The import provisioned %d registrar(s) from the directory. Check each IANA ID against the name in the deposit", check.AffectedCount)
-		check.SampledItems = items
+	rows.Close()
+	if len(registrars) == 0 {
+		return check, nil
 	}
+
+	requested, err := pendingTransfersRequestedBy(db)
+	if err != nil {
+		return check, err
+	}
+
+	var differ, same []map[string]any
+	var sponsoring, gaining, holdingNothing int64
+	for _, p := range registrars {
+		rar, err := lookup(p.clid)
+		if err != nil {
+			return check, err
+		}
+		switch {
+		case p.domains > 0:
+			sponsoring++
+		case requested[p.clid] > 0:
+			gaining++
+		default:
+			holdingNothing++
+		}
+		item := map[string]any{
+			"clid": p.clid, "gurid": p.gurid, "nameInDeposit": p.nameInDeposit, "nameInDirectory": rar.Name,
+			"domains": p.domains, "pendingTransfersRequested": requested[p.clid],
+		}
+		if sameRegistrarName(p.nameInDeposit, rar.Name, p.gurid) {
+			item["sameName"] = true
+			same = append(same, item)
+		} else {
+			item["sameName"] = false
+			differ = append(differ, item)
+		}
+	}
+
+	check.Passed = false
+	check.AffectedCount = len(registrars)
+	check.Detail = map[string]int64{
+		"provisioned":                    int64(len(registrars)),
+		"sponsoring_domains":             sponsoring,
+		"requesting_a_pending_transfer":  gaining,
+		"holding_nothing_that_is_staged": holdingNothing,
+		"names_differ":                   int64(len(differ)),
+	}
+	msg := fmt.Sprintf("The import provisioned %d registrar(s) from the directory: %d sponsor domains", len(registrars), sponsoring)
+	if gaining > 0 {
+		msg += fmt.Sprintf(", %d sponsor none and asked for a transfer that is still pending", gaining)
+	}
+	if holdingNothing > 0 {
+		msg += fmt.Sprintf(", %d sponsor none and held only hosts or contacts in the deposit", holdingNothing)
+	}
+	if len(differ) == 0 {
+		msg += ". Every one has the name in the directory that the deposit gives it"
+	} else {
+		msg += fmt.Sprintf(". %d have a name in the directory that differs from the deposit's: they are listed first. Check their IANA IDs", len(differ))
+	}
+	check.Message = msg
+	items := make([]map[string]any, 0, len(registrars))
+	items = append(items, differ...)
+	items = append(items, same...)
+	if len(items) > dataqa.MaxSampledItems {
+		items = items[:dataqa.MaxSampledItems]
+	}
+	check.SampledItems = items
 	return check, nil
 }
 
 // checkSponsorsNotConnected lists every registrar that sponsors a domain in
 // the staged data and is not connected: it cannot log in over EPP, so its
 // domains arrive with nobody able to manage them until it is onboarded.
+//
+// On a platform with few registrars most of them are the ones this import
+// provisioned, which checkProvisionedByImport already lists. The others are
+// the news here, so they come first: a registrar that was on the platform
+// before the import and still cannot log in. An account of the registry
+// operator acting as registrar (entities.TLDScopedReservedGurIDs) is counted
+// apart: it sponsors the operator's own names and is not a registrar to
+// onboard.
 func checkSponsorsNotConnected(db *sql.DB, lookup func(clid string) (registrarOnPlatform, error)) (QACheck, error) {
 	check := QACheck{
 		Rule:        qaRuleSponsorsNotConnected,
@@ -334,8 +519,13 @@ func checkSponsorsNotConnected(db *sql.DB, lookup func(clid string) (registrarOn
 	}
 	rows.Close()
 
-	var items []map[string]any
-	domains := 0
+	provisioned, err := provisionedClIDs(db)
+	if err != nil {
+		return check, err
+	}
+
+	var others, byImport []map[string]any
+	var domains, operatorAccounts, operatorDomains int64
 	for _, s := range sponsors {
 		rar, err := lookup(s.clid)
 		if err != nil {
@@ -348,18 +538,54 @@ func checkSponsorsNotConnected(db *sql.DB, lookup func(clid string) (registrarOn
 		if connection == "" {
 			connection = "provisioned"
 		}
-		check.AffectedCount++
-		domains += s.domains
-		if len(items) < dataqa.MaxSampledItems {
-			items = append(items, map[string]any{"clid": s.clid, "name": rar.Name, "connection": connection, "domains": s.domains})
+		domains += int64(s.domains)
+		if _, operator := entities.TLDScopedReservedGurIDs[rar.GurID]; operator {
+			operatorAccounts++
+			operatorDomains += int64(s.domains)
+		}
+		item := map[string]any{
+			"clid": s.clid, "name": rar.Name, "connection": connection, "domains": s.domains,
+			"provisionedByImport": provisioned[s.clid],
+		}
+		if provisioned[s.clid] {
+			byImport = append(byImport, item)
+		} else {
+			others = append(others, item)
 		}
 	}
-	if check.AffectedCount == 0 {
+	notConnected := len(others) + len(byImport)
+	if notConnected == 0 {
 		check.Message = fmt.Sprintf("All %d sponsoring registrar(s) are connected", len(sponsors))
 		return check, nil
 	}
 	check.Passed = false
-	check.Message = fmt.Sprintf("%d of %d sponsoring registrar(s) are not connected; they sponsor %d domain(s) that nobody can manage over EPP until they are onboarded", check.AffectedCount, len(sponsors), domains)
+	check.AffectedCount = notConnected
+	check.Detail = map[string]int64{
+		"sponsors":                    int64(len(sponsors)),
+		"not_connected":               int64(notConnected),
+		"provisioned_by_this_import":  int64(len(byImport)),
+		"on_the_platform_before":      int64(len(others)),
+		"registry_operator_accounts":  operatorAccounts,
+		"domains":                     domains,
+		"domains_of_operator_account": operatorDomains,
+	}
+	msg := fmt.Sprintf("%d of %d sponsoring registrar(s) are not connected; they sponsor %d domain(s) that nobody can manage over EPP until they are onboarded", notConnected, len(sponsors), domains)
+	switch {
+	case len(byImport) > 0 && len(others) > 0:
+		msg += fmt.Sprintf(". %d were provisioned by this import (see %s); the other %d were on the platform before it and are listed first", len(byImport), qaRuleProvisionedByImport, len(others))
+	case len(byImport) > 0:
+		msg += fmt.Sprintf(". All of them were provisioned by this import (see %s)", qaRuleProvisionedByImport)
+	}
+	if operatorAccounts > 0 {
+		msg += fmt.Sprintf(". %d of them, with %d domain(s), are accounts of the registry operator acting as registrar (IANA ID 9998 or 9999), not registrars to onboard", operatorAccounts, operatorDomains)
+	}
+	check.Message = msg
+	items := make([]map[string]any, 0, notConnected)
+	items = append(items, others...)
+	items = append(items, byImport...)
+	if len(items) > dataqa.MaxSampledItems {
+		items = items[:dataqa.MaxSampledItems]
+	}
 	check.SampledItems = items
 	return check, nil
 }
