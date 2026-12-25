@@ -182,3 +182,156 @@ branch keeps the old code (pre-v1, one model). The restores that run would
 have completed are moved to the new model by the `migrate` job
 (`migrateLegacyPendingRestores`): pendingDelete again, with their report due
 the default pending restore period later.
+
+## Amendment, 2026-12-24: what a load test of the loops showed
+
+A full escrow deposit of 3.4 million domains was imported into a local stack
+and the scheduled loops were left to run against it untouched. The deposit
+was two and a half months old, so 616,531 domains were past their expiry
+date: 80,834 arrived `pendingDelete` and 535,697 were left to the expiry
+loop. Every sponsoring registrar was `provisioned`, not connected, so the
+bound of ADR 0028 applied to all of them (500 auto-renewals each, the
+default). The numbers below are from that one evening, on one laptop, with
+one worker process. They say how the loops behave, not how fast production
+is.
+
+This amendment records what was measured, what it confirms in the decision
+above, the defects it found, and what was decided or put off. It changes
+none of the five decisions.
+
+### Measured
+
+| | Expiry loop, first run | Expiry loop, second run | Purge loop |
+|---|---|---|---|
+| Pages (runs in the chain) | 51 (the cap) | 28 | 21 |
+| Wall time | 16 min 51 s | 2 min 31 s | 65 s, after a 44.5 min release offset |
+| Auto-renewed | 16,641 | about 1,600 | n/a |
+| Expired / purged | 28,368 expired | about 180 expired | 15,106 purged |
+| Ended with | continuation cap | "no progress" | backlog drained but for 470 failures |
+| Retries, timeouts | none | none | none |
+
+- An auto-renewal took about 40 ms a domain; an expiry about 2 ms; a purge
+  about 3.5 ms. Counting and listing stayed at 0.1 to 0.2 s a page.
+- Each page was its own run with a 35-event history. Payloads and history
+  never came near a limit.
+- At the cap the expiry loop moves about 51,000 domains per hourly fire: it
+  worked for 17 minutes and was idle for 43.
+- 18 registrars reached the bound in the first run and one more in the
+  second. Their remaining expired domains, about 459,000, left the listing
+  with the holds.
+
+### What it confirms
+
+Sweeping indexed state with one activity per page held up: no retry, no
+timeout and no heartbeat miss in 100 pages, and the conditional write and
+skip-on-converged rule (decision 1) were never contradicted by the data.
+Temporal's own guidance for records that need no orchestration of their own
+is the same shape: a page per run, continue-as-new with a small cursor and a
+running total, and the page fetched in an activity
+(<https://docs.temporal.io/design-patterns/batch-iterator>). The loops follow
+the first part of that and, as the defects below show, not yet the cursor or
+the running total.
+
+### Defects found
+
+1. **Held domains were dropped between the partition and the workflow.** The
+   `BatchCheckAutoRenewEligibility` activity copied four of the partition's
+   five lists and left out `Held`; the auto-renew and expire activities
+   dropped `Held` and `Skipped` in the same way. A registrar whose 500th
+   renewal fell inside a page was still held, by the auto-renew batch. A
+   registrar that landed on exactly 500 at the end of a page was not: its
+   remaining domains were judged held, dropped, never recorded and never
+   taken out of the listing. Three such registrars filled a page in the
+   second run, which ended "no progress" with 29,719 domains of 132
+   registrars behind them, and would have ended so every hour. The workflow
+   test mocked the activity and could not see it. **Fixed** in #617, with
+   tests that run the real activities.
+2. **A domain that cannot be expired or purged is listed again on every
+   page.** The expiry and purge listings take the lowest 1,000 ROIDs each
+   time, with no cursor. 199 expired domains in `pendingTransfer` failed to
+   expire ("invalid Domain status combination") on every page they appeared
+   in, 20 a page by the end of the first run. In the purge loop the failures
+   per page rose from 36 to 470 in 21 pages. Neither filled a page, which is
+   the only reason neither run stopped on it. **Not fixed yet.**
+3. **The result of a chain is the result of its last page.** The first
+   expiry run closed with `totalProcessed: 369` after processing about
+   45,000 domains; the counters of the fifty pages before it are in runs
+   that ended continued-as-new. The totals above were read from the
+   database. **Not fixed yet.**
+4. **`pendingTransfer` with no transfer behind it.** The deposit carried 457
+   pending transfers; the import loaded the status and not the transfer, so
+   nothing could ever end them. **Fixed** at the source: #618 stages the
+   deposit's transfers and fails the import's quality gate on a
+   `pendingTransfer` domain with no pending transfer, and #619 imports the
+   pending ones.
+5. **A domain with three or more nameservers cannot be purged**: "host
+   removal failed: host not found". `RemoveAllDomainHosts` ranges over
+   `dom.Hosts` while `Domain.RemoveHost` removes from that same slice, so
+   from the third host on it asks for a host already removed. All 470
+   domains left by the purge run had three or more hosts and none had fewer;
+   about 7,500 of the 95,500 domains then `pendingDelete` are in that case.
+   It is not specific to the import. **Not fixed yet.**
+   The batch purge also writes no tombstone: only the single-domain
+   `PurgeDomain` does, best-effort, and the worker's `DomainService` has no
+   tombstone repository. `domain_tombstones` was empty after 15,106 purges.
+6. **The event relay cannot keep up and overwrites its own archive.** A run
+   relays at most 10 batches of 200 every five minutes, about 24,000 events
+   an hour, against about 51,000 an hour written by the expiry loop alone:
+   45,033 of 77,244 events were unpublished after two hours. All ten batches
+   of a run are written to one object key, built from the Unix second and
+   the batch size, so each run marks 2,000 events published and its archive
+   object holds the last 200. The key collision was read from the run
+   results (ten keys, one distinct); the bucket was not opened. **Not fixed
+   yet.**
+
+### Decided
+
+- **An expired domain in `pendingTransfer` is skipped and counted, not
+  expired.** Expiring it can never succeed, and the transfer approval loop
+  ends the transfer within the pending transfer period. Auto-renewing it,
+  as some registries do, was considered and not chosen: skipping changes no
+  billing.
+- **The expiry and purge listings get a keyset cursor**, carried across
+  continue-as-new as the restore and transfer approval loops already do
+  (amendment of 2026-10-23), so a domain that fails does not take a slot on
+  every later page. This is the first step towards the dead-letter mechanism
+  the trade-offs above leave out of scope; it does not replace it.
+- **A chain carries its running totals**, so the result of the last run is
+  the result of the chain.
+- **The auto-renew quote is taken from the phase and the domain the batch
+  already holds.** Per domain, `GetQuote` loads the TLD with every phase,
+  price and fee and reads the domain again; expiry shares the rest of the
+  write path and is twenty times faster. The attribution is from reading the
+  code, not from a profile: measure before and after.
+- **The count of auto-renewals for a registrar that is not connected stays
+  one write per renewal, in the renewal's transaction.** Writing it once a
+  page was considered. Against a bound of 500, a crash that loses up to a
+  page of counts is not a small error.
+
+### Put off, on purpose
+
+- **Throughput.** The cap of decision 4 is a guard, not a target, and at
+  51,000 domains an hour a backlog of this size takes eleven hours. The
+  levers are the page size, the continuation cap (or a budget of elapsed
+  time in its place) and the schedule interval; fanning out by ROID range
+  is the step after those. None is pulled until the quote change is in and
+  measured, so that more load is more useful work. A migration is the case
+  to size for: day to day the loops are idle.
+- **Whether the release should be randomised at all.** The purge loop waits
+  a random offset of up to 45 minutes so that the moment a name is released
+  cannot be known (`docs/epp/ARCHITECTURE.md` §5). Two things count against
+  it as it stands. A drop at an unknown time gives a drop-catcher a reason
+  to poll for the whole window, where a known time gives a short burst; the
+  per-registrar and per-family limits bound either, and the failed-create
+  counts during a window would say which is worse. And an offset drawn near
+  the top of the window, as here, leaves the run fifteen minutes before the
+  next fire, which Skip then drops if the run is still going. Revisit with
+  those counts.
+- **Retries bounded by time.** The batch activities stop after three
+  attempts and have no schedule-to-close timeout. Temporal advises bounding
+  retries by time and not by attempts
+  (<https://docs.temporal.io/encyclopedia/retry-policies>). Nothing retried
+  in this test, so there is no evidence here either way.
+- **A failed batch activity still leaves the run green**, folded into the
+  result as one failure. With the dead-letter mechanism and per-run
+  metrics, this is the part of "visible failure" still missing.
