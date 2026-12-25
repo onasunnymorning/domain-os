@@ -106,20 +106,19 @@ func TestBuildStagedDatabase_HostsArePerRegistrar(t *testing.T) {
 	db := stagedSharedHosts(t)
 
 	assert.Equal(t, map[string][]string{
-		// External and used by three registrars: each has its own, and the
-		// deposit's stays with its sponsor.
-		"ns.shared.test": {"catchall", "rar-one", "rar-three", "rar-two"},
-		// Under a.example: the deposit's object is a.example's sponsor's,
-		// whatever the deposit said, and rar-two, which uses the name too,
-		// has its own copy.
+		// External and used by three registrars: each has its own. The
+		// deposit's, which no domain of its registrar uses, is not staged.
+		"ns.shared.test": {"rar-one", "rar-three", "rar-two"},
+		// Under a.example: a.example's registrar has its own, and so has
+		// rar-two, which uses the name too.
 		"ns1.a.example": {"rar-one", "rar-two"},
-		// Used by nobody: as the deposit has it.
-		"unused.other.test": {"catchall"},
 		// Already its only user's.
 		"ns.own.test": {"rar-three"},
 		// Under the TLD, under no domain of the deposit: its user gets its
-		// own like any other, and the deposit's stays.
-		"ns.gone.example": {"catchall", "rar-one"},
+		// own like any other.
+		"ns.gone.example": {"rar-one"},
+		// unused.other.test is used by nobody and is not staged, whatever
+		// the deposit says of it.
 	}, stagedHostSponsors(t, db))
 
 	// A registrar has one host of a name.
@@ -135,15 +134,26 @@ func TestBuildStagedDatabase_HostsArePerRegistrar(t *testing.T) {
 		WHERE NOT EXISTS (SELECT 1 FROM hosts h WHERE h.name = dn.nameserver AND h.clid = d.clid)`).Scan(&cross))
 	assert.Zero(t, cross)
 
-	// A copy has the deposit host's dates and no ROID of its own yet; the
-	// object that was moved keeps the deposit's ROID.
+	// A copy has the deposit host's dates and no ROID of its own yet.
 	var roid sql.NullString
 	var crdate string
 	require.NoError(t, db.QueryRow(`SELECT roid, crdate FROM hosts WHERE name = 'ns.shared.test' AND clid = 'rar-two'`).Scan(&roid, &crdate))
 	assert.False(t, roid.Valid)
 	assert.Equal(t, "2020-01-01T00:00:00Z", crdate)
-	require.NoError(t, db.QueryRow(`SELECT roid FROM hosts WHERE name = 'ns1.a.example' AND clid = 'rar-one'`).Scan(&roid))
-	assert.Equal(t, "H2", roid.String)
+
+	// rar-two's host under rar-one's domain is imported without addresses;
+	// rar-one's keeps them.
+	rows, err := db.Query(`SELECT name, clid FROM ` + stagedHostsWithoutAddressesTable)
+	require.NoError(t, err)
+	defer rows.Close()
+	var without []string
+	for rows.Next() {
+		var name, clid string
+		require.NoError(t, rows.Scan(&name, &clid))
+		without = append(without, name+"|"+clid)
+	}
+	require.NoError(t, rows.Err())
+	assert.Equal(t, []string{"ns1.a.example|rar-two"}, without)
 }
 
 func TestConformStagedHosts_ChangesNothingTheSecondTime(t *testing.T) {
@@ -152,7 +162,7 @@ func TestConformStagedHosts_ChangesNothingTheSecondTime(t *testing.T) {
 
 	res, err := conformStagedHosts(context.Background(), db, "example")
 	require.NoError(t, err)
-	assert.Equal(t, hostConformance{InDeposit: 10, After: 10}, res)
+	assert.Equal(t, hostConformance{InDeposit: 7, WithoutAddresses: 1, After: 7}, res)
 	assert.Equal(t, before, stagedHostSponsors(t, db))
 }
 
@@ -162,10 +172,6 @@ func TestConformStagedHosts_NeedsTheTLD(t *testing.T) {
 	require.Error(t, err)
 }
 
-// A host-only registrar's hosts are handed to every registrar that uses them
-// before staging (autoFixHostOnlyRegistrars). Each user keeps its own; the
-// superordinate domain's sponsor, when it is not among them, is given one of
-// the objects, and the registrar that lost it gets a copy back.
 // Two registrars of the deposit can be mapped to one registrar here, each
 // with its own host of a name. The importer keeps one host for a name and
 // registrar, so staging must not refuse the deposit.
@@ -177,10 +183,14 @@ func TestConformStagedHosts_TwoObjectsOfOneNameAndRegistrar(t *testing.T) {
 	res, err := conformStagedHosts(context.Background(), db, "example")
 	require.NoError(t, err)
 	assert.Zero(t, res.Created)
-	assert.Zero(t, res.Responsored)
+	assert.Zero(t, res.Dropped)
 	assert.Equal(t, res.InDeposit, res.After)
 }
 
+// A host-only registrar's hosts are handed to every registrar that uses them
+// before staging (autoFixHostOnlyRegistrars). Each user keeps its own, and
+// the superordinate domain's registrar, which does not use the name, gets
+// none.
 func TestConformStagedHosts_InternalHostHeldByItsUsersOnly(t *testing.T) {
 	dir := t.TempDir()
 	db, err := sql.Open("sqlite", filepath.Join(dir, "staged.db"))
@@ -197,8 +207,8 @@ func TestConformStagedHosts_InternalHostHeldByItsUsersOnly(t *testing.T) {
 
 	res, err := conformStagedHosts(context.Background(), db, "example")
 	require.NoError(t, err)
-	assert.Equal(t, hostConformance{InDeposit: 2, Responsored: 1, Created: 1, After: 3}, res)
-	assert.Equal(t, map[string][]string{"ns1.a.example": {"rar-one", "rar-three", "rar-two"}}, stagedHostSponsors(t, db))
+	assert.Equal(t, hostConformance{InDeposit: 2, WithoutAddresses: 2, After: 2}, res)
+	assert.Equal(t, map[string][]string{"ns1.a.example": {"rar-three", "rar-two"}}, stagedHostSponsors(t, db))
 }
 
 func TestCheckStagedHosts(t *testing.T) {
@@ -209,16 +219,24 @@ func TestCheckStagedHosts(t *testing.T) {
 		summary := map[string]int64{}
 		checks, err := checkStagedHosts(ctx, db, "example", summary)
 		require.NoError(t, err)
-		require.Len(t, checks, 5)
+		require.Len(t, checks, 7)
 
 		perRegistrar := checkByRule(t, checks, qaRuleHostsPerRegistrar)
 		assert.True(t, perRegistrar.Passed)
 		assert.Equal(t, "error", perRegistrar.Severity)
-		assert.Equal(t, "5 host(s) in the deposit, 10 after each registrar was given its own (5 created, 1 moved to their superordinate domain's registrar). No domain links to another registrar's host", perRegistrar.Message)
+		assert.Equal(t, "5 host(s) in the deposit, 7 staged: 6 created for registrars that use a name and had no host of it, 4 left out because no domain of their registrar uses them. No domain links to another registrar's host", perRegistrar.Message)
 
-		internal := checkByRule(t, checks, qaRuleHostsInternalSponsor)
-		assert.True(t, internal.Passed)
-		assert.Equal(t, "error", internal.Severity)
+		unused := checkByRule(t, checks, qaRuleHostsUnused)
+		assert.True(t, unused.Passed)
+		assert.Equal(t, "error", unused.Severity)
+
+		copyAddresses := checkByRule(t, checks, qaRuleHostsCopiesAddresses)
+		assert.True(t, copyAddresses.Passed)
+		assert.Equal(t, "error", copyAddresses.Severity)
+
+		glueMissing := checkByRule(t, checks, qaRuleHostsGlueMissing)
+		assert.True(t, glueMissing.Passed)
+		assert.Equal(t, "warning", glueMissing.Severity)
 
 		copies := checkByRule(t, checks, qaRuleHostsInternalCopies)
 		assert.True(t, copies.Passed, "another registrar's copy of a host under a domain is expected")
@@ -237,14 +255,17 @@ func TestCheckStagedHosts(t *testing.T) {
 
 		assert.Equal(t, map[string]int64{
 			"hosts_in_deposit":                      5,
-			"hosts_after_fanout":                    10,
-			"hosts_created":                         5,
-			"hosts_responsored":                     1,
+			"hosts_after_fanout":                    7,
+			"hosts_created":                         6,
+			"hosts_dropped_unused":                  4,
+			"hosts_without_addresses":               1,
+			"hosts_unused":                          0,
 			"hosts_internal":                        1,
-			"hosts_internal_wrong_sponsor":          0,
 			"hosts_internal_copies":                 1,
+			"hosts_copies_with_addresses":           0,
 			"hosts_internal_no_superordinate":       1,
 			"hosts_no_superordinate_with_addresses": 0,
+			"hosts_glue_missing":                    0,
 			"host_links_cross_sponsor":              0,
 		}, summary)
 	})
@@ -291,10 +312,16 @@ func TestCheckStagedHosts(t *testing.T) {
 		assert.Equal(t, "6 link(s) join a domain to a host of another registrar (5 host(s) staged). The staging database was built before hosts were made per registrar: delete it and build it again", perRegistrar.Message)
 		assert.Len(t, perRegistrar.SampledItems, 6)
 
-		internal := checkByRule(t, checks, qaRuleHostsInternalSponsor)
-		assert.False(t, internal.Passed)
-		assert.Equal(t, 1, internal.AffectedCount)
-		assert.Equal(t, []map[string]string{{"host": "ns1.a.example", "superordinateDomain": "a.example", "domainClID": "rar-one"}}, internal.SampledItems)
+		// Nothing the catch-all registrar holds is used by a domain of its own.
+		unused := checkByRule(t, checks, qaRuleHostsUnused)
+		assert.False(t, unused.Passed)
+		assert.Equal(t, 4, unused.AffectedCount)
+
+		// The catch-all's ns1.a.example is under rar-one's domain and would
+		// be imported with the address.
+		copyAddresses := checkByRule(t, checks, qaRuleHostsCopiesAddresses)
+		assert.False(t, copyAddresses.Passed)
+		assert.Equal(t, []map[string]string{{"host": "ns1.a.example", "clID": "catchall", "superordinateDomain": "a.example"}}, copyAddresses.SampledItems)
 
 		assert.Equal(t, int64(5), summary["hosts_in_deposit"])
 		assert.Equal(t, int64(5), summary["hosts_after_fanout"])
@@ -311,14 +338,40 @@ func TestCheckStagedHosts(t *testing.T) {
 		assert.False(t, perRegistrar.Passed)
 		assert.Equal(t, 1, perRegistrar.AffectedCount)
 		assert.Equal(t, []map[string]string{{"domain": "b.example", "host": "ns1.a.example", "domainClID": "rar-two"}}, perRegistrar.SampledItems)
-		assert.True(t, checkByRule(t, checks, qaRuleHostsInternalSponsor).Passed)
+		assert.True(t, checkByRule(t, checks, qaRuleHostsUnused).Passed)
+	})
+
+	t.Run("a host no domain of its registrar uses fails", func(t *testing.T) {
+		db := stagedSharedHosts(t)
+		_, err := db.Exec(`INSERT INTO hosts (name, clid) VALUES ('unused.other.test', 'catchall')`)
+		require.NoError(t, err)
+
+		checks, err := checkStagedHosts(ctx, db, "example", map[string]int64{})
+		require.NoError(t, err)
+		unused := checkByRule(t, checks, qaRuleHostsUnused)
+		assert.False(t, unused.Passed)
+		assert.Equal(t, []map[string]string{{"host": "unused.other.test", "clID": "catchall"}}, unused.SampledItems)
+	})
+
+	// a.example's own nameserver under it, with no addresses: no glue.
+	t.Run("a nameserver under its domain without addresses is a warning", func(t *testing.T) {
+		db := stagedSharedHosts(t)
+		_, err := db.Exec(`DELETE FROM host_addresses`)
+		require.NoError(t, err)
+
+		checks, err := checkStagedHosts(ctx, db, "example", map[string]int64{})
+		require.NoError(t, err)
+		glueMissing := checkByRule(t, checks, qaRuleHostsGlueMissing)
+		assert.False(t, glueMissing.Passed)
+		assert.Equal(t, "warning", glueMissing.Severity)
+		assert.Equal(t, []map[string]string{{"domain": "a.example", "host": "ns1.a.example"}}, glueMissing.SampledItems)
 	})
 
 	t.Run("without a TLD nothing is verified", func(t *testing.T) {
 		db := stagedSharedHosts(t)
 		checks, err := checkStagedHosts(ctx, db, "", map[string]int64{})
 		require.NoError(t, err)
-		for _, rule := range []string{qaRuleHostsPerRegistrar, qaRuleHostsInternalSponsor, qaRuleHostsNoSuperordinateGlue} {
+		for _, rule := range []string{qaRuleHostsPerRegistrar, qaRuleHostsUnused, qaRuleHostsCopiesAddresses, qaRuleHostsNoSuperordinateGlue} {
 			c := checkByRule(t, checks, rule)
 			assert.False(t, c.Passed, rule)
 			assert.Equal(t, -1, c.AffectedCount, rule)

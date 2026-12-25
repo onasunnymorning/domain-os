@@ -1805,7 +1805,9 @@ func (a *EscrowImportActivities) LinkDomainHosts(ctx context.Context, args LinkD
 		return LinkDomainHostsResult{}, err
 	}
 
+	cursor := lastKey
 	heartbeat := func(processed string) {
+		cursor = processed
 		activity.RecordHeartbeat(ctx, processed)
 	}
 
@@ -1830,6 +1832,22 @@ func (a *EscrowImportActivities) LinkDomainHosts(ctx context.Context, args LinkD
 	total, linked, err := destImporter.LinkDomainHosts(ctx, db, lastKey, heartbeat)
 	if err != nil {
 		return LinkDomainHostsResult{Total: total, Inserted: linked, Cleaned: cleaned}, err
+	}
+
+	// The links are in: say of every host this TLD's domains use that it is
+	// linked, and whether it is a nameserver of the domain it is under. Zone
+	// production takes glue only from hosts that are.
+	if args.TLD != "" {
+		var flagged int64
+		// Heartbeats keep the cursor: a retry links nothing again.
+		if err := heartbeatWhile(ctx, cursor, func() error {
+			var err error
+			flagged, err = destImporter.ReconcileHostFlags(ctx, args.TLD)
+			return err
+		}); err != nil {
+			return LinkDomainHostsResult{Total: total, Inserted: linked, Cleaned: cleaned}, err
+		}
+		activity.GetLogger(ctx).Info("LinkDomainHosts: host flags set from links", "tld", args.TLD, "hosts", flagged)
 	}
 
 	return LinkDomainHostsResult{Total: total, Inserted: linked, Cleaned: cleaned}, nil

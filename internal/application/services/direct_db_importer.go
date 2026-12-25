@@ -497,6 +497,19 @@ func (s *DirectDBImporter) ImportHosts(ctx context.Context, sqliteDB *sql.DB, cl
 			aRows.Close()
 		}
 
+		// Hosts imported without the addresses staged under their name,
+		// keyed as name|clid. A staged database without the table has none.
+		withoutAddrs := make(map[string]bool)
+		if xRows, err := sqliteDB.Query(`SELECT name, clid FROM `+StagedHostsWithoutAddressesTable+` WHERE name >= ? AND name <= ?`, first, last); err == nil {
+			for xRows.Next() {
+				var hn, hc sql.NullString
+				if err := xRows.Scan(&hn, &hc); err == nil && hn.Valid {
+					withoutAddrs[hn.String+"|"+strings.TrimSpace(hc.String)] = true
+				}
+			}
+			xRows.Close()
+		}
+
 		statusMap := make(map[string]entities.HostStatus)
 		if sRows, err := sqliteDB.Query(`SELECT host_name, status FROM host_statuses WHERE host_name >= ? AND host_name <= ?`, first, last); err == nil {
 			for sRows.Next() {
@@ -570,6 +583,9 @@ func (s *DirectDBImporter) ImportHosts(ctx context.Context, sqliteDB *sql.DB, cl
 			}
 
 			addrs := addrMap[r.Name]
+			if withoutAddrs[r.Name+"|"+strings.TrimSpace(r.ClID)] {
+				addrs = nil
+			}
 			for _, ip := range addrs {
 				if parsed, err := netip.ParseAddr(ip); err == nil {
 					h.Addresses = append(h.Addresses, parsed)
@@ -1138,6 +1154,43 @@ func replaceDSRecords(tx *pg.Tx, batch []*entities.Domain) (int64, error) {
 }
 
 // --- Link Domain Hosts ---
+
+// StagedHostsWithoutAddressesTable is the staged table that names, by
+// (name, clid), the hosts ImportHosts imports without addresses. Addresses
+// are staged by host name alone, and hosts are per registrar (ADR 0006): a
+// registrar's host under another registrar's domain shares its name with
+// the host that yields glue, and holds no addresses itself. The escrow
+// staging fills it; a staged database without it has no such host.
+const StagedHostsWithoutAddressesTable = "staged_hosts_without_addresses"
+
+// ReconcileHostFlags sets, from the links as they now are, the linked and
+// in-bailiwick flags of every host a domain of tld uses, as the domain
+// repository does when a domain's nameservers change over EPP. The deposit's
+// own linked status is by host name and says nothing of a registrar's host,
+// and nothing else sets in-bailiwick on import: without it the zone would
+// carry no glue for an imported domain. A host without addresses is never
+// in-bailiwick: Domain.AddHost refuses that, and zone production would read
+// an address that is not there. Returns the number of hosts changed.
+func (s *DirectDBImporter) ReconcileHostFlags(ctx context.Context, tld string) (int64, error) {
+	res, err := s.PG.ExecContext(ctx, `
+		UPDATE hosts h SET linked = true, in_bailiwick = f.in_bailiwick
+		FROM (
+			SELECT dh.host_ro_id,
+				bool_or(substring(ho.name from position('.' in ho.name) + 1) = d.name)
+					AND EXISTS (SELECT 1 FROM host_addresses ha WHERE ha.host_ro_id = dh.host_ro_id) AS in_bailiwick
+			FROM domain_hosts dh
+			JOIN domains d ON d.ro_id = dh.domain_ro_id
+			JOIN hosts ho ON ho.ro_id = dh.host_ro_id
+			WHERE d.tld_name = ?
+			GROUP BY dh.host_ro_id
+		) f
+		WHERE h.ro_id = f.host_ro_id
+		  AND (h.linked IS DISTINCT FROM true OR h.in_bailiwick IS DISTINCT FROM f.in_bailiwick)`, tld)
+	if err != nil {
+		return 0, fmt.Errorf("ReconcileHostFlags: %w", err)
+	}
+	return int64(res.RowsAffected()), nil
+}
 
 // LinkDomainHosts links every domain of the staged database to its
 // nameservers' host objects, paging on (domain, nameserver) after lastKey.

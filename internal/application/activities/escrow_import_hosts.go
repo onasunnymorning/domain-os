@@ -10,25 +10,24 @@ import (
 	"go.temporal.io/sdk/activity"
 
 	"github.com/onasunnymorning/domain-os/internal/application/dataqa"
+	"github.com/onasunnymorning/domain-os/internal/application/services"
 )
 
 // Hosts are per registrar here (ADR 0006): a registrar has its own host
 // object for a name, and a domain's nameservers are its sponsor's host
 // objects. A deposit from a registry that keeps one host object per name,
 // whoever uses it, does not fit as it is, so the staged database is made to
-// fit before anything is ingested. There is one rule, wherever the host's
-// name lies (ADR 0006, amendment of 2026-12-24):
+// fit before anything is ingested. Whatever the deposit holds, what is staged
+// is what the registry needs and no more (ADR 0006, amendment of 2026-12-24):
 //
-//   - Every registrar with a domain that uses a name gets its own host of
-//     that name, copied from the deposit's. The deposit's own host stays
-//     with its sponsor, used or not.
-//
-// and one more for a host under a domain of the deposit (an internal host):
-//
-//   - The deposit's object is moved to that domain's sponsor when that
-//     registrar holds none of the name. That registrar's host is the one
-//     that can be a nameserver of the domain it is under, and so the only
-//     one that can yield glue; another registrar's copy of the name cannot.
+//   - Every registrar with a domain that uses a name has its own host of
+//     that name, copied from the deposit's where it had none.
+//   - A host no domain of its own registrar uses is not staged, whatever
+//     the deposit says of its status.
+//   - A registrar's host under another registrar's domain is staged without
+//     addresses. It can be a nameserver only of its own registrar's domains,
+//     never of the domain it is under, so it yields no glue, and EPP would
+//     not let its registrar create it with addresses.
 //
 // A host under the TLD with no superordinate domain in the deposit is treated
 // like any other here. The gate refuses it when it has addresses: nothing
@@ -39,25 +38,37 @@ import (
 // fit, and is reused as it is when it is already in storage.
 const stagedHostConformanceTable = "staged_host_conformance"
 
+// StagedHostsWithoutAddressesTable names the hosts, by (name, clid), that are
+// imported without the addresses staged under their name: a registrar's host
+// under another registrar's domain. Addresses are staged by host name alone,
+// so the importer reads this to tell such a host from the one of the
+// superordinate domain's registrar, which keeps them.
+const stagedHostsWithoutAddressesTable = services.StagedHostsWithoutAddressesTable
+
 // The gate's host checks.
 const (
 	qaRuleHostsPerRegistrar            = "hosts_per_registrar"
-	qaRuleHostsInternalSponsor         = "hosts_internal_sponsor"
+	qaRuleHostsUnused                  = "hosts_unused"
+	qaRuleHostsCopiesAddresses         = "hosts_copies_with_addresses"
 	qaRuleHostsInternalCopies          = "hosts_internal_copies"
 	qaRuleHostsNoSuperordinateGlue     = "hosts_no_superordinate_with_addresses"
 	qaRuleHostsInternalNoSuperordinate = "hosts_internal_no_superordinate"
+	qaRuleHostsGlueMissing             = "hosts_glue_missing"
 )
 
 // hostConformance is what conformStagedHosts found and changed.
 type hostConformance struct {
 	// InDeposit is the number of host objects before anything was changed.
 	InDeposit int64
-	// Responsored is the number of internal hosts moved to their
-	// superordinate domain's sponsor.
-	Responsored int64
 	// Created is the number of hosts created for registrars whose domains
 	// use a name they had no host for.
 	Created int64
+	// Dropped is the number of hosts of the deposit that no domain of their
+	// own registrar uses, and that are not staged.
+	Dropped int64
+	// WithoutAddresses is the number of hosts staged without addresses: a
+	// registrar's host under another registrar's domain.
+	WithoutAddresses int64
 	// After is the number of host objects afterwards.
 	After int64
 }
@@ -170,14 +181,27 @@ func classifyStagedHosts(ctx context.Context, db sqliteRunner, tld string) error
 	return nil
 }
 
-// hostLinkTargets selects, once each, the (name, clid) of the host object
-// every link should end at: the nameserver's name, and the sponsor of the
-// domain that uses it.
-const hostLinkTargets = `
-	SELECT DISTINCT dn.nameserver AS name, d.clid AS clid
-	FROM domain_nameservers dn
-	JOIN domains d ON d.name = dn.domain_name
-	WHERE d.clid IS NOT NULL AND d.clid <> ''`
+// findUsedHosts builds the TEMP table _host_used on db's connection: once
+// each, the (name, clid) of the host object every link should end at, which
+// is the nameserver's name and the sponsor of the domain that uses it. It is
+// one pass over the links. Asking link by link whether a registrar uses a
+// name would read every link of a popular nameserver once a registrar.
+func findUsedHosts(ctx context.Context, db sqliteRunner) error {
+	for _, stmt := range []string{
+		`DROP TABLE IF EXISTS temp._host_used`,
+		`CREATE TEMP TABLE _host_used (name TEXT NOT NULL, clid TEXT NOT NULL, PRIMARY KEY (name, clid)) WITHOUT ROWID`,
+		`INSERT OR IGNORE INTO _host_used (name, clid)
+			SELECT dn.nameserver, d.clid
+			FROM domain_nameservers dn
+			JOIN domains d ON d.name = dn.domain_name
+			WHERE dn.nameserver IS NOT NULL AND d.clid IS NOT NULL AND d.clid <> ''`,
+	} {
+		if _, err := db.ExecContext(ctx, stmt); err != nil {
+			return fmt.Errorf("find used hosts: %w", err)
+		}
+	}
+	return nil
+}
 
 // conformStagedHosts makes the staged hosts follow the per-registrar host
 // model, as the comment at the top of this file has it, in one transaction.
@@ -193,6 +217,9 @@ func conformStagedHosts(ctx context.Context, db *sql.DB, tld string) (hostConfor
 	defer func() { _ = tx.Rollback() }() // no-op once committed
 
 	if err := classifyStagedHosts(ctx, tx, tld); err != nil {
+		return res, err
+	}
+	if err := findUsedHosts(ctx, tx); err != nil {
 		return res, err
 	}
 	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM hosts`).Scan(&res.InDeposit); err != nil {
@@ -211,40 +238,53 @@ func conformStagedHosts(ctx context.Context, db *sql.DB, tld string) (hostConfor
 		return n, nil
 	}
 
-	// A host under a domain of the deposit belongs to that domain's sponsor.
-	// Where that registrar holds none of the name, one object of the name,
-	// the deposit's, becomes its own. A domain with no sponsor is the
-	// gate's to refuse; its hosts are left alone.
-	if res.Responsored, err = affected("re-sponsor internal hosts", `
-		UPDATE hosts
-		SET clid = (SELECT c.sponsor FROM _host_class c WHERE c.name = hosts.name)
-		WHERE rowid IN (
-			SELECT MIN(h.rowid)
-			FROM hosts h JOIN _host_class c ON c.name = h.name
-			WHERE c.parent IS NOT NULL AND c.sponsor IS NOT NULL AND c.sponsor <> ''
-			  AND NOT EXISTS (SELECT 1 FROM hosts o WHERE o.name = c.name AND o.clid = c.sponsor)
-			GROUP BY h.name)`); err != nil {
-		return res, err
-	}
 	// A name is one object per registrar that uses it, copied from the
 	// deposit's. The copy has no ROID of the deposit's: the importer mints
 	// one for every host.
 	if res.Created, err = affected("create registrars' hosts", `
 		INSERT INTO hosts (name, roid, clid, crrr, crdate, uprr, "update")
 		SELECT src.name, NULL, t.clid, src.crrr, src.crdate, src.uprr, src."update"
-		FROM (`+hostLinkTargets+`) t
+		FROM _host_used t
 		JOIN hosts src ON src.rowid = (SELECT MIN(h.rowid) FROM hosts h WHERE h.name = t.name)
 		WHERE NOT EXISTS (SELECT 1 FROM hosts h WHERE h.name = t.name AND h.clid = t.clid)`); err != nil {
 		return res, err
 	}
-	// A deposit can hold two objects of one name for one registrar: two of
-	// its registrars mapped to one here, each with its own host. That is left
-	// as it is; the importer keeps one host for a name and registrar.
+	// A host no domain of its own registrar uses is not staged. This runs
+	// after the copies are made: the deposit's host of a name is what they
+	// are copied from, and is often used by no domain of its own registrar.
+	// A deposit can hold two objects of one name for one registrar (two of
+	// its registrars mapped to one here); those are left, and the importer
+	// keeps one.
+	if res.Dropped, err = affected("drop unused hosts", `
+		DELETE FROM hosts
+		WHERE NOT EXISTS (SELECT 1 FROM _host_used u WHERE u.name = hosts.name AND u.clid = hosts.clid)`); err != nil {
+		return res, err
+	}
+	// A registrar's host under another registrar's domain keeps no
+	// addresses. Written anew every time, so that a second run leaves the
+	// same rows.
+	for _, stmt := range []string{
+		`CREATE TABLE IF NOT EXISTS ` + stagedHostsWithoutAddressesTable + ` (name TEXT NOT NULL, clid TEXT NOT NULL, PRIMARY KEY (name, clid))`,
+		`DELETE FROM ` + stagedHostsWithoutAddressesTable,
+	} {
+		if _, err := tx.ExecContext(ctx, stmt); err != nil {
+			return res, fmt.Errorf("conform staged hosts: %w", err)
+		}
+	}
+	if res.WithoutAddresses, err = affected("mark hosts staged without addresses", `
+		INSERT OR IGNORE INTO `+stagedHostsWithoutAddressesTable+` (name, clid)
+		SELECT h.name, h.clid
+		FROM hosts h JOIN _host_class c ON c.name = h.name
+		WHERE c.parent IS NOT NULL AND h.clid IS NOT c.sponsor AND h.clid IS NOT NULL`); err != nil {
+		return res, err
+	}
 	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM hosts`).Scan(&res.After); err != nil {
 		return res, fmt.Errorf("conform staged hosts: count hosts: %w", err)
 	}
-	if _, err := tx.ExecContext(ctx, `DROP TABLE IF EXISTS temp._host_class`); err != nil {
-		return res, fmt.Errorf("conform staged hosts: %w", err)
+	for _, table := range []string{"_host_class", "_host_used"} {
+		if _, err := tx.ExecContext(ctx, `DROP TABLE IF EXISTS temp.`+table); err != nil {
+			return res, fmt.Errorf("conform staged hosts: %w", err)
+		}
 	}
 	if err := tx.Commit(); err != nil {
 		return res, fmt.Errorf("conform staged hosts: %w", err)
@@ -259,9 +299,10 @@ func recordHostConformance(ctx context.Context, db *sql.DB, res hostConformance)
 		return fmt.Errorf("record host conformance: %w", err)
 	}
 	for metric, value := range map[string]int64{
-		"hosts_in_deposit":  res.InDeposit,
-		"hosts_responsored": res.Responsored,
-		"hosts_created":     res.Created,
+		"hosts_in_deposit":        res.InDeposit,
+		"hosts_created":           res.Created,
+		"hosts_dropped_unused":    res.Dropped,
+		"hosts_without_addresses": res.WithoutAddresses,
 	} {
 		if _, err := db.ExecContext(ctx, `INSERT OR REPLACE INTO `+stagedHostConformanceTable+` (metric, value) VALUES (?, ?)`, metric, value); err != nil {
 			return fmt.Errorf("record host conformance: %w", err)
@@ -276,11 +317,12 @@ func recordHostConformance(ctx context.Context, db *sql.DB, res hostConformance)
 // before hosts were made to fit, which is reused as it is when it is already
 // in storage, fails here instead of being imported as the deposit has it.
 //
-// Three checks close the gate: a link to a host that is not the domain's
-// sponsor's; a host under a domain of the deposit that the domain's sponsor
-// does not hold; and a host under the TLD, under no domain of the deposit,
-// that has addresses. Other registrars' copies of a host under a domain are
-// what the model expects and are only counted. Hosts under the TLD with no
+// Four checks close the gate: a link to a host that is not the domain's
+// sponsor's; a staged host no domain of its own registrar uses; a
+// registrar's host under another registrar's domain that would be imported
+// with addresses; and a host under the TLD, under no domain of the deposit,
+// that has addresses. Other registrars' hosts under a domain are what the
+// model expects and are only counted. Hosts under the TLD with no
 // superordinate domain and no addresses are a warning.
 func checkStagedHosts(ctx context.Context, db *sql.DB, tld string, summary map[string]int64) ([]QACheck, error) {
 	perRegistrar := QACheck{
@@ -288,9 +330,14 @@ func checkStagedHosts(ctx context.Context, db *sql.DB, tld string, summary map[s
 		Description: "Every domain's nameserver is a host of the domain's own registrar",
 		Severity:    dataqa.SeverityError,
 	}
-	internal := QACheck{
-		Rule:        qaRuleHostsInternalSponsor,
-		Description: "A host under a domain of the deposit is held by that domain's registrar",
+	unused := QACheck{
+		Rule:        qaRuleHostsUnused,
+		Description: "Every staged host is a nameserver of a domain of its own registrar",
+		Severity:    dataqa.SeverityError,
+	}
+	copyAddresses := QACheck{
+		Rule:        qaRuleHostsCopiesAddresses,
+		Description: "A registrar's host under another registrar's domain is imported without addresses",
 		Severity:    dataqa.SeverityError,
 	}
 	copies := QACheck{
@@ -309,10 +356,17 @@ func checkStagedHosts(ctx context.Context, db *sql.DB, tld string, summary map[s
 		Description: "Every host under the TLD is under a domain of the deposit",
 		Severity:    dataqa.SeverityWarning,
 	}
-	checks := func() []QACheck { return []QACheck{perRegistrar, internal, copies, orphanGlue, orphans} }
+	glueMissing := QACheck{
+		Rule:        qaRuleHostsGlueMissing,
+		Description: "A domain's nameserver directly under it has addresses",
+		Severity:    dataqa.SeverityWarning,
+	}
+	checks := func() []QACheck {
+		return []QACheck{perRegistrar, unused, copies, copyAddresses, orphanGlue, orphans, glueMissing}
+	}
 
 	if tldForms(tld) == nil {
-		for _, c := range []*QACheck{&perRegistrar, &internal, &orphanGlue, &orphans} {
+		for _, c := range []*QACheck{&perRegistrar, &unused, &copyAddresses, &orphanGlue, &orphans, &glueMissing} {
 			c.AffectedCount = -1
 			c.Message = "No TLD given — unable to verify"
 		}
@@ -330,7 +384,13 @@ func checkStagedHosts(ctx context.Context, db *sql.DB, tld string, summary map[s
 	if err := classifyStagedHosts(ctx, conn, tld); err != nil {
 		return nil, err
 	}
-	defer func() { _, _ = conn.ExecContext(ctx, `DROP TABLE IF EXISTS temp._host_class`) }() // best-effort cleanup of a scratch object
+	if err := findUsedHosts(ctx, conn); err != nil {
+		return nil, err
+	}
+	defer func() { // best-effort cleanup of scratch objects
+		_, _ = conn.ExecContext(ctx, `DROP TABLE IF EXISTS temp._host_class`)
+		_, _ = conn.ExecContext(ctx, `DROP TABLE IF EXISTS temp._host_used`)
+	}()
 
 	count := func(what, query string) (int64, error) {
 		var n int64
@@ -428,8 +488,8 @@ func checkStagedHosts(ctx context.Context, db *sql.DB, tld string, summary map[s
 	perRegistrar.AffectedCount = int(n)
 	perRegistrar.Passed = n == 0
 	if perRegistrar.Passed {
-		perRegistrar.Message = fmt.Sprintf("%d host(s) in the deposit, %d after each registrar was given its own (%d created, %d moved to their superordinate domain's registrar). No domain links to another registrar's host",
-			hostsInDeposit, hostsAfter, summary["hosts_created"], summary["hosts_responsored"])
+		perRegistrar.Message = fmt.Sprintf("%d host(s) in the deposit, %d staged: %d created for registrars that use a name and had no host of it, %d left out because no domain of their registrar uses them. No domain links to another registrar's host",
+			hostsInDeposit, hostsAfter, summary["hosts_created"], summary["hosts_dropped_unused"])
 	} else {
 		perRegistrar.Message = fmt.Sprintf("%d link(s) join a domain to a host of another registrar (%d host(s) staged)%s", n, hostsAfter, hint)
 		if perRegistrar.SampledItems, err = sample("cross-sponsor links", `SELECT dn.domain_name, dn.nameserver, d.clid`+crossSponsor+` LIMIT 50`, "domain", "host", "domainClID"); err != nil {
@@ -437,33 +497,30 @@ func checkStagedHosts(ctx context.Context, db *sql.DB, tld string, summary map[s
 		}
 	}
 
-	// Internal names that the superordinate domain's sponsor holds no host
-	// of. A domain with no sponsor is counted too: its hosts have nobody to
-	// belong to.
-	const notSponsors = `
-		FROM _host_class c
-		WHERE c.parent IS NOT NULL
-		  AND NOT EXISTS (SELECT 1 FROM hosts h WHERE h.name = c.name AND h.clid = c.sponsor)`
+	// Staged hosts that no domain of their own registrar uses.
+	const notUsed = `
+		FROM hosts h
+		WHERE NOT EXISTS (SELECT 1 FROM _host_used u WHERE u.name = h.name AND u.clid = h.clid)`
+	if n, err = count("count unused hosts", `SELECT COUNT(*)`+notUsed); err != nil {
+		return nil, err
+	}
+	summary["hosts_unused"] = n
+	unused.AffectedCount = int(n)
+	unused.Passed = n == 0
+	if unused.Passed {
+		unused.Message = fmt.Sprintf("All %d staged host(s) are a nameserver of a domain of their own registrar", hostsAfter)
+	} else {
+		unused.Message = fmt.Sprintf("%d of %d staged host(s) are used by no domain of their own registrar%s", n, hostsAfter, hint)
+		if unused.SampledItems, err = sample("unused hosts", `SELECT h.name, h.clid`+notUsed+` LIMIT 50`, "host", "clID"); err != nil {
+			return nil, err
+		}
+	}
+
 	internalTotal, err := count("count internal hosts", `SELECT COUNT(*) FROM _host_class WHERE parent IS NOT NULL`)
 	if err != nil {
 		return nil, err
 	}
 	summary["hosts_internal"] = internalTotal
-	if n, err = count("count internal hosts their domain's sponsor does not hold", `SELECT COUNT(*)`+notSponsors); err != nil {
-		return nil, err
-	}
-	summary["hosts_internal_wrong_sponsor"] = n
-	internal.AffectedCount = int(n)
-	internal.Passed = n == 0
-	if internal.Passed {
-		internal.Message = fmt.Sprintf("All %d host name(s) under a domain of the deposit are held by that domain's registrar", internalTotal)
-	} else {
-		internal.Message = fmt.Sprintf("%d of %d host name(s) under a domain of the deposit are not held by that domain's registrar%s", n, internalTotal, hint)
-		if internal.SampledItems, err = sample("internal hosts their domain's sponsor does not hold", `SELECT c.name, c.parent, c.sponsor`+notSponsors+` LIMIT 50`, "host", "superordinateDomain", "domainClID"); err != nil {
-			return nil, err
-		}
-	}
-
 	if n, err = count("count other registrars' internal hosts", `
 		SELECT COUNT(*)
 		FROM hosts h JOIN _host_class c ON c.name = h.name
@@ -472,11 +529,8 @@ func checkStagedHosts(ctx context.Context, db *sql.DB, tld string, summary map[s
 	}
 	summary["hosts_internal_copies"] = n
 	copies.AffectedCount = int(n)
-	copies.Message = fmt.Sprintf("%d host(s) are a registrar's own copy of a host under another registrar's domain. A copy is a nameserver only of its own registrar's domains, never of the domain it is under, so it yields no glue (ADR 0006)", n)
+	copies.Message = fmt.Sprintf("%d host(s) are a registrar's own host under another registrar's domain. Such a host is a nameserver only of its own registrar's domains, never of the domain it is under, so it yields no glue and is imported without addresses (ADR 0006)", n)
 
-	// Hosts under the TLD and under no domain of the deposit. With addresses
-	// they are refused: nothing delegates to them, and their addresses
-	// would be records in the zone that no domain accounts for.
 	addressed, err := hasTable("host_addresses")
 	if err != nil {
 		return nil, err
@@ -485,6 +539,40 @@ func checkStagedHosts(ctx context.Context, db *sql.DB, tld string, summary map[s
 	if addressed {
 		withAddresses = `EXISTS (SELECT 1 FROM host_addresses a WHERE a.host_name = c.name)`
 	}
+
+	// A registrar's host under another registrar's domain that the importer
+	// would give the addresses staged under its name: one the staging step
+	// has not marked.
+	marked, err := hasTable(stagedHostsWithoutAddressesTable)
+	if err != nil {
+		return nil, err
+	}
+	notMarked := `1 = 1`
+	if marked {
+		notMarked = `NOT EXISTS (SELECT 1 FROM ` + stagedHostsWithoutAddressesTable + ` x WHERE x.name = h.name AND x.clid = h.clid)`
+	}
+	copiesWithAddresses := `
+		FROM hosts h JOIN _host_class c ON c.name = h.name
+		WHERE c.parent IS NOT NULL AND h.clid IS NOT c.sponsor
+		  AND ` + withAddresses + ` AND ` + notMarked
+	if n, err = count("count other registrars' internal hosts with addresses", `SELECT COUNT(*)`+copiesWithAddresses); err != nil {
+		return nil, err
+	}
+	summary["hosts_copies_with_addresses"] = n
+	copyAddresses.AffectedCount = int(n)
+	copyAddresses.Passed = n == 0
+	if copyAddresses.Passed {
+		copyAddresses.Message = "No registrar's host under another registrar's domain is imported with addresses"
+	} else {
+		copyAddresses.Message = fmt.Sprintf("%d host(s) under another registrar's domain would be imported with addresses%s", n, hint)
+		if copyAddresses.SampledItems, err = sample("other registrars' internal hosts with addresses", `SELECT h.name, h.clid, c.parent`+copiesWithAddresses+` LIMIT 50`, "host", "clID", "superordinateDomain"); err != nil {
+			return nil, err
+		}
+	}
+
+	// Hosts under the TLD and under no domain of the deposit. With addresses
+	// they are refused: nothing delegates to them, and their addresses
+	// would be records in the zone that no domain accounts for.
 	orphanedGlue := ` FROM _host_class c WHERE c.parent IS NULL AND ` + withAddresses
 	orphaned := ` FROM _host_class c WHERE c.parent IS NULL AND NOT ` + withAddresses
 	if n, err = count("count hosts with addresses and no superordinate domain", `SELECT COUNT(*)`+orphanedGlue); err != nil {
@@ -512,6 +600,28 @@ func checkStagedHosts(ctx context.Context, db *sql.DB, tld string, summary map[s
 	} else {
 		orphans.Message = fmt.Sprintf("%d host name(s) without addresses are under the TLD and under no domain of the deposit. They are imported as they are: no registrar could create them over EPP", n)
 		if orphans.SampledItems, err = sample("hosts with no superordinate domain", `SELECT c.name`+orphaned+` ORDER BY c.name LIMIT 50`, "host"); err != nil {
+			return nil, err
+		}
+	}
+
+	// A domain delegated to a host directly under itself needs that host's
+	// addresses in the zone. Without them the delegation cannot be followed,
+	// in the deposit's zone as in this one.
+	noGlue := `
+		FROM domain_nameservers dn
+		WHERE substr(dn.nameserver, instr(dn.nameserver, '.') + 1) = dn.domain_name
+		  AND NOT ` + strings.ReplaceAll(withAddresses, "c.name", "dn.nameserver")
+	if n, err = count("count nameservers under their domain without addresses", `SELECT COUNT(*)`+noGlue); err != nil {
+		return nil, err
+	}
+	summary["hosts_glue_missing"] = n
+	glueMissing.AffectedCount = int(n)
+	glueMissing.Passed = n == 0
+	if glueMissing.Passed {
+		glueMissing.Message = "Every nameserver directly under the domain that uses it has addresses"
+	} else {
+		glueMissing.Message = fmt.Sprintf("%d domain(s) use a nameserver directly under themselves that has no addresses. They are imported as they are and get no glue", n)
+		if glueMissing.SampledItems, err = sample("nameservers under their domain without addresses", `SELECT dn.domain_name, dn.nameserver`+noGlue+` ORDER BY dn.domain_name LIMIT 50`, "domain", "host"); err != nil {
 			return nil, err
 		}
 	}

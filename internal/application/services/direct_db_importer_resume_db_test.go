@@ -302,3 +302,30 @@ func TestDirectDBImporter_ImportHosts_TwiceKeepsHostsAndAddresses(t *testing.T) 
 	run()
 	require.Equal(t, first, stored())
 }
+
+// Addresses are staged by host name alone. A registrar's host under another
+// registrar's domain shares its name with the host that yields glue, and is
+// imported without addresses when the staged database names it so.
+func TestDirectDBImporter_ImportHosts_LeavesOutAddressesOfNamedHosts(t *testing.T) {
+	db := authInfoTestDB(t)
+	dropForeignKeys(t, db, "hosts")
+
+	staged, err := sql.Open("sqlite", t.TempDir()+"/staged.db")
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = staged.Close() })
+	_, err = staged.Exec(`
+		CREATE TABLE hosts (name TEXT, clid TEXT, crrr TEXT, uprr TEXT);
+		CREATE TABLE host_addresses (host_name TEXT, ip_address TEXT);
+		CREATE TABLE host_statuses (host_name TEXT, status TEXT);
+		CREATE TABLE ` + services.StagedHostsWithoutAddressesTable + ` (name TEXT, clid TEXT);
+		INSERT INTO hosts (name, clid) VALUES ('ns1.a.example', 'rar1'), ('ns1.a.example', 'rar2');
+		INSERT INTO host_addresses VALUES ('ns1.a.example', '192.0.2.1');
+		INSERT INTO ` + services.StagedHostsWithoutAddressesTable + ` VALUES ('ns1.a.example', 'rar2');`)
+	require.NoError(t, err)
+
+	_, _, _, err = newImporter(t).ImportHosts(context.Background(), staged, nil, services.ImportCursor{}, func(services.ImportCursor) {})
+	require.NoError(t, err)
+	require.Equal(t, []string{"ns1.a.example|rar1|192.0.2.1", "ns1.a.example|rar2|"}, storedKeys(t, db, `
+		SELECT h.name || '|' || h.cl_id || '|' || COALESCE(a.address, '')
+		FROM hosts h LEFT JOIN host_addresses a ON a.host_ro_id = h.ro_id`))
+}

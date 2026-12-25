@@ -339,42 +339,61 @@ domain's sponsor's host can yield glue. Another registrar's host of the same
 name is a nameserver of that registrar's domains only: it names a nameserver
 and publishes no address.
 
+**A registrar's host under another registrar's domain holds no addresses.**
+It cannot yield glue, and EPP does not let its registrar create it with
+addresses (RST epp-25 and epp-26 require that refusal). Stored addresses would
+be shown and never published, and would go stale when the superordinate
+domain's sponsor changes its own.
+
 **A host under a TLD this registry serves, with no registered domain above
 it, holds no addresses.** Nothing delegates to it, so its addresses would be
 records in the zone that no domain accounts for, and a way for a registrar to
 put arbitrary A and AAAA records there.
 
+**What an import leaves is what the registry needs, whatever the deposit
+holds.** A host no domain of its own registrar uses is not imported, whatever
+the deposit says of its status.
+
 What follows it today, and what does not:
 
 - **The escrow import follows it.** Every registrar with a domain that uses a
-  name gets its own host of that name. The deposit's host under a domain goes
-  to that domain's sponsor. The gate refuses a link to another sponsor's host,
+  name gets its own host of that name, and no other host is imported. A
+  registrar's host under another registrar's domain is imported without
+  addresses. After linking, every host a domain of the TLD uses is marked
+  linked, and in-bailiwick when it has addresses and is a nameserver of the
+  domain one label above it, so that an imported domain gets its glue. The
+  gate refuses a link to another sponsor's host, a staged host nobody uses,
   and a host with addresses and no superordinate domain
-  (`internal/application/activities/escrow_import_hosts.go`).
+  (`internal/application/activities/escrow_import_hosts.go`,
+  `DirectDBImporter.ReconcileHostFlags`).
 - **Glue selection already has this shape.** `hosts.in_bailiwick` is set when
   a host is a nameserver of the domain one label above it
-  (`Domain.AddHost`, `recomputeHostLinks`), and `GetActiveDomainGlue` reads
-  only hosts that have it. It is not yet a guarantee: the escrow import does
-  not set the flag, so imported hosts publish no glue at all; the query
-  returns a flagged host's addresses once per domain that uses it, and
-  through any of those domains, not only the one above it; and a host two
-  labels below its domain never gets the flag. Zone production
+  (`Domain.AddHost`, `recomputeHostLinks`, and now the import), and
+  `GetActiveDomainGlue` reads only hosts that have it. It is not yet a
+  guarantee: the query returns a flagged host's addresses once per domain
+  that uses it, and through any of those domains, not only the one above it;
+  and a host two labels below its domain never gets the flag. Zone production
   ([ADR 0003](0003-dns-zone-production-and-publication.md)) has to settle
-  these before a zone is published from imported data.
+  these before a zone is published.
 - **The transfer still keeps the link** to a host under another domain of the
   registry (`entities.TransferResolution`), as decided on 2026-10-22. Under
   this amendment it should give the gaining registrar its own host instead.
   Not changed yet.
 - **EPP still refuses a host under another registrar's domain**, created or
-  renamed into it, with or without addresses (`EPPHostService`, RST epp-25 to
-  epp-27), and still refuses to rename a host other sponsors' domains use
-  (RST epp-23). Those answers are what RST tests and they are unchanged, so
-  this amendment breaks none of them. It leaves an asymmetry: the import, and
-  later the transfer, give a registrar a host object that the registrar could
-  not create itself, and cannot create again once it deletes it. Whether a
-  registrar may create an address-less host under another registrar's domain
-  is the open question; it must be answered against RST epp-25 to epp-27
-  before EPP is changed.
+  renamed into it, with or without addresses (`EPPHostService`), and still
+  refuses to rename a host other sponsors' domains use (RST epp-23). That has
+  to stay. RST epp-25 requires a create with addresses to be refused, and
+  says of a create without addresses that, if it succeeds, the host must be
+  sponsored by the superordinate domain's sponsor, which a registrar's own
+  host is not; epp-26 and epp-27 pass on the same refusal. So with hosts per
+  registrar the only answer that passes is the refusal, and this amendment
+  breaks none of those cases. The consequence is deliberate and has to be
+  known: a registrar can use a nameserver under another registrar's domain
+  only through a host an import or a transfer gave it. It can keep, use and
+  delete that host; it cannot create it, and cannot create it again once it
+  is deleted. EPP also still lets the holder add addresses to such a host
+  (`<update>`); they would not be glue, and the amendment says it should
+  hold none.
 
 ## Action Items
 
@@ -390,6 +409,6 @@ What follows it today, and what does not:
 4. [ ] Decide operator ↔ registrar cross-visibility policy when a second tenant
        exists on either side.
 5. [ ] One host model (amendment of 2026-12-24): give the gaining registrar its
-       own host of a nameserver under another domain on transfer; decide
-       whether EPP lets a registrar create an address-less host under another
-       registrar's domain; make glue selection a guarantee in zone production.
+       own host of a nameserver under another domain on transfer; refuse
+       addresses on a registrar's host under another registrar's domain in
+       EPP `<update>`; make glue selection a guarantee in zone production.

@@ -131,6 +131,31 @@ func TestLinkDomainHosts_LinksEachDomainToItsSponsorsHost(t *testing.T) {
 	// Linking again adds nothing.
 	_, inserted = link()
 	require.Zero(t, inserted)
+
+	// The flags follow the links. Only a host with addresses that is a
+	// nameserver of the domain directly above it is in-bailiwick, and so the
+	// only one zone production takes glue from: rar-one's ns1.a.paco. Other
+	// registrars' hosts of that name are not, and neither is one without
+	// addresses.
+	require.NoError(t, db.Exec(`INSERT INTO host_addresses (host_ro_id, address, version) VALUES (710006, '192.0.2.1', 4), (710007, '192.0.2.1', 4)`).Error)
+	flagged, err := imp.ReconcileHostFlags(ctx, "paco")
+	require.NoError(t, err)
+	require.Equal(t, int64(8), flagged, "every host a domain of the TLD uses")
+	require.Equal(t, []string{
+		"ns.shared.test|catchall|linked",
+		"ns.shared.test|rar-one|linked",
+		"ns.shared.test|rar-three|linked",
+		"ns.shared.test|rar-two|linked",
+		"ns.single.test|catchall|linked",
+		"ns1.a.paco|catchall|linked",
+		"ns1.a.paco|rar-one|linked|in-bailiwick",
+		"ns1.a.paco|rar-two|linked",
+	}, storedKeys(t, db, `
+		SELECT name || '|' || cl_id || CASE WHEN linked THEN '|linked' ELSE '' END || CASE WHEN in_bailiwick THEN '|in-bailiwick' ELSE '' END
+		FROM hosts WHERE ro_id BETWEEN 710000 AND 710099`))
+	flagged, err = imp.ReconcileHostFlags(ctx, "paco")
+	require.NoError(t, err)
+	require.Zero(t, flagged, "a second time changes nothing")
 }
 
 // Two linkers on one shared pool, and a linker whose batches outnumber the
