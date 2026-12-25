@@ -248,7 +248,10 @@ func newTestBatchDomainService(
 ) *DomainService {
 	idgen, _ := snowflakeidgenerator.NewIDGenerator()
 	roidSvc := NewRoidService(idgen, "TEST")
-	return NewDomainService(domRepo, hostRepo, *roidSvc, nndnRepo, tldRepo, phaseRepo, premiumRepo, fxRepo, rarRepo, eventPub, passThroughTx{})
+	svc := NewDomainService(domRepo, hostRepo, *roidSvc, nndnRepo, tldRepo, phaseRepo, premiumRepo, fxRepo, rarRepo, eventPub, passThroughTx{})
+	// A purge needs somewhere to write its tombstone.
+	svc.SetTombstoneRepo(NewMockTombstoneRepository())
+	return svc
 }
 
 func (m *mockTLDRepository) GetByNameForOperator(ctx context.Context, scope entities.OperatorID, name string) (*entities.TLD, error) {
