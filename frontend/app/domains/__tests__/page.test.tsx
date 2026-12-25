@@ -84,7 +84,7 @@ describe('DomainsPage', () => {
   it('uses name_like for fuzzy search by default', async () => {
     render(<DomainsPage />, { wrapper: createWrapper() });
 
-    const input = screen.getByPlaceholderText('Search domains...');
+    const input = screen.getByRole('searchbox', { name: 'Search domains' });
     fireEvent.change(input, { target: { value: 'foo' } });
 
     await waitFor(() => {
@@ -96,7 +96,7 @@ describe('DomainsPage', () => {
   it('switches to name_equals when Exact match is checked', async () => {
     render(<DomainsPage />, { wrapper: createWrapper() });
 
-    const input = screen.getByPlaceholderText('Search domains...');
+    const input = screen.getByRole('searchbox', { name: 'Search domains' });
     fireEvent.change(input, { target: { value: 'bar.example' } });
     const toggle = screen.getByLabelText('Exact match');
     fireEvent.click(toggle);
@@ -110,11 +110,8 @@ describe('DomainsPage', () => {
   it('applies clid_equals filter when selecting a registrar', async () => {
     render(<DomainsPage />, { wrapper: createWrapper() });
 
-    // Open Registrar combobox
-    const combos = screen.getAllByRole('combobox');
-    fireEvent.click(combos[0]);
-    // Select the option
-    fireEvent.click(screen.getByRole('button', { name: /Example Registrar \(REG1\)/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Registrar: All' }));
+    fireEvent.click(screen.getByRole('option', { name: /Example Registrar/ }));
 
     await waitFor(() => {
       expect(lastParams?.clid_equals).toBe('REG1');
@@ -124,21 +121,109 @@ describe('DomainsPage', () => {
   it('applies tld_equals filter when selecting a TLD', async () => {
     render(<DomainsPage />, { wrapper: createWrapper() });
 
-    // Open TLD combobox
-    const combos = screen.getAllByRole('combobox');
-    fireEvent.click(combos[1]);
-    // Select the option
-    fireEvent.click(screen.getByRole('button', { name: /^example$/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'TLD: All' }));
+    fireEvent.click(screen.getByRole('option', { name: '.example' }));
 
     await waitFor(() => {
       expect(lastParams?.tld_equals).toBe('example');
     });
   });
 
+  it('narrows a long selector as its search field is typed in', () => {
+    vi.mocked(registrarHooks.useRegistrars).mockReturnValue({
+      data: { Data: [{ ClID: 'REG1', Name: 'Example Registrar' }, { ClID: 'OTHER', Name: 'Other Co' }] },
+      isLoading: false,
+    } as any);
+    render(<DomainsPage />, { wrapper: createWrapper() });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Registrar: All' }));
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Search Registrar' }), { target: { value: 'other' } });
+
+    expect(screen.getByRole('option', { name: /Other Co/ })).toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: /Example Registrar/ })).not.toBeInTheDocument();
+  });
+
+  it('keeps the date and RoID ranges behind a toggle and sends them', async () => {
+    render(<DomainsPage />, { wrapper: createWrapper() });
+
+    expect(screen.queryByLabelText('Created after')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Dates and RoID' }));
+    fireEvent.change(screen.getByLabelText('Created after'), { target: { value: '2025-01-02' } });
+    fireEvent.change(screen.getByLabelText('RoID less than'), { target: { value: '900' } });
+
+    await waitFor(() => {
+      expect(lastParams?.created_after).toBe('2025-01-02T00:00:00Z');
+      expect(lastParams?.roid_less_than).toBe('900');
+    });
+  });
+
+  it('shows statuses and only the grace periods still running', () => {
+    vi.mocked(domainHooks.useDomains).mockReturnValue({
+      data: {
+        Data: [
+          {
+            Name: 'held.test',
+            TLDName: 'test',
+            ClID: 'REG1',
+            Status: { ServerHold: true, OK: false },
+            RGPStatus: { addPeriodEnd: '2999-01-01T00:00:00Z', renewPeriodEnd: '2001-01-01T00:00:00Z' },
+          },
+        ],
+        Meta: {},
+      },
+      isLoading: false,
+      error: null,
+    } as any);
+    render(<DomainsPage />, { wrapper: createWrapper() });
+
+    expect(screen.getByText('Server Hold')).toBeInTheDocument();
+    expect(screen.queryByText('OK')).not.toBeInTheDocument();
+    expect(screen.getByText('Add GP')).toBeInTheDocument();
+    expect(screen.queryByText('Renew GP')).not.toBeInTheDocument();
+  });
+
+  it('pages forward and back, and offers no Next on a short page', async () => {
+    const full = Array.from({ length: 50 }, (_, i) => ({ Name: `d${i}.test`, TLDName: 'test', ClID: 'REG1' }));
+    vi.mocked(domainHooks.useDomains).mockImplementation((params?: any) => {
+      lastParams = params;
+      return {
+        data: params?.cursor
+          ? { Data: [{ Name: 'last.test', TLDName: 'test', ClID: 'REG1' }], Meta: { PageCursor: 'c2' } }
+          : { Data: full, Meta: { PageCursor: 'c1' } },
+        isLoading: false,
+        error: null,
+      } as any;
+    });
+    render(<DomainsPage />, { wrapper: createWrapper() });
+
+    expect(screen.getByRole('button', { name: 'Previous' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+
+    await waitFor(() => expect(lastParams?.cursor).toBe('c1'));
+    expect(screen.getByText('last.test')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Previous' }));
+    await waitFor(() => expect(lastParams?.cursor).toBeUndefined());
+  });
+
+  it('says why when the list could not be read', () => {
+    vi.mocked(domainHooks.useDomains).mockReturnValue({
+      data: undefined,
+      isLoading: false,
+      error: new Error('forbidden'),
+      refetch: vi.fn(),
+    } as any);
+    render(<DomainsPage />, { wrapper: createWrapper() });
+
+    expect(screen.getByRole('alert')).toHaveTextContent('The domain list could not be shown.');
+    expect(screen.getByRole('alert')).toHaveTextContent('forbidden');
+  });
+
   it('syncs filters to the URL via router.replace', async () => {
     render(<DomainsPage />, { wrapper: createWrapper() });
 
-    const input = screen.getByPlaceholderText('Search domains...');
+    const input = screen.getByRole('searchbox', { name: 'Search domains' });
     fireEvent.change(input, { target: { value: 'syncme' } });
 
     // Toggling exact match triggers an immediate URL update
@@ -162,11 +247,11 @@ describe('DomainsPage', () => {
     render(<DomainsPage />, { wrapper: createWrapper() });
 
     // set something first
-    const input = screen.getByPlaceholderText('Search domains...');
+    const input = screen.getByRole('searchbox', { name: 'Search domains' });
     fireEvent.change(input, { target: { value: 'clearme' } });
 
     // click Reset
-    const resetBtn = screen.getByRole('button', { name: /Reset filters/i });
+    const resetBtn = screen.getByRole('button', { name: 'Reset' });
     fireEvent.click(resetBtn);
 
     await waitFor(() => {

@@ -36,7 +36,7 @@ import { downloadCSV } from "@/lib/portfolio/table";
 import { IANARegistrarStatus, type IANARegistrar, type IANARegistrarListParams } from "@/lib/types/registrar";
 import { cn } from "@/lib/utils";
 import { IANA_REGISTRARS_SOURCE, isShrunkListRefusal, referenceErrorMessage } from "@/lib/utils/reference";
-import { DotText, ListFooter, Pager, csvCell, dash, rowLink, textAction, type DotTone } from "./listParts";
+import { DotText, ListFooter, Pager, csvCell, dash, rowLink, textAction, type DotTone } from "@/components/editorial/listParts";
 
 const PAGE_SIZE = 50;
 const IANA_REGISTRY_URL = "https://www.iana.org/assignments/registrar-ids/registrar-ids.xhtml";

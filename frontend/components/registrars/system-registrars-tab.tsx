@@ -36,7 +36,7 @@ import {
 } from "@/lib/types/registrar";
 import { cn } from "@/lib/utils";
 import { RegistrarConnectionText } from "./RegistrarConnectionBadge";
-import { csvCell, dash, textAction } from "./listParts";
+import { csvCell, dash, textAction } from "@/components/editorial/listParts";
 import { FAMILY_FILTER_ALL, FAMILY_FILTER_NONE } from "./RegistrarSearchFilters";
 
 const PAGE_SIZE = 50;

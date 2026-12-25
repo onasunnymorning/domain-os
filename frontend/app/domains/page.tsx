@@ -1,87 +1,203 @@
+/**
+ * The domains list: every domain in the registry, a page at a time, drawn as
+ * type over the backdrop. The name leads each row; the filters are kept in the
+ * address, so a filtered list can be linked to.
+ */
+
 "use client";
 
-import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import { Suspense, useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { formatDistanceToNow } from "date-fns";
+import { Download, Plus, SlidersHorizontal, X } from "lucide-react";
 import { DashboardLayout } from "@/components/layout/DashboardLayout";
 import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
-import { Checkbox } from "@/components/ui/checkbox";
-import { Button } from "@/components/ui/button";
+  DataRefusal,
+  EditorialTable,
+  FilterBar,
+  InlineSearch,
+  InlineSelect,
+  PageBar,
+  Pinned,
+  PinnedRegion,
+  type EditorialColumn,
+  type InlineOption,
+} from "@/components/editorial";
 import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
-import { Badge } from "@/components/ui/badge";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { Tooltip, TooltipTrigger, TooltipContent, TooltipProvider } from "@/components/ui/tooltip";
-import { ScrollArea } from "@/components/ui/scroll-area";
+  DotText,
+  ListFooter,
+  Pager,
+  csvCell,
+  dash,
+  rowLink,
+  textAction,
+  type DotTone,
+} from "@/components/editorial/listParts";
+import { WorkflowShortcuts } from "@/components/shared/WorkflowShortcuts";
+import { CopyButton } from "@/components/ui/copy-button";
+import { getDomains } from "@/lib/api/domains";
+import { STATUS_LABELS, STATUS_DESCRIPTIONS, RGP_LABELS, RGP_DESCRIPTIONS } from "@/lib/constants/domainStatus";
+import { useDebounce } from "@/lib/hooks/useDebounce";
 import { useDomains, useDomainCount } from "@/lib/hooks/useDomains";
 import { useRegistrars } from "@/lib/hooks/useRegistrars";
+import { useSearchShortcut } from "@/lib/hooks/useSearchShortcut";
 import { useTLDs } from "@/lib/hooks/useTLDs";
-import { DomainListParams } from "@/lib/types/domain";
-import { useDebounce } from "@/lib/hooks/useDebounce";
-import { Server, Search, ChevronDown, ChevronLeft, ChevronRight, HelpCircle, Eraser, SlidersHorizontal, X, Download } from "lucide-react";
-import { getDomains } from "@/lib/api/domains";
-import { WorkflowShortcuts } from "@/components/shared/WorkflowShortcuts";
-import { Skeleton } from "@/components/ui/skeleton";
-import { Switch } from "@/components/ui/switch";
-import Link from "next/link";
-import { CopyButton } from "@/components/ui/copy-button";
+import { formatCount } from "@/lib/portfolio/format";
+import { downloadCSV } from "@/lib/portfolio/table";
+import type { DomainListItem, DomainListParams } from "@/lib/types/domain";
+import { cn } from "@/lib/utils";
+import { formatCompactNumber } from "@/lib/utils/numberUtils";
 
-// Shared labels and help text
-import { STATUS_LABELS, STATUS_DESCRIPTIONS, RGP_LABELS, RGP_DESCRIPTIONS } from "@/lib/constants/domainStatus";
+const PAGE_SIZE = 50;
+const ALL = "all";
 
-// ---------------------------------------------------------------------------
-// Badge color helpers for status and grace period badges
-// ---------------------------------------------------------------------------
-
-function getStatusBadgeColor(key: string): string {
-  if (key === 'OK') return 'border-success/40 text-success bg-success/10';
-  if (key === 'Inactive') return 'border-border text-muted-foreground bg-muted';
-  if (key.includes('Hold')) return 'border-destructive/40 text-destructive bg-destructive/10';
-  if (key.startsWith('Pending')) return 'border-warning/40 text-warning bg-warning/10';
-  if (key.includes('Prohibited')) return 'border-info/40 text-info bg-info/10';
-  return 'border-muted-foreground/30 text-muted-foreground';
+interface Filters {
+  name: string;
+  exact: boolean;
+  clid: string;
+  tld: string;
+  roidMin: string;
+  roidMax: string;
+  createdAfter: string;
+  createdBefore: string;
+  expiresAfter: string;
+  expiresBefore: string;
 }
 
-function getRGPBadgeColor(key: string): string {
-  switch (key) {
-    case 'addPeriodEnd': return 'bg-info/15 text-info border border-info/30';
-    case 'autoRenewPeriodEnd': return 'bg-success/15 text-success border border-success/30';
-    case 'renewPeriodEnd': return 'bg-info/15 text-info border border-info/30';
-    case 'transferLockPeriodEnd': return 'bg-primary/15 text-primary border border-primary/30';
-    case 'redemptionPeriodEnd': return 'bg-primary/15 text-primary border border-primary/30';
-    case 'purgeDate': return 'bg-destructive/15 text-destructive border border-destructive/30';
-    default: return '';
+/** The list parameters a set of filters asks for, shared by the page and the export. */
+function listParams(f: Filters): DomainListParams {
+  const p: DomainListParams = {};
+  const q = f.name.trim();
+  if (q) {
+    if (f.exact) p.name_equals = q;
+    else p.name_like = q;
   }
+  if (f.clid !== ALL) p.clid_equals = f.clid;
+  if (f.tld !== ALL) p.tld_equals = f.tld;
+  if (f.roidMin) p.roid_greater_than = f.roidMin;
+  if (f.roidMax) p.roid_less_than = f.roidMax;
+  if (f.createdAfter) p.created_after = `${f.createdAfter}T00:00:00Z`;
+  if (f.createdBefore) p.created_before = `${f.createdBefore}T23:59:59Z`;
+  if (f.expiresAfter) p.expires_after = `${f.expiresAfter}T00:00:00Z`;
+  if (f.expiresBefore) p.expires_before = `${f.expiresBefore}T23:59:59Z`;
+  return p;
 }
 
+/** The statuses a domain has, by their key. */
+function statusKeys(d: DomainListItem): string[] {
+  return Object.entries(d.Status ?? {})
+    .filter(([, on]) => Boolean(on))
+    .map(([key]) => key);
+}
+
+/** The grace periods and deadlines of a domain that have not passed yet. */
+function activeGraceKeys(d: DomainListItem): string[] {
+  const rgp = (d.RGPStatus ?? {}) as Record<string, string | undefined>;
+  const now = Date.now();
+  return Object.keys(RGP_LABELS).filter((key) => {
+    const at = rgp[key] ? new Date(rgp[key] as string).getTime() : NaN;
+    return Number.isFinite(at) && at > now;
+  });
+}
+
+function statusLabel(key: string): string {
+  return STATUS_LABELS[key] || key.replace(/([a-z])([A-Z])/g, "$1 $2");
+}
+
+function statusTone(key: string): DotTone {
+  if (key === "OK") return "ok";
+  if (key.includes("Hold")) return "danger";
+  if (key.startsWith("Pending")) return "warning";
+  return "muted";
+}
+
+function toCSV(domains: DomainListItem[]): string {
+  const headers = ["Domain Name", "TLD", "Registrar (ClID)", "Created At", "Expiry Date", "Status", "Grace periods"];
+  const rows = domains.map((d) => [
+    d.Name,
+    d.TLDName,
+    d.ClID,
+    d.CreatedAt || "",
+    d.ExpiryDate || "",
+    statusKeys(d).map(statusLabel).join("; "),
+    activeGraceKeys(d)
+      .map((key) => RGP_LABELS[key])
+      .join("; "),
+  ]);
+  return [headers.join(","), ...rows.map((row) => row.map(csvCell).join(","))].join("\n");
+}
+
+function ago(date?: string) {
+  return date ? formatDistanceToNow(new Date(date), { addSuffix: true }) : dash;
+}
+
+const fieldLabel = "inline-flex items-center gap-1.5 text-muted-foreground/70";
+const fieldInput =
+  "border-b border-transparent bg-transparent pb-0.5 font-mono text-mono-md text-foreground outline-none transition-colors duration-(--duration-state-change) placeholder:font-sans placeholder:text-sm placeholder:text-muted-foreground/70 focus:border-primary";
+
+/** Two ends of a range, written as "Created: … to …". */
+function Range({
+  label,
+  type,
+  from,
+  to,
+  onFrom,
+  onTo,
+  fromLabel,
+  toLabel,
+}: {
+  label: string;
+  type: "date" | "text";
+  from: string;
+  to: string;
+  onFrom: (v: string) => void;
+  onTo: (v: string) => void;
+  fromLabel: string;
+  toLabel: string;
+}) {
+  const width = type === "date" ? "w-32" : "w-24";
+  return (
+    <span className={fieldLabel}>
+      {label}:
+      <input
+        type={type}
+        value={from}
+        onChange={(e) => onFrom(e.target.value)}
+        aria-label={fromLabel}
+        title={fromLabel}
+        placeholder={type === "text" ? "any" : undefined}
+        className={cn(fieldInput, width)}
+      />
+      to
+      <input
+        type={type}
+        value={to}
+        onChange={(e) => onTo(e.target.value)}
+        aria-label={toLabel}
+        title={toLabel}
+        placeholder={type === "text" ? "any" : undefined}
+        className={cn(fieldInput, width)}
+      />
+    </span>
+  );
+}
 
 export default function DomainsPage() {
   return (
-    <Suspense fallback={<div />}> 
-      <DomainsPageInner />
-    </Suspense>
+    <DashboardLayout>
+      <Suspense fallback={null}>
+        <DomainsPageInner />
+      </Suspense>
+    </DashboardLayout>
   );
 }
 
 function DomainsPageInner() {
-  // Routing & query syncing
   const router = useRouter();
   const pathname = usePathname();
   const urlSearch = useSearchParams();
-  // Search and filters
+
   const [nameQuery, setNameQuery] = useState(() => urlSearch.get("q") || "");
   const debouncedName = useDebounce(nameQuery, 300);
   const [exactMatch, setExactMatch] = useState(() => {
@@ -92,94 +208,38 @@ function DomainsPageInner() {
     }
     return false;
   });
-
   useEffect(() => {
     if (typeof window !== "undefined") {
       sessionStorage.setItem("domainExactMatch", exactMatch ? "1" : "0");
     }
   }, [exactMatch]);
 
-  const [clidFilter, setClidFilter] = useState<string | undefined>(() => urlSearch.get("clid") || undefined);
-  const [tldFilter, setTldFilter] = useState<string | undefined>(() => urlSearch.get("tld") || undefined);
-  const [showAdvanced, setShowAdvanced] = useState(false);
+  const [clidFilter, setClidFilter] = useState(() => urlSearch.get("clid") || ALL);
+  const [tldFilter, setTldFilter] = useState(() => urlSearch.get("tld") || ALL);
   const [roidMin, setRoidMin] = useState(() => urlSearch.get("roidMin") || "");
   const [roidMax, setRoidMax] = useState(() => urlSearch.get("roidMax") || "");
   const [createdAfter, setCreatedAfter] = useState(() => urlSearch.get("createdAfter") || "");
   const [createdBefore, setCreatedBefore] = useState(() => urlSearch.get("createdBefore") || "");
   const [expiresAfter, setExpiresAfter] = useState(() => urlSearch.get("expiresAfter") || "");
   const [expiresBefore, setExpiresBefore] = useState(() => urlSearch.get("expiresBefore") || "");
-  const [pageSize] = useState(50);
+  const ranged = Boolean(roidMin || roidMax || createdAfter || createdBefore || expiresAfter || expiresBefore);
+  // A link that carries a date or RoID range opens with those fields showing.
+  const [showMore, setShowMore] = useState(ranged);
   const [cursor, setCursor] = useState<string | undefined>(undefined);
   const [cursorStack, setCursorStack] = useState<string[]>([]);
   const [exporting, setExporting] = useState(false);
 
-  const handleExportCSV = async () => {
-    setExporting(true);
-    try {
-      // 1. Fetch filtered domains (large page size, matching current filters)
-      const exportParams: DomainListParams = {
-        pagesize: 10000,
-      };
-      const q = (debouncedName || "").trim();
-      if (q) {
-        if (exactMatch) {
-          exportParams.name_equals = q;
-        } else {
-          exportParams.name_like = q;
-        }
-      }
-      if (clidFilter) exportParams.clid_equals = clidFilter;
-      if (tldFilter) exportParams.tld_equals = tldFilter;
-      if (roidMin) exportParams.roid_greater_than = roidMin;
-      if (roidMax) exportParams.roid_less_than = roidMax;
-      if (createdAfter) exportParams.created_after = `${createdAfter}T00:00:00Z`;
-      if (createdBefore) exportParams.created_before = `${createdBefore}T23:59:59Z`;
-      if (expiresAfter) exportParams.expires_after = `${expiresAfter}T00:00:00Z`;
-      if (expiresBefore) exportParams.expires_before = `${expiresBefore}T23:59:59Z`;
+  // "/" anywhere on the page puts the caret in the search field.
+  const searchRef = useRef<HTMLDivElement>(null);
+  useSearchShortcut(searchRef);
 
-      const res = await getDomains(exportParams);
-      const domains = res.Data || [];
-
-      // 2. Generate CSV content
-      const headers = ['Domain Name', 'TLD', 'Registrar (ClID)', 'Created At', 'Expiry Date', 'Status', 'RGP Status'];
-      const rows = domains.map(d => [
-        d.Name,
-        d.TLDName,
-        d.ClID,
-        d.CreatedAt || '',
-        d.ExpiryDate || '',
-        d.Status || '',
-        d.RGPStatus || ''
-      ]);
-
-      const csvContent = [
-        headers.join(','),
-        ...rows.map(row => row.map(val => `"${String(val).replace(/"/g, '""')}"`).join(','))
-      ].join('\n');
-
-      // 3. Trigger download
-      const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.setAttribute('href', url);
-      link.setAttribute('download', `domains_export.csv`);
-      link.style.visibility = 'hidden';
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-    } catch (err) {
-      console.error('Failed to export domains CSV:', err);
-    } finally {
-      setExporting(false);
-    }
-  };
-
+  // The address follows the filters; replaced, so typing stacks no history.
   useEffect(() => {
     const sp = new URLSearchParams();
     if (nameQuery) sp.set("q", nameQuery);
     if (exactMatch) sp.set("exact", "1");
-    if (clidFilter) sp.set("clid", clidFilter);
-    if (tldFilter) sp.set("tld", tldFilter);
+    if (clidFilter !== ALL) sp.set("clid", clidFilter);
+    if (tldFilter !== ALL) sp.set("tld", tldFilter);
     if (roidMin) sp.set("roidMin", roidMin);
     if (roidMax) sp.set("roidMax", roidMax);
     if (createdAfter) sp.set("createdAfter", createdAfter);
@@ -187,592 +247,369 @@ function DomainsPageInner() {
     if (expiresAfter) sp.set("expiresAfter", expiresAfter);
     if (expiresBefore) sp.set("expiresBefore", expiresBefore);
     const q = sp.toString();
-    // Replace to avoid stacking history entries while typing/filtering
     router.replace(`${pathname}${q ? `?${q}` : ""}`, { scroll: false });
   }, [nameQuery, exactMatch, clidFilter, tldFilter, roidMin, roidMax, createdAfter, createdBefore, expiresAfter, expiresBefore, pathname, router]);
 
-  // Build domain query params
-  const params: DomainListParams = useMemo(() => {
-    const p: DomainListParams = { pagesize: pageSize, cursor };
-    const q = (debouncedName || "").trim();
-    if (q) {
-      if (exactMatch) {
-        p.name_equals = q;
-      } else {
-        p.name_like = q;
-      }
-    }
-    if (clidFilter) p.clid_equals = clidFilter;
-    if (tldFilter) p.tld_equals = tldFilter;
-    if (roidMin) p.roid_greater_than = roidMin;
-    if (roidMax) p.roid_less_than = roidMax;
-    if (createdAfter) p.created_after = `${createdAfter}T00:00:00Z`;
-    if (createdBefore) p.created_before = `${createdBefore}T23:59:59Z`;
-    if (expiresAfter) p.expires_after = `${expiresAfter}T00:00:00Z`;
-    if (expiresBefore) p.expires_before = `${expiresBefore}T23:59:59Z`;
-    return p;
-  }, [pageSize, cursor, debouncedName, exactMatch, clidFilter, tldFilter, roidMin, roidMax, createdAfter, createdBefore, expiresAfter, expiresBefore]);
+  const filters: Filters = useMemo(
+    () => ({
+      name: debouncedName || "",
+      exact: exactMatch,
+      clid: clidFilter,
+      tld: tldFilter,
+      roidMin,
+      roidMax,
+      createdAfter,
+      createdBefore,
+      expiresAfter,
+      expiresBefore,
+    }),
+    [debouncedName, exactMatch, clidFilter, tldFilter, roidMin, roidMax, createdAfter, createdBefore, expiresAfter, expiresBefore]
+  );
 
-  // Data queries
-  const { data, isLoading, error } = useDomains(params);
+  const params: DomainListParams = useMemo(
+    () => ({ pagesize: PAGE_SIZE, cursor, ...listParams(filters) }),
+    [cursor, filters]
+  );
+
+  // The page on screen stays, dimmed, while the next one is fetched.
+  const { data, isLoading, isPlaceholderData, error, refetch } = useDomains(params, { keepPrevious: true });
+  const turning = Boolean(isPlaceholderData);
   const { data: countData } = useDomainCount();
   const { data: registrarData } = useRegistrars({ pagesize: 200 });
   const { data: tldData } = useTLDs({ pagesize: 200 });
 
+  // A changed filter starts again from the first page.
   useEffect(() => {
     setCursor(undefined);
     setCursorStack([]);
-  }, [debouncedName, exactMatch, clidFilter, tldFilter, roidMin, roidMax, createdAfter, createdBefore, expiresAfter, expiresBefore]);
+  }, [filters]);
 
-  // Derived option lists
-  const registrarOptions = (registrarData?.Data ?? []).map((r) => ({
-    value: r.ClID,
-    label: r.Name ? `${r.Name} (${r.ClID})` : r.ClID,
-    nameTerm: r.Name ? r.Name : r.ClID,
-  }));
-  const tldOptions = (tldData?.Data ?? []).map((t) => ({ value: t.Name, label: t.Name }));
+  const rows = data?.Data ?? [];
+  const nextCursor = data?.Meta?.PageCursor;
+  const filtered = nameQuery !== "" || clidFilter !== ALL || tldFilter !== ALL || ranged;
 
-  // Simple client-side search text for dropdowns
-  const [clidSearch, setClidSearch] = useState("");
-  const [tldSearch, setTldSearch] = useState("");
+  const registrarOptions: InlineOption<string>[] = [
+    { value: ALL, label: "All" },
+    ...(registrarData?.Data ?? []).map((r) => ({ value: r.ClID, label: r.Name || r.ClID, hint: r.Name ? r.ClID : undefined })),
+  ];
+  // A registrar or TLD named in the address is offered even when it is past
+  // the first 200 the selectors list.
+  if (clidFilter !== ALL && !registrarOptions.some((o) => o.value === clidFilter)) {
+    registrarOptions.push({ value: clidFilter, label: clidFilter });
+  }
+  const tldOptions: InlineOption<string>[] = [
+    { value: ALL, label: "All" },
+    ...(tldData?.Data ?? []).map((t) => ({ value: t.Name, label: `.${t.Name}` })),
+  ];
+  if (tldFilter !== ALL && !tldOptions.some((o) => o.value === tldFilter)) {
+    tldOptions.push({ value: tldFilter, label: `.${tldFilter}` });
+  }
 
-  const filteredRegistrarOptions = registrarOptions.filter((o) => {
-    if (!clidSearch) return true;
-    const term = clidSearch.toLowerCase();
-    return o.value.toLowerCase().includes(term) || o.nameTerm.toLowerCase().includes(term);
-  });
-  const filteredTldOptions = tldOptions.filter((o) =>
-    o.label.toLowerCase().includes(tldSearch.toLowerCase())
-  );
-
-  const PaginationButtons = () => (
-    <div className="flex items-center gap-2">
-      <Button
-        variant="outline"
-        size="sm"
-        onClick={() => {
-          if (cursorStack.length > 0) {
-            const prev = [...cursorStack];
-            const c = prev.pop();
-            setCursorStack(prev);
-            setCursor(c);
-          }
-        }}
-        disabled={isLoading || cursorStack.length === 0}
-      >
-        <ChevronLeft className="h-4 w-4" /> Previous
-      </Button>
-      <Button
-        variant="outline"
-        size="sm"
-        onClick={() => {
-          const nextCursor = data?.Meta?.PageCursor;
-          if (nextCursor) {
-            setCursorStack((s) => (cursor ? [...s, cursor] : s));
-            setCursor(nextCursor);
-          }
-        }}
-        disabled={isLoading || !data?.Meta?.PageCursor}
-      >
-        Next <ChevronRight className="h-4 w-4 ml-1" />
-      </Button>
-    </div>
-  );
-
-  const resetFilters = () => {
+  const reset = () => {
     setNameQuery("");
     setExactMatch(false);
-    setClidFilter(undefined);
-    setTldFilter(undefined);
+    setClidFilter(ALL);
+    setTldFilter(ALL);
     setRoidMin("");
     setRoidMax("");
     setCreatedAfter("");
     setCreatedBefore("");
     setExpiresAfter("");
     setExpiresBefore("");
-    setClidSearch("");
-    setTldSearch("");
-    setCursor(undefined);
-    setCursorStack([]);
-    router.replace(pathname, { scroll: false });
   };
 
-  return (
-    <DashboardLayout>
-      <div className="space-y-6">
-        {/* Header */}
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-4">
-            <h1 className="text-3xl font-bold tracking-tight flex items-center gap-2">
-              <Server className="h-8 w-8" />
-              Domains
-              {countData?.Count !== undefined && (
-                <span className="text-sm font-medium text-muted-foreground tabular-nums">
-                  {Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 1 }).format(countData.Count)}
+  const handleExportCSV = async () => {
+    setExporting(true);
+    try {
+      // The domains the filters match, not only the page shown.
+      const res = await getDomains({ pagesize: 10000, ...listParams({ ...filters, name: nameQuery }) });
+      downloadCSV("domains_export.csv", toCSV(res.Data || []));
+    } catch (err) {
+      console.error("Failed to export domains CSV:", err);
+    } finally {
+      setExporting(false);
+    }
+  };
+
+  const open = (d: DomainListItem) => router.push(`/domains/${encodeURIComponent(d.Name)}`);
+
+  const columns: EditorialColumn<DomainListItem>[] = [
+    {
+      id: "domain",
+      header: "Domain",
+      cell: (d) => (
+        <span className="group/name inline-flex items-center gap-1.5">
+          <Link
+            href={`/domains/${encodeURIComponent(d.Name)}`}
+            onClick={(e) => e.stopPropagation()}
+            className="whitespace-nowrap rounded-sm font-mono text-[15px] text-foreground hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            {d.Name}
+          </Link>
+          <CopyButton
+            value={d.Name}
+            variant="none"
+            size="none"
+            className="shrink-0 rounded p-0.5 text-muted-foreground/0 transition-colors hover:!text-foreground focus-visible:text-muted-foreground group-hover/name:text-muted-foreground"
+            iconClassName="h-3.5 w-3.5"
+            tooltip="Copy domain name"
+          />
+        </span>
+      ),
+    },
+    {
+      id: "registrar",
+      header: "Registrar",
+      cell: (d) => (
+        <Link
+          href={`/registrars/${encodeURIComponent(d.ClID)}`}
+          onClick={(e) => e.stopPropagation()}
+          title={`View registrar ${d.ClID}`}
+          className={cn(rowLink, "whitespace-nowrap font-mono text-mono-md")}
+        >
+          {d.ClID}
+        </Link>
+      ),
+    },
+    {
+      id: "created",
+      header: "Created",
+      from: "md",
+      className: "whitespace-nowrap text-muted-foreground",
+      cell: (d) => <span title={d.CreatedAt}>{ago(d.CreatedAt)}</span>,
+    },
+    {
+      id: "expires",
+      header: "Expires",
+      className: "whitespace-nowrap",
+      cell: (d) => <span title={d.ExpiryDate}>{ago(d.ExpiryDate)}</span>,
+    },
+    {
+      id: "status",
+      header: "Status",
+      cell: (d) => {
+        const keys = statusKeys(d);
+        if (keys.length === 0) return dash;
+        return (
+          <span className="flex flex-wrap gap-x-4 gap-y-1">
+            {keys.map((key) => (
+              <span key={key} className="whitespace-nowrap" title={STATUS_DESCRIPTIONS[key] || statusLabel(key)}>
+                <DotText tone={statusTone(key)}>{statusLabel(key)}</DotText>
+              </span>
+            ))}
+          </span>
+        );
+      },
+    },
+    {
+      id: "grace",
+      header: "Grace period",
+      from: "lg",
+      cell: (d) => {
+        const keys = activeGraceKeys(d);
+        if (keys.length === 0) return dash;
+        return (
+          <span className="flex flex-wrap gap-x-4 gap-y-1">
+            {keys.map((key) => {
+              const label = RGP_LABELS[key];
+              return (
+                <span
+                  key={key}
+                  title={RGP_DESCRIPTIONS[label] || label}
+                  className={cn("whitespace-nowrap", key === "purgeDate" && "text-destructive")}
+                >
+                  {label}
                 </span>
-              )}
-            </h1>
-            <WorkflowShortcuts workflowKeys={['expiry-loop', 'purge-loop', 'restore-workflow']} />
-          </div>
-          <div>
-            <Link href="/domains/create">
-              <Button>
-                Create Domain
-              </Button>
-            </Link>
-          </div>
-        </div>
+              );
+            })}
+          </span>
+        );
+      },
+    },
+  ];
 
-        {/* Filters */}
-        <Card>
-          <CardContent className="pt-6">
-            <div className="flex flex-col gap-4 md:flex-row md:items-end">
-              {/* Name search */}
-              <div className="flex-1 flex flex-col gap-2">
-                <div className="flex items-center justify-between px-1 h-6">
-                  <span className="text-sm font-medium text-muted-foreground">Domain Name</span>
-                  <div className="flex items-center gap-2">
-                    <label htmlFor="exact-match" className="text-xs text-muted-foreground cursor-pointer">
-                      Exact match
-                    </label>
-                    <Switch
-                      id="exact-match"
-                      checked={exactMatch}
-                      onCheckedChange={setExactMatch}
-                    />
-                  </div>
-                </div>
-                <div className="relative">
-                  <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-                  <Input
-                    placeholder="Search domains..."
-                    value={nameQuery}
-                    onChange={(e) => setNameQuery(e.target.value)}
-                    className="pl-9 pr-8 h-9"
-                  />
-                  {nameQuery && (
-                    <button
-                      onClick={() => setNameQuery("")}
-                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
-                      type="button"
-                    >
-                      <X className="h-4 w-4" />
-                    </button>
-                  )}
-                </div>
-              </div>
+  // The cursor says where a page starts, not how many came before it; the
+  // pages walked to get here do.
+  const first = (cursorStack.length + (cursor ? 1 : 0)) * PAGE_SIZE + 1;
+  const total = countData?.Count;
+  // A page past the first keeps its way back even when it turns out empty.
+  const paged = !error && !isLoading && (rows.length > 0 || Boolean(cursor));
 
-              {/* Registrar combobox */}
-              <div className="w-full md:w-72 flex flex-col gap-2">
-                <div className="h-6"></div> {/* Spacer to align with Search input label */}
-                <Popover>
-                  <PopoverTrigger asChild>
-                    <Button variant="outline" role="combobox" className="w-full justify-between h-9">
-                      {clidFilter ? registrarOptions.find((o) => o.value === clidFilter)?.label : "Filter by Registrar"}
-                      <ChevronDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
-                    </Button>
-                  </PopoverTrigger>
-                  <PopoverContent className="w-72 p-2" align="start">
-                    <div className="flex items-center justify-between mb-2">
-                      <span className="text-xs text-muted-foreground">Search by ClID or name</span>
-                    </div>
-                    <Input
-                      placeholder="Search registrar..."
-                      value={clidSearch}
-                      onChange={(e) => setClidSearch(e.target.value)}
-                      className="mb-2"
-                    />
-                    <ScrollArea className="h-52">
-                      <div className="space-y-1">
-                        <Button
-                          variant="ghost"
-                          className="w-full justify-start"
-                          onClick={() => setClidFilter(undefined)}
-                        >
-                          All registrars
-                        </Button>
-                        {filteredRegistrarOptions.map((opt) => (
-                          <Button
-                            key={opt.value}
-                            variant={opt.value === clidFilter ? "secondary" : "ghost"}
-                            className="w-full justify-start"
-                            onClick={() => setClidFilter(opt.value)}
-                          >
-                            {opt.label}
-                          </Button>
-                        ))}
-                        {filteredRegistrarOptions.length === 0 && (
-                          <div className="text-xs text-muted-foreground px-2 py-1">No results</div>
-                        )}
-                      </div>
-                    </ScrollArea>
-                  </PopoverContent>
-                </Popover>
-              </div>
-
-              {/* TLD combobox */}
-              <div className="w-full md:w-56 flex flex-col gap-2">
-                <div className="h-6"></div> {/* Spacer to align */}
-                <Popover>
-                  <PopoverTrigger asChild>
-                    <Button variant="outline" role="combobox" className="w-full justify-between h-9">
-                      {tldFilter || "Filter by TLD"}
-                      <ChevronDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
-                    </Button>
-                  </PopoverTrigger>
-                  <PopoverContent className="w-56 p-2" align="start">
-                    <Input
-                      placeholder="Search TLD..."
-                      value={tldSearch}
-                      onChange={(e) => setTldSearch(e.target.value)}
-                      className="mb-2"
-                    />
-                    <ScrollArea className="h-52">
-                      <div className="space-y-1">
-                        <Button
-                          variant="ghost"
-                          className="w-full justify-start"
-                          onClick={() => setTldFilter(undefined)}
-                        >
-                          All TLDs
-                        </Button>
-                        {filteredTldOptions.map((opt) => (
-                          <Button
-                            key={opt.value}
-                            variant={opt.value === tldFilter ? "secondary" : "ghost"}
-                            className="w-full justify-start"
-                            onClick={() => setTldFilter(opt.value)}
-                          >
-                            {opt.label}
-                          </Button>
-                        ))}
-                        {filteredTldOptions.length === 0 && (
-                          <div className="text-xs text-muted-foreground px-2 py-1">No results</div>
-                        )}
-                      </div>
-                    </ScrollArea>
-                  </PopoverContent>
-                </Popover>
-              </div>
-
-
-
-              {/* Reset filters */}
-              <div className="w-full md:w-auto md:ml-auto flex flex-wrap items-center gap-2">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setShowAdvanced(!showAdvanced)}
-                  className={showAdvanced ? "bg-muted h-9" : "h-9"}
-                >
-                  <SlidersHorizontal className="h-4 w-4 mr-2" />
-                  Advanced Filters
-                </Button>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={resetFilters}
-                  aria-label="Reset filters"
-                  title="Clear all filters and search"
-                  className="justify-start h-9"
-                >
-                  <Eraser className="h-4 w-4 mr-2" /> Reset filters
-                </Button>
-              </div>
-            </div>
-
-            {/* Advanced Filters */}
-            {showAdvanced && (
-              <div className="mt-4 pt-4 border-t grid grid-cols-1 md:grid-cols-3 gap-6">
-                {/* Created Range */}
-                <div className="space-y-2">
-                  <span className="text-sm font-medium text-muted-foreground">Created Date</span>
-                  <div className="flex items-center gap-2">
-                    <Input
-                      type="date"
-                      value={createdAfter}
-                      onChange={(e) => setCreatedAfter(e.target.value)}
-                      className="text-sm h-9"
-                      title="Created After"
-                    />
-                    <span className="text-sm text-muted-foreground">to</span>
-                    <Input
-                      type="date"
-                      value={createdBefore}
-                      onChange={(e) => setCreatedBefore(e.target.value)}
-                      className="text-sm h-9"
-                      title="Created Before"
-                    />
-                  </div>
-                </div>
-                
-                {/* Expires Range */}
-                <div className="space-y-2">
-                  <span className="text-sm font-medium text-muted-foreground">Expiry Date</span>
-                  <div className="flex items-center gap-2">
-                    <Input
-                      type="date"
-                      value={expiresAfter}
-                      onChange={(e) => setExpiresAfter(e.target.value)}
-                      className="text-sm h-9"
-                      title="Expires After"
-                    />
-                    <span className="text-sm text-muted-foreground">to</span>
-                    <Input
-                      type="date"
-                      value={expiresBefore}
-                      onChange={(e) => setExpiresBefore(e.target.value)}
-                      className="text-sm h-9"
-                      title="Expires Before"
-                    />
-                  </div>
-                </div>
-
-                {/* RoID Range */}
-                <div className="space-y-2">
-                  <span className="text-sm font-medium text-muted-foreground">RoID Range</span>
-                  <div className="flex items-center gap-2">
-                    <Input
-                      placeholder="Min RoID"
-                      value={roidMin}
-                      onChange={(e) => setRoidMin(e.target.value)}
-                      className="text-sm h-9"
-                    />
-                    <span className="text-sm text-muted-foreground">to</span>
-                    <Input
-                      placeholder="Max RoID"
-                      value={roidMax}
-                      onChange={(e) => setRoidMax(e.target.value)}
-                      className="text-sm h-9"
-                    />
-                  </div>
-                </div>
-              </div>
-            )}
-          </CardContent>
-        </Card>
-
-        {/* Results */}
-        <Card>
-          <CardContent className="pt-6">
-            {error && (
-              <div className="text-center py-8 text-destructive">
-                Error loading domains: {(error as any)?.message || "Unknown error"}
-              </div>
-            )}
-
-            {!error && (
+  return (
+    <>
+      <PinnedRegion className="flex flex-col gap-4">
+        <Pinned order={0}>
+          <PageBar
+            title="Domains"
+            actions={
               <>
-                {data?.Meta && data?.Data && data.Data.length > 0 && (
-                  <div className="mb-4 flex items-center justify-between">
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={handleExportCSV}
-                      disabled={exporting || (data?.Data?.length ?? 0) === 0}
-                      className="h-9 font-medium"
-                      title={
-                        (data?.Data?.length ?? 0) === 0
-                          ? "No domains to export"
-                          : exporting
-                          ? "Exporting to CSV..."
-                          : "Export filtered domain list to CSV"
-                      }
-                    >
-                      <Download className="h-4 w-4 mr-2" />
-                      {exporting ? 'Exporting...' : 'Export CSV'}
-                    </Button>
-                    <PaginationButtons />
-                  </div>
-                )}
-                <div className="rounded-md border">
-                  <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>Domain</TableHead>
-                      <TableHead className="w-40">Registrar</TableHead>
-                      <TableHead className="w-36">Created</TableHead>
-                      <TableHead className="w-40">Expires</TableHead>
-                      <TableHead className="w-[22rem]">
-                        Status
-                      </TableHead>
-                      <TableHead className="w-[22rem]">
-                        <div className="flex items-center gap-1">
-                          Grace Period
-                          <Popover>
-                            <PopoverTrigger asChild>
-                              <button aria-label="Grace period help" className="inline-flex items-center text-muted-foreground hover:text-foreground">
-                                <HelpCircle className="h-4 w-4" />
-                              </button>
-                            </PopoverTrigger>
-                            <PopoverContent className="w-80 p-3 text-sm" align="start">
-                              <div className="mb-2 font-medium">Grace periods shown only if active</div>
-                              <div className="space-y-2">
-                                {Object.values(RGP_LABELS).map((lbl) => (
-                                  <div key={lbl} className="flex items-start gap-2">
-                                    <Badge variant="secondary" className="text-xs whitespace-nowrap">{lbl}</Badge>
-                                    <span className="text-muted-foreground">{RGP_DESCRIPTIONS[lbl]}</span>
-                                  </div>
-                                ))}
-                              </div>
-                            </PopoverContent>
-                          </Popover>
-                        </div>
-                      </TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {isLoading &&
-                      Array.from({ length: 6 }).map((_, i) => (
-                        <TableRow key={i}>
-                          <TableCell>
-                            <Skeleton className="h-5 w-48" />
-                          </TableCell>
-                          <TableCell>
-                            <Skeleton className="h-5 w-24" />
-                          </TableCell>
-                          <TableCell>
-                            <Skeleton className="h-4 w-24" />
-                          </TableCell>
-                          <TableCell>
-                            <Skeleton className="h-4 w-28" />
-                          </TableCell>
-                          <TableCell>
-                            <div className="flex gap-1 flex-wrap py-1">
-                              <Skeleton className="h-5 w-14" />
-                              <Skeleton className="h-5 w-16" />
-                            </div>
-                          </TableCell>
-                          <TableCell>
-                            <div className="flex gap-1 flex-wrap py-1">
-                              <Skeleton className="h-5 w-20" />
-                            </div>
-                          </TableCell>
-                        </TableRow>
-                      ))}
-                    {!isLoading && (!data?.Data || data.Data.length === 0) && (
-                      <TableRow>
-                        <TableCell className="py-8 text-center text-muted-foreground" colSpan={6}>
-                          No domains found
-                        </TableCell>
-                      </TableRow>
-                    )}
-                    {!isLoading &&
-                      data?.Data?.map((d) => (
-                        <TableRow
-                          key={`${d.Name}-${d.ClID}`}
-                          className="cursor-pointer hover:bg-muted/50"
-                          onClick={() => router.push(`/domains/${encodeURIComponent(d.Name)}`)}
-                          role="link"
-                          tabIndex={0}
-                          onKeyDown={(e) => {
-                            if (e.key === "Enter" || e.key === " ") {
-                              e.preventDefault();
-                              router.push(`/domains/${encodeURIComponent(d.Name)}`);
-                            }
-                          }}
-                          title={`Open ${d.Name}`}
-                        >
-                        <TableCell>
-                            <div className="flex items-center gap-1.5 group/name">
-                              <Link className="hover:underline" href={`/domains/${encodeURIComponent(d.Name)}`}>
-                                <span className="text-lg font-light" style={{ fontFamily: 'var(--font-console)' }}>{d.Name}</span>
-                              </Link>
-                              <CopyButton
-                                value={d.Name}
-                                variant="none"
-                                className="shrink-0 rounded p-0.5 text-muted-foreground/0 group-hover/name:text-muted-foreground hover:!text-foreground transition-colors"
-                                iconClassName="h-3.5 w-3.5"
-                                tooltip="Copy domain name"
-                              />
-                            </div>
-                          </TableCell>
-                          <TableCell onClick={(e) => e.stopPropagation()}>
-                            <Link href={`/registrars/${encodeURIComponent(d.ClID)}`} className="inline-block">
-                              <Badge variant="outline" className="hover:underline font-medium" title={`View registrar ${d.ClID}`}>
-                                {d.ClID}
-                              </Badge>
-                            </Link>
-                          </TableCell>
-                          <TableCell className="text-sm text-muted-foreground">
-                            {d.CreatedAt ? formatDistanceToNow(new Date(d.CreatedAt), { addSuffix: true }) : "-"}
-                          </TableCell>
-                          <TableCell className="text-sm">
-                            {d.ExpiryDate ? formatDistanceToNow(new Date(d.ExpiryDate), { addSuffix: true }) : "-"}
-                          </TableCell>
-                          <TableCell>
-                            <div className="flex gap-1 flex-wrap">
-                              <TooltipProvider delayDuration={150}>
-                                {(() => {
-                                  const s: any = (d as any).Status || {};
-                                  const entries = Object.entries(s).filter(([, v]) => Boolean(v));
-                                  if (entries.length === 0) return <span className="text-muted-foreground">-</span>;
-                                  return entries.map(([k]) => {
-                                    const label = STATUS_LABELS[k] || (k === 'OK' ? 'OK' : k.replace(/([a-z])([A-Z])/g, '$1 $2'));
-                                    const desc = STATUS_DESCRIPTIONS[k] || label;
-                                    const color = getStatusBadgeColor(k);
-                                    return (
-                                      <Tooltip key={k}>
-                                        <TooltipTrigger asChild>
-                                          <Badge variant="outline" className={`text-[10px] cursor-help border ${color}`}>
-                                            {label}
-                                          </Badge>
-                                        </TooltipTrigger>
-                                        <TooltipContent side="top" align="center" className="max-w-xs text-xs">
-                                          <div className="font-semibold">{label}</div>
-                                          <div className="text-muted-foreground">{desc}</div>
-                                        </TooltipContent>
-                                      </Tooltip>
-                                    );
-                                  });
-                                })()}
-                              </TooltipProvider>
-                            </div>
-                          </TableCell>
-                          <TableCell>
-                            <div className="flex gap-1 flex-wrap">
-                              {(() => {
-                                const r: any = (d as any).RGPStatus || {};
-                                const active: { label: string; key: string }[] = [];
-                                const inFuture = (v?: string) => {
-                                  if (!v) return false;
-                                  const t = new Date(v).getTime();
-                                  return Number.isFinite(t) && t > Date.now();
-                                };
-                                if (inFuture(r.addPeriodEnd)) active.push({ label: RGP_LABELS.addPeriodEnd, key: 'addPeriodEnd' });
-                                if (inFuture(r.autoRenewPeriodEnd)) active.push({ label: RGP_LABELS.autoRenewPeriodEnd, key: 'autoRenewPeriodEnd' });
-                                if (inFuture(r.renewPeriodEnd)) active.push({ label: RGP_LABELS.renewPeriodEnd, key: 'renewPeriodEnd' });
-                                if (inFuture(r.transferLockPeriodEnd)) active.push({ label: RGP_LABELS.transferLockPeriodEnd, key: 'transferLockPeriodEnd' });
-                                if (inFuture(r.redemptionPeriodEnd)) active.push({ label: RGP_LABELS.redemptionPeriodEnd, key: 'redemptionPeriodEnd' });
-                                if (inFuture(r.purgeDate)) active.push({ label: RGP_LABELS.purgeDate, key: 'purgeDate' });
-                                if (active.length === 0) return <span className="text-muted-foreground">-</span>;
-                                return active.map(({ label, key }) => (
-                                  <Badge key={key} variant="secondary" className={`text-[10px] ${getRGPBadgeColor(key)}`} title={RGP_DESCRIPTIONS[label] || label}>
-                                    {label}
-                                  </Badge>
-                                ));
-                              })()}
-                            </div>
-                          </TableCell>
-                        </TableRow>
-                      ))}
-                  </TableBody>
-                </Table>
-              </div>
-            </>
+                <WorkflowShortcuts workflowKeys={["expiry-loop", "purge-loop", "restore-workflow"]} variant="inline" />
+                <Link
+                  href="/domains/create"
+                  className="inline-flex items-center gap-1.5 rounded-sm text-sm font-semibold text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <Plus aria-hidden="true" className="size-4" />
+                  Create domain
+                </Link>
+              </>
+            }
+          >
+            {total !== undefined && (
+              <span className="font-mono text-xs tabular-nums text-muted-foreground" title={`${formatCount(total)} domains`}>
+                {formatCompactNumber(total)}
+              </span>
             )}
+          </PageBar>
+        </Pinned>
 
-            {data?.Meta && data?.Data && data.Data.length > 0 && (
-              <div className="mt-4 flex items-center justify-between">
-                <div className="text-sm text-muted-foreground">
-                  Showing {data.Data.length} domain{data.Data.length !== 1 ? "s" : ""}
-                </div>
-                <PaginationButtons />
+        <Pinned order={1}>
+          <FilterBar label="Filter domains">
+            <div ref={searchRef}>
+              <InlineSearch label="domains" value={nameQuery} onChange={setNameQuery} shortcut="/" inset className="w-64" />
+            </div>
+            <label className="inline-flex cursor-pointer items-center gap-1.5 text-muted-foreground" title="Find only the domain with exactly this name">
+              <input
+                type="checkbox"
+                checked={exactMatch}
+                onChange={(e) => setExactMatch(e.target.checked)}
+                className="size-3.5 accent-primary"
+              />
+              Exact match
+            </label>
+            <InlineSelect
+              label="Registrar"
+              prefix="Registrar:"
+              value={clidFilter}
+              options={registrarOptions}
+              onChange={setClidFilter}
+              searchable
+            />
+            <InlineSelect label="TLD" prefix="TLD:" value={tldFilter} options={tldOptions} onChange={setTldFilter} searchable />
+            <button
+              type="button"
+              aria-expanded={showMore}
+              aria-controls="domain-range-filters"
+              onClick={() => setShowMore((v) => !v)}
+              className={cn(textAction, "gap-1.5", showMore || ranged ? "text-foreground" : "text-muted-foreground")}
+            >
+              <SlidersHorizontal aria-hidden="true" className="size-3.5" />
+              Dates and RoID
+            </button>
+            {filtered && (
+              <button type="button" onClick={reset} className={cn(textAction, "text-muted-foreground")}>
+                <X aria-hidden="true" className="size-3.5" />
+                Reset
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={handleExportCSV}
+              disabled={exporting || rows.length === 0}
+              title="Export the domains these filters match, up to 10,000"
+              className={cn(textAction, "ml-auto gap-1.5 text-muted-foreground")}
+            >
+              <Download aria-hidden="true" className="size-4" />
+              {exporting ? "Exporting…" : "Export CSV"}
+            </button>
+            {showMore && (
+              <div id="domain-range-filters" className="flex basis-full flex-wrap items-center gap-x-6 gap-y-2 pb-1 pl-3.5">
+                <Range
+                  label="Created"
+                  type="date"
+                  from={createdAfter}
+                  to={createdBefore}
+                  onFrom={setCreatedAfter}
+                  onTo={setCreatedBefore}
+                  fromLabel="Created after"
+                  toLabel="Created before"
+                />
+                <Range
+                  label="Expires"
+                  type="date"
+                  from={expiresAfter}
+                  to={expiresBefore}
+                  onFrom={setExpiresAfter}
+                  onTo={setExpiresBefore}
+                  fromLabel="Expires after"
+                  toLabel="Expires before"
+                />
+                <Range
+                  label="RoID"
+                  type="text"
+                  from={roidMin}
+                  to={roidMax}
+                  onFrom={setRoidMin}
+                  onTo={setRoidMax}
+                  fromLabel="RoID greater than"
+                  toLabel="RoID less than"
+                />
               </div>
             )}
-          </CardContent>
-        </Card>
-      </div>
-    </DashboardLayout>
+          </FilterBar>
+        </Pinned>
+
+        {error ? (
+          <DataRefusal what="The domain list" reason={error.message} onRetry={() => void refetch()} />
+        ) : (
+          <div aria-busy={turning} className={cn("transition-opacity duration-(--duration-state-change)", turning && "opacity-60")}>
+            <EditorialTable
+              caption="Domains"
+              pinnedHeader
+              columns={columns}
+              rows={rows}
+              rowKey={(d) => `${d.Name}-${d.ClID}`}
+              onRowClick={open}
+              loading={isLoading}
+              empty={
+                cursor ? (
+                  "No more domains: the page before this one was the last."
+                ) : filtered ? (
+                  <span className="flex flex-col items-center gap-2">
+                    <span className="text-foreground">No domains match these filters</span>
+                    <span>Clear one or more filters to see every domain.</span>
+                  </span>
+                ) : (
+                  "No domains found"
+                )
+              }
+            />
+          </div>
+        )}
+
+        {paged && (
+          <ListFooter
+            pager={
+              <Pager
+                busy={turning}
+                onPrevious={
+                  cursor
+                    ? () => {
+                        const prev = [...cursorStack];
+                        setCursor(prev.pop());
+                        setCursorStack(prev);
+                      }
+                    : undefined
+                }
+                onNext={
+                  nextCursor && rows.length === PAGE_SIZE
+                    ? () => {
+                        setCursorStack((s) => (cursor ? [...s, cursor] : s));
+                        setCursor(nextCursor);
+                      }
+                    : undefined
+                }
+              />
+            }
+          >
+            {rows.length > 0 && (
+              <span className="font-mono text-mono-md tabular-nums" aria-live="polite">
+                {formatCount(first)}–{formatCount(first + rows.length - 1)}
+                {!filtered && total !== undefined && ` of ${formatCount(total)}`}
+              </span>
+            )}
+          </ListFooter>
+        )}
+      </PinnedRegion>
+    </>
   );
 }

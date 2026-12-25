@@ -1,13 +1,15 @@
 "use client";
 
-import { useMutation, useQuery, useQueries, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueries, useQueryClient } from "@tanstack/react-query";
 import { createDomain, getDomains, getDomainCount, getDomainByName, getDomainDNS, updateDomain, setDropCatch, unsetDropCatch, getQuote, getDomainEvents } from "@/lib/api/domains";
 import { DomainListParams, DomainCreateRequest, QuoteRequest } from "@/lib/types/domain";
 
-export function useDomains(params?: DomainListParams) {
+export function useDomains(params?: DomainListParams, options?: { keepPrevious?: boolean }) {
   return useQuery({
     queryKey: ["domains", params],
     queryFn: () => getDomains(params),
+    // A paged list keeps the page on screen until the next one arrives.
+    placeholderData: options?.keepPrevious ? keepPreviousData : undefined,
   });
 }
 
