@@ -31,7 +31,7 @@ type DomainService struct {
 	fxRepo           repositories.FXRepository
 	rarRepo          repositories.RegistrarRepository
 	eventPublisher   repositories.EventPublisher
-	tombstoneRepo    repositories.TombstoneRepository      // optional — for domain archival
+	tombstoneRepo    repositories.TombstoneRepository      // needed to purge (SetTombstoneRepo); nil in a process that never does
 	transferRepo     repositories.DomainTransferRepository // optional — for the transfer writes (SetTransferRepo)
 	// unconnectedRepo is optional: the rules that bound auto-renewal for
 	// registrars that are not connected (SetUnconnectedRegistrarRepo).
@@ -108,9 +108,12 @@ func (s *DomainService) SetTrademarkRecordRepo(repo repositories.TrademarkRecord
 	s.trademarkRepo = repo
 }
 
-// SetTombstoneRepo sets the optional tombstone repository for domain archival.
-// This uses a setter instead of a constructor parameter to avoid breaking
-// existing call sites (API server, workers, MCP, tests, etc.).
+// SetTombstoneRepo sets where a purged domain's tombstone is written. A
+// process that purges domains needs it (the admin API and the lifecycle
+// worker): the tombstone is written in the purge's transaction, and without
+// somewhere to write it a purge is entities.ErrTombstoneNotConfigured and
+// deletes nothing. It is a setter because most processes that build a
+// DomainService never purge.
 func (s *DomainService) SetTombstoneRepo(repo repositories.TombstoneRepository) {
 	s.tombstoneRepo = repo
 }
@@ -525,20 +528,10 @@ func (s *DomainService) DeleteDomainByName(ctx context.Context, scope entities.R
 	return nil
 }
 
-// PurgeDomain deletes a domain by its name if it meets certain conditions.
-// It performs the following steps:
-//
-// 1. Retrieves the domain by its name.
-//
-// 2. Checks if the domain can be purged. (if the purge date has passed)
-//
-// 3. If the domain has associated hosts, it dissociates all hosts.
-//
-// 4. If the domain is flagged for DropCatching, it creates an NNDN record.
-//
-// 5. Deletes the domain from the repository.
-//
-// 6. Logs a lifecycle event for the domain.
+// PurgeDomain purges a domain by its name, as the last step of its
+// lifecycle: the domain must be purgeable (its purge date has passed and no
+// restore is pending). What a purge does, and that all of it commits or
+// none of it, is purge's.
 func (s *DomainService) PurgeDomain(ctx context.Context, scope entities.RegistryScope, name string) (err error) {
 	ctx, done := s.begin(ctx)
 	defer done(&err)
@@ -558,86 +551,86 @@ func (s *DomainService) PurgeDomain(ctx context.Context, scope entities.Registry
 		return errors.Join(entities.ErrDomainDeleteNotAllowed, errors.New("the purge date is in the future"))
 	}
 
-	// Check if the domain is linked to any hosts
+	return s.purge(ctx, scope, dom)
+}
+
+// purge removes dom, read with its hosts and already checked (in scope,
+// purgeable), in the transaction ctx carries, which the caller opens and
+// ends on the error returned here. Its steps:
+//
+// 1. The domain's hosts are dissociated.
+//
+// 2. A domain flagged for drop-catching leaves an NNDN.
+//
+// 3. The tombstone is written: the domain as it was read, hosts included.
+//
+// 4. The domain is deleted.
+//
+// 5. The domain.purged event is queued.
+//
+// A purged domain always leaves its tombstone: one that cannot be written
+// fails the purge, and the caller's rollback keeps the domain. A domain
+// gone since it was read is entities.ErrDomainNotFound, and nothing of the
+// steps before the delete is kept.
+func (s *DomainService) purge(ctx context.Context, scope entities.RegistryScope, dom *entities.Domain) error {
+	if s.tombstoneRepo == nil {
+		return fmt.Errorf("%w: %s", entities.ErrTombstoneNotConfigured, dom.Name)
+	}
+	name := dom.Name.String()
 	if len(dom.Hosts) > 0 {
-		// Dissasociate all hosts if there are any
-		err := s.RemoveAllDomainHosts(ctx, name)
-		if err != nil {
-			return err
+		if err := s.RemoveAllDomainHosts(ctx, name); err != nil {
+			return fmt.Errorf("host removal failed: %w", err)
 		}
 	}
-
-	// If the domain is flaged for DropCatching, create an NNDN record first
 	var createdNNDN *entities.NNDN
 	if dom.DropCatch {
-		// Create an NNDN record
-		nndn, err := entities.NewNNDN(dom.Name.String())
+		nndn, err := entities.NewNNDN(name)
 		if err != nil {
-			return err
+			return fmt.Errorf("NNDN creation failed: %w", err)
 		}
-		// Set the reason
 		nndn.Reason = "Domain.DropCatch is true"
-		createdNNDN, err = s.nndnRepo.CreateNNDN(ctx, nndn)
-		if err != nil {
-			return err
+		if createdNNDN, err = s.nndnRepo.CreateNNDN(ctx, nndn); err != nil {
+			return fmt.Errorf("NNDN save failed: %w", err)
 		}
 	}
-
-	// Create a tombstone for archival (always, regardless of DropCatch).
-	// This preserves the domain's metadata and final snapshot for operator audit,
-	// lifecycle browsing, and ROID-based event linking after the domain is deleted.
-	if s.tombstoneRepo != nil {
-		var expiredAt *time.Time
-		if !dom.ExpiryDate.IsZero() && dom.ExpiryDate.Before(time.Now()) {
-			expiredAt = &dom.ExpiryDate
-		}
-
-		tombstone := &entities.DomainTombstone{
-			RoID:          dom.RoID,
-			Name:          dom.Name,
-			UName:         dom.UName,
-			TLDName:       dom.TLDName,
-			RegistrarClID: string(dom.ClID),
-			RegisteredAt:  dom.CreatedAt,
-			ExpiredAt:     expiredAt,
-			PurgedAt:      time.Now().UTC(),
-			PurgeReason:   derivePurgeReason(dom),
-			DropCatch:     dom.DropCatch,
-			LastSnapshot:  dom,
-			CreatedAt:     time.Now().UTC(),
-		}
-		if _, err := s.tombstoneRepo.CreateTombstone(ctx, tombstone); err != nil {
-			// Log but don't fail the purge — tombstone creation is non-critical
-			log.Printf("WARNING: failed to create tombstone for %s (ROID=%s): %v", dom.Name, dom.RoID, err)
-		}
+	if _, err := s.tombstoneRepo.CreateTombstone(ctx, tombstoneFor(dom, time.Now().UTC())); err != nil {
+		return fmt.Errorf("tombstone save failed: %w", err)
 	}
-
-	// Delete the domain
-	err = s.domainRepository.DeleteDomainByName(ctx, scope, name)
+	if err := s.domainRepository.DeleteDomainByName(ctx, scope, name); err != nil {
+		return fmt.Errorf("delete failed: %w", err)
+	}
+	event, err := entities.NewDomainLifeCycleEvent(dom.ClID.String(), "", dom.Name.ParentDomain(), name, 0, entities.TransactionTypePurge)
 	if err != nil {
-		return err
+		return fmt.Errorf("purge event: %w", err)
 	}
-
-	// Log a lifecycle event
-	event, err := entities.NewDomainLifeCycleEvent(
-		dom.ClID.String(),
-		"",
-		dom.Name.ParentDomain(),
-		dom.Name.String(),
-		0,
-		entities.TransactionTypePurge,
-	)
-	if err != nil {
-		return err
-	}
-
 	event.DomainRoID = dom.RoID.String()
-
-	msg := fmt.Sprintf("Domain %s purged", name)
-	s.publishDomainEvent(ctx, "domain.purged", msg, event, nil, createdNNDN, dom)
-
+	s.publishDomainEvent(ctx, "domain.purged", fmt.Sprintf("Domain %s purged", name), event, nil, createdNNDN, dom)
 	return nil
+}
 
+// tombstoneFor is the tombstone dom leaves when it is purged at now: its
+// identity and dates, why it was purged, and the domain itself as the last
+// snapshot. It is kept for operator audit, lifecycle browsing and linking
+// events by ROID once the domain is gone, whether or not it is drop-caught.
+func tombstoneFor(dom *entities.Domain, now time.Time) *entities.DomainTombstone {
+	var expiredAt *time.Time
+	if !dom.ExpiryDate.IsZero() && dom.ExpiryDate.Before(now) {
+		expiredAt = &dom.ExpiryDate
+	}
+	return &entities.DomainTombstone{
+		RoID:          dom.RoID,
+		Name:          dom.Name,
+		UName:         dom.UName,
+		TLDName:       dom.TLDName,
+		RegistrarClID: string(dom.ClID),
+		RegisteredAt:  dom.CreatedAt,
+		ExpiredAt:     expiredAt,
+		PurgedAt:      now,
+		PurgeReason:   derivePurgeReason(dom),
+		DropCatch:     dom.DropCatch,
+		LastSnapshot:  dom,
+		CreatedAt:     now,
+	}
 }
 
 // ListDomains returns a list of domains
@@ -822,8 +815,11 @@ func (s *DomainService) RemoveAllDomainHosts(ctx context.Context, name string) (
 	// Make a copy of the original domain
 	prevDom := dom.DeepCopy()
 
-	// Dissasociate all hosts
-	for _, h := range dom.Hosts {
+	// Dissasociate all hosts. Over a copy: RemoveHost takes the host out of
+	// dom.Hosts in place, and ranging over that slice while it shrinks
+	// reads shifted elements, so that from three hosts on one already
+	// removed came up again and failed as ErrHostNotFound.
+	for _, h := range slices.Clone(dom.Hosts) {
 		err := dom.RemoveHost(h)
 		if err != nil {
 			return err
@@ -2737,8 +2733,8 @@ func (svc *DomainService) BatchPurgeDomains(ctx context.Context, scope entities.
 			continue
 		}
 
-		// Purge it: hosts, NNDN, delete and event in one transaction.
-		skipped, err := svc.purgeListed(ctx, scope, name, dom)
+		// Purge it: hosts, NNDN, tombstone, delete and event in one transaction.
+		skipped, err := svc.purgeListed(ctx, scope, dom)
 		switch {
 		case skipped:
 			result.Skipped = append(result.Skipped, name)
@@ -2752,42 +2748,18 @@ func (svc *DomainService) BatchPurgeDomains(ctx context.Context, scope entities.
 	return result
 }
 
-// purgeListed purges dom, listed by BatchPurgeDomains, in one transaction:
-// its hosts dissociated, an NNDN if it is flagged for drop-catching, the
-// delete, and the domain.purged event. A domain gone since it was listed
-// (an earlier retry or a concurrent purge got it) is skipped.
-func (svc *DomainService) purgeListed(ctx context.Context, scope entities.RegistryScope, name string, dom *entities.Domain) (skipped bool, err error) {
-	ctx, done := svc.begin(ctx)
-	defer done(&err)
-	if len(dom.Hosts) > 0 {
-		if err := svc.RemoveAllDomainHosts(ctx, name); err != nil {
-			return false, fmt.Errorf("host removal failed: %w", err)
-		}
+// purgeListed purges dom, listed by BatchPurgeDomains, in one transaction
+// of its own (see purge). A domain gone since it was listed (an earlier
+// retry or a concurrent purge got it) is skipped: the transaction is rolled
+// back, so it leaves no NNDN and no second tombstone (ADR 0004 decision 1).
+func (svc *DomainService) purgeListed(ctx context.Context, scope entities.RegistryScope, dom *entities.Domain) (skipped bool, err error) {
+	err = svc.atomically(ctx, func(ctx context.Context) error {
+		return svc.purge(ctx, scope, dom)
+	})
+	if errors.Is(err, entities.ErrDomainNotFound) {
+		return true, nil
 	}
-	var createdNNDN *entities.NNDN
-	if dom.DropCatch {
-		nndn, err := entities.NewNNDN(dom.Name.String())
-		if err != nil {
-			return false, fmt.Errorf("NNDN creation failed: %w", err)
-		}
-		nndn.Reason = "Domain.DropCatch is true"
-		if createdNNDN, err = svc.nndnRepo.CreateNNDN(ctx, nndn); err != nil {
-			return false, fmt.Errorf("NNDN save failed: %w", err)
-		}
-	}
-	if err := svc.domainRepository.DeleteDomainByName(ctx, scope, name); err != nil {
-		if errors.Is(err, entities.ErrDomainNotFound) {
-			return true, nil
-		}
-		return false, fmt.Errorf("delete failed: %w", err)
-	}
-	event, err := entities.NewDomainLifeCycleEvent(dom.ClID.String(), "", dom.Name.ParentDomain(), dom.Name.String(), 0, entities.TransactionTypePurge)
-	if err != nil {
-		return false, fmt.Errorf("purge event: %w", err)
-	}
-	event.DomainRoID = dom.RoID.String()
-	svc.publishDomainEvent(ctx, "domain.purged", fmt.Sprintf("Domain %s purged", name), event, nil, createdNNDN, dom)
-	return false, nil
+	return false, err
 }
 
 // EligibilityPartition is the outcome of partitioning a set of expired domains

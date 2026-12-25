@@ -86,6 +86,34 @@ func (d *DomainName) IsUnderTLD(tld DomainName) bool {
 	return label != "" && !strings.Contains(label, ".")
 }
 
+// GlueDomainIn returns the name registered in tld that d, a host name, sits at
+// or below: the only delegation in tld's zone under which an address of d is
+// glue. ns1.sub.example.org in org gives example.org. It reports false when d
+// is not below tld, which is a host out of the zone's bailiwick (RFC 9499,
+// section 7): the zone publishes no address for it, whatever uses it.
+//
+// The name is found by position, one label beneath the TLD, as IsUnderTLD
+// defines a TLD's names: where both uk and co.uk are TLDs, ns1.x.co.uk gives
+// co.uk in uk, which is no registered name there, and x.co.uk in co.uk.
+//
+// This is the name half of the glue rule. The other half is about the zone
+// and is held by DomainRepository.GetActiveDomainGlue: the returned domain is
+// delegated, and so is some domain of the TLD that uses the host.
+func (d *DomainName) GlueDomainIn(tld DomainName) (DomainName, bool) {
+	name := strings.ToLower(strings.Trim(d.String(), "."))
+	parent := strings.ToLower(strings.Trim(tld.String(), "."))
+	suffix := "." + parent
+	if parent == "" || !strings.HasSuffix(name, suffix) {
+		return "", false
+	}
+	below := strings.TrimSuffix(name, suffix)
+	label := below[strings.LastIndex(below, ".")+1:]
+	if label == "" {
+		return "", false
+	}
+	return DomainName(label + suffix), true
+}
+
 // Returns the first label of the domain name
 func (d *DomainName) Label() string {
 	labels := strings.Split(string(*d), ".")

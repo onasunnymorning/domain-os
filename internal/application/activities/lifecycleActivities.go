@@ -57,6 +57,9 @@ func NewLifecycleActivities(gormDB *gorm.DB, repositoryID entities.RepositoryID)
 	// The transfer auto-approval loop writes through the transfer repository,
 	// which queues the poll messages in the same transaction.
 	domainService.SetTransferRepo(postgres.NewDomainTransferRepository(gormDB, repositoryID))
+	// The purge loop writes each domain's tombstone in the purge's
+	// transaction; without the repository nothing is purged.
+	domainService.SetTombstoneRepo(postgres.NewGormTombstoneRepository(gormDB))
 	// Auto-renewal for registrars that are not connected is bounded (ADR 0028).
 	domainService.SetUnconnectedRegistrarRepo(postgres.NewUnconnectedRegistrarRepository(gormDB))
 
