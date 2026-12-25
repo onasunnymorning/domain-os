@@ -449,7 +449,7 @@ func TestResolveOperatorAccount(t *testing.T) {
 	assert.True(t, known, "still not to be looked up by IANA ID or by name")
 	assert.Empty(t, clid)
 	assert.Contains(t, note, "IANA ID 9999")
-	assert.Contains(t, note, ".co has no registrar 9999-co")
+	assert.Contains(t, note, ".co has no registrar 9999-co (not found)")
 
 	// No TLD: the existence of an account is not even asked.
 	clid, note, known = resolveOperatorAccount(9999, "", func(string) (bool, string) {
@@ -503,11 +503,29 @@ func TestCheckOperatorAccountsOfAnotherTLD(t *testing.T) {
 	assert.False(t, check.Passed)
 	assert.Equal(t, 1, check.AffectedCount)
 	assert.Contains(t, check.Message, "1 registry-operator account(s) that are not those of .example hold 1 domain(s), 2 host(s) and 0 contact(s)")
-	assert.Equal(t, map[string]int64{"accounts": 1, "domains": 1, "hosts": 2, "contacts": 0}, check.Detail)
+	assert.Equal(t, map[string]int64{"accounts": 1, "domains": 1, "hosts": 2, "contacts": 0, "not_read_from_the_platform": 0}, check.Detail)
 	assert.Equal(t, []map[string]any{{
 		"clid": "9999-build", "name": "build - Reserved - Non-Billable", "gurid": 9999, "accountOfThisTLD": "9999-example",
 		"domains": 1, "hosts": 2, "contacts": 0,
 	}}, check.SampledItems)
+
+	// A registrar that is gone from the platform: it holds only a contact,
+	// so the report goes on and says it was not checked. If it sponsored a
+	// domain the step would fail.
+	_, err = db.Exec(upsertRegistrarMapping, "E7", "gone", "Gone Ltd", 7, false)
+	require.NoError(t, err)
+	_, err = db.Exec(`INSERT INTO contacts (id, clID) VALUES ('C1', 'gone')`)
+	require.NoError(t, err)
+	check, err = checkOperatorAccountsOfAnotherTLD(db, "example", platformForRegistrarChecks(platform))
+	require.NoError(t, err)
+	assert.Equal(t, 1, check.AffectedCount)
+	assert.Equal(t, int64(1), check.Detail.(map[string]int64)["not_read_from_the_platform"])
+	_, err = db.Exec(`INSERT INTO domains (name, clID) VALUES ('h.example', 'gone')`)
+	require.NoError(t, err)
+	_, err = checkOperatorAccountsOfAnotherTLD(db, "example", platformForRegistrarChecks(platform))
+	require.Error(t, err)
+	_, err = db.Exec(`DELETE FROM domains WHERE name = 'h.example'`)
+	require.NoError(t, err)
 
 	// It is a finding to accept, so it reaches the acknowledgement step.
 	report := &QAReport{Passed: true}
