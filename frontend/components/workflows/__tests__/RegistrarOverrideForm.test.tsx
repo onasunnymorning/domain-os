@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { getRegistrarByClID, getRegistrars } from '@/lib/api/registrars';
+import { getIANARegistrarByGurID, getRegistrarByClID, getRegistrars } from '@/lib/api/registrars';
 import { signalWorkflow, terminateWorkflow } from '@/lib/api/workflows';
 import { RegistrarOverrideForm, type UnmappedRegistrar } from '../RegistrarOverrideForm';
 
@@ -130,5 +130,41 @@ describe('RegistrarOverrideForm saved selections', () => {
     localStorage.setItem(KEY, 'not json');
     renderForm();
     expect(screen.getByRole('button', { name: /apply overrides & continue/i })).toBeDisabled();
+  });
+});
+
+describe('RegistrarOverrideForm layout', () => {
+  beforeEach(() => {
+    localStorage.clear();
+    search.mockReset();
+    search.mockResolvedValue({ Data: [] } as never);
+  });
+
+  // The Create button is in the table's last column. A long "not provisioned"
+  // note in the name cell once made that cell wide enough to push the column
+  // out of the panel, so the note has a row of its own and the name cell
+  // keeps its narrow, truncated form.
+  it('shows the provision note on its own row and keeps Create on every unmapped row', () => {
+    const note = 'not provisioned: IANA ID 21607 is not in the directory of IANA registrars';
+    renderForm('wf-1', [{ ...unmapped[0], provisionNote: note }, unmapped[1]]);
+
+    const noteCell = screen.getByText(note);
+    expect(noteCell.tagName).toBe('TD');
+    expect(noteCell).toHaveAttribute('colspan', '7');
+
+    const nameCell = screen.getByText('Hello Internet Corp');
+    expect(nameCell.tagName).toBe('TD');
+    expect(nameCell).not.toContainElement(noteCell);
+    expect(nameCell.className).toContain('max-w-[140px]');
+    expect(nameCell.closest('tr')).not.toBe(noteCell.closest('tr'));
+
+    expect(screen.getAllByRole('button', { name: /create/i })).toHaveLength(2);
+  });
+
+  it('opens the create form from a row that has a note', async () => {
+    vi.mocked(getIANARegistrarByGurID).mockRejectedValue(new Error('not in the directory'));
+    renderForm('wf-1', [{ ...unmapped[0], provisionNote: 'not provisioned: IANA ID 21607 is not in the directory of IANA registrars' }]);
+    await userEvent.click(screen.getByRole('button', { name: /create/i }));
+    expect(await screen.findByText('Create Registrar')).toBeInTheDocument();
   });
 });
