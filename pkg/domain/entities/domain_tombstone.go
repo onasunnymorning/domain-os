@@ -10,11 +10,17 @@ var (
 	ErrTombstoneNotFound = errors.New("domain tombstone not found")
 	// ErrDuplicateTombstone is returned when a tombstone with the same ROID already exists.
 	ErrDuplicateTombstone = errors.New("duplicate domain tombstone")
+	// ErrTombstoneNotConfigured: this process has nowhere to write a purged
+	// domain's tombstone, so it purges nothing. A purge and its tombstone
+	// are one transaction; a process that purges is given the tombstone
+	// repository where it is assembled.
+	ErrTombstoneNotConfigured = errors.New("this registry process is not set up to purge domains: it has nowhere to write the tombstone")
 )
 
 // DomainTombstone represents a preserved record of a purged domain. It is always
-// created when a domain is purged (regardless of DropCatch status), and serves as
-// the operator-facing archive record for historical audit and lifecycle browsing.
+// created when a domain is purged (regardless of DropCatch status), in the
+// purge's own transaction, and serves as the operator-facing archive record for
+// historical audit and lifecycle browsing.
 //
 // The ROID uniquely identifies a specific incarnation of a domain name — if
 // "example.com" is registered, purged, and re-registered, each incarnation gets
