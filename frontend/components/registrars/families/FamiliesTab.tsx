@@ -23,7 +23,7 @@ import {
 import { eppErrorMessage, useRegistrarFamilies, useRegistrarFamilySuggestions } from "@/lib/hooks/useEPP";
 import type { RegistrarFamily } from "@/lib/types/epp";
 import { cn } from "@/lib/utils";
-import { dash, textAction } from "../listParts";
+import { dash, textAction } from "@/components/editorial/listParts";
 import { FamilyReportCard } from "./FamilyReportCard";
 import { FamilySuggestionsCard } from "./FamilySuggestionsCard";
 

@@ -22,7 +22,7 @@ import { eppErrorMessage } from "@/lib/hooks/useEPP";
 import { useSetTerminationDestination, useTerminationCases } from "@/lib/hooks/useRegistrars";
 import type { RegistrarTerminationCase } from "@/lib/types/registrar";
 import { cn } from "@/lib/utils";
-import { DotText, dash, rowLink, textAction } from "./listParts";
+import { DotText, dash, rowLink, textAction } from "@/components/editorial/listParts";
 import {
   DestinationForm,
   ICANN_BULK_TRANSFERS_URL,

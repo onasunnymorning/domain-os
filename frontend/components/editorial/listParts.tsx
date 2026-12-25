@@ -1,5 +1,5 @@
 /**
- * The small parts the lists of the registrars page share: a text action, a
+ * The small parts the list pages share: a text action, a
  * status as a dot and a word, the line under a list, and a safe CSV cell.
  */
 
