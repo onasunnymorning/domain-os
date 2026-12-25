@@ -1203,7 +1203,9 @@ func (a *EscrowImportActivities) ApplyRegistrarMappings(ctx context.Context, arg
 	// Ensure we start fresh, especially if local storage emulator keeps stale files
 	_ = os.Remove(stagedPath)
 
-	if err := buildStagedDatabase(srcPath, stagedPath, activity.GetLogger(ctx)); err != nil {
+	if err := heartbeatWhile(ctx, "building the staged database", func() error {
+		return buildStagedDatabase(ctx, srcPath, stagedPath, args.TLD, activity.GetLogger(ctx))
+	}); err != nil {
 		return ApplyRegistrarMappingsResult{}, err
 	}
 
@@ -1803,7 +1805,9 @@ func (a *EscrowImportActivities) LinkDomainHosts(ctx context.Context, args LinkD
 		return LinkDomainHostsResult{}, err
 	}
 
+	cursor := lastKey
 	heartbeat := func(processed string) {
+		cursor = processed
 		activity.RecordHeartbeat(ctx, processed)
 	}
 
@@ -1828,6 +1832,22 @@ func (a *EscrowImportActivities) LinkDomainHosts(ctx context.Context, args LinkD
 	total, linked, err := destImporter.LinkDomainHosts(ctx, db, lastKey, heartbeat)
 	if err != nil {
 		return LinkDomainHostsResult{Total: total, Inserted: linked, Cleaned: cleaned}, err
+	}
+
+	// The links are in: say of every host this TLD's domains use that it is
+	// linked, and whether it is a nameserver of the domain it is under, as
+	// the domain repository does when a domain's nameservers change.
+	if args.TLD != "" {
+		var flagged int64
+		// Heartbeats keep the cursor: a retry links nothing again.
+		if err := heartbeatWhile(ctx, cursor, func() error {
+			var err error
+			flagged, err = destImporter.ReconcileHostFlags(ctx, args.TLD)
+			return err
+		}); err != nil {
+			return LinkDomainHostsResult{Total: total, Inserted: linked, Cleaned: cleaned}, err
+		}
+		activity.GetLogger(ctx).Info("LinkDomainHosts: host flags set from links", "tld", args.TLD, "hosts", flagged)
 	}
 
 	return LinkDomainHostsResult{Total: total, Inserted: linked, Cleaned: cleaned}, nil
@@ -2588,6 +2608,21 @@ func (a *EscrowImportActivities) QAStagedDatabase(ctx context.Context, args QASt
 	{
 		checks, err := checkPendingTransfers(db, report.Summary)
 		if err != nil {
+			return QAStagedDatabaseResult{}, err
+		}
+		for _, check := range checks {
+			report.AddCheck(check)
+		}
+	}
+
+	// --- Hosts per registrar (ADR 0006) ---
+	{
+		var checks []QACheck
+		if err := heartbeatWhile(ctx, "checking the staged hosts", func() error {
+			var err error
+			checks, err = checkStagedHosts(ctx, db, args.TLD, report.Summary)
+			return err
+		}); err != nil {
 			return QAStagedDatabaseResult{}, err
 		}
 		for _, check := range checks {

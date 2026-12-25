@@ -453,6 +453,13 @@ func (s *DirectDBImporter) ImportHosts(ctx context.Context, sqliteDB *sql.DB, cl
 		log.Printf("IngestHosts: Failed to count total rows: %v", err)
 	}
 
+	// Whether the staged database names hosts to import without addresses.
+	var withoutAddrsTables int
+	if err := sqliteDB.QueryRowContext(ctx, `SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = ?`, StagedHostsWithoutAddressesTable).Scan(&withoutAddrsTables); err != nil {
+		return total, inserted, updated, fmt.Errorf("IngestHosts: look for hosts staged without addresses: %w", err)
+	}
+	hasWithoutAddrs := withoutAddrsTables > 0
+
 	for {
 		rows, err := sqliteDB.Query(`SELECT name, clid, crrr, uprr FROM hosts WHERE (name, clid) > (?, ?) ORDER BY name, clid LIMIT ?`, lastKey, lastClID, batchSize)
 		if err != nil {
@@ -495,6 +502,29 @@ func (s *DirectDBImporter) ImportHosts(ctx context.Context, sqliteDB *sql.DB, cl
 				}
 			}
 			aRows.Close()
+		}
+
+		// Hosts imported without the addresses staged under their name,
+		// keyed as name|clid. A staged database without the table has none;
+		// one that has it and cannot be read is not imported as if it had
+		// none.
+		withoutAddrs := make(map[string]bool)
+		if hasWithoutAddrs {
+			xRows, err := sqliteDB.QueryContext(ctx, `SELECT name, clid FROM `+StagedHostsWithoutAddressesTable+` WHERE name >= ? AND name <= ?`, first, last)
+			if err != nil {
+				return total, inserted, updated, fmt.Errorf("IngestHosts: read hosts staged without addresses: %w", err)
+			}
+			for xRows.Next() {
+				var hn, hc sql.NullString
+				if err := xRows.Scan(&hn, &hc); err != nil {
+					xRows.Close()
+					return total, inserted, updated, fmt.Errorf("IngestHosts: read hosts staged without addresses: %w", err)
+				}
+				withoutAddrs[hn.String+"|"+strings.TrimSpace(hc.String)] = true
+			}
+			if err := xRows.Close(); err != nil {
+				return total, inserted, updated, fmt.Errorf("IngestHosts: read hosts staged without addresses: %w", err)
+			}
 		}
 
 		statusMap := make(map[string]entities.HostStatus)
@@ -570,6 +600,9 @@ func (s *DirectDBImporter) ImportHosts(ctx context.Context, sqliteDB *sql.DB, cl
 			}
 
 			addrs := addrMap[r.Name]
+			if withoutAddrs[r.Name+"|"+strings.TrimSpace(r.ClID)] {
+				addrs = nil
+			}
 			for _, ip := range addrs {
 				if parsed, err := netip.ParseAddr(ip); err == nil {
 					h.Addresses = append(h.Addresses, parsed)
@@ -582,7 +615,6 @@ func (s *DirectDBImporter) ImportHosts(ctx context.Context, sqliteDB *sql.DB, cl
 
 		if len(entitiesBatch) > 0 {
 			var dbHosts []*dbModels.Host
-			var dbAddrs []*dbModels.HostAddress
 
 			// Deduplicate by (name, cl_id) within the batch to prevent
 			// PG error 21000: "ON CONFLICT DO UPDATE cannot affect row a second time".
@@ -598,20 +630,30 @@ func (s *DirectDBImporter) ImportHosts(ctx context.Context, sqliteDB *sql.DB, cl
 					seen[key] = len(dbHosts)
 					dbHosts = append(dbHosts, dbH)
 				}
-				for _, a := range dbH.Addresses {
-					val := a
-					dbAddrs = append(dbAddrs, &val)
-				}
 			}
 			batchLen := int64(len(dbHosts))
 
 			// Upsert inside a transaction — batches WAL writes.
 			txErr := s.PG.RunInTransaction(ctx, func(tx *pg.Tx) error {
+				// A host imported before keeps the ROID it has: the upsert
+				// leaves ro_id alone and returns the stored one, which
+				// replaces the one minted above. Its addresses go under
+				// that ROID; under the minted one they would refer to no
+				// host, and a second import of the deposit would fail.
 				if _, err := tx.Model(&dbHosts).ExcludeColumn("addresses").
 					OnConflict("(name, cl_id) DO UPDATE").
 					Set("cr_rr = EXCLUDED.cr_rr, up_rr = EXCLUDED.up_rr, updated_at = EXCLUDED.updated_at, ok = EXCLUDED.ok, linked = EXCLUDED.linked, pending_create = EXCLUDED.pending_create, pending_delete = EXCLUDED.pending_delete, pending_update = EXCLUDED.pending_update, pending_transfer = EXCLUDED.pending_transfer, client_delete_prohibited = EXCLUDED.client_delete_prohibited, client_update_prohibited = EXCLUDED.client_update_prohibited, server_delete_prohibited = EXCLUDED.server_delete_prohibited, server_update_prohibited = EXCLUDED.server_update_prohibited").
+					Returning("ro_id").
 					Insert(); err != nil {
 					return fmt.Errorf("bulk upsert hosts: %w", err)
+				}
+				var dbAddrs []*dbModels.HostAddress
+				for _, dbH := range dbHosts {
+					for _, a := range dbH.Addresses {
+						val := a
+						val.HostRoID = dbH.RoID
+						dbAddrs = append(dbAddrs, &val)
+					}
 				}
 				if len(dbAddrs) > 0 {
 					if _, err := tx.Model(&dbAddrs).OnConflict("DO NOTHING").Insert(); err != nil {
@@ -1130,6 +1172,71 @@ func replaceDSRecords(tx *pg.Tx, batch []*entities.Domain) (int64, error) {
 
 // --- Link Domain Hosts ---
 
+// StagedHostsWithoutAddressesTable is the staged table that names, by
+// (name, clid), the hosts ImportHosts imports without addresses. Addresses
+// are staged by host name alone, and hosts are per registrar (ADR 0006): a
+// registrar's host under another registrar's domain shares its name with
+// the host that yields glue, and holds no addresses itself. The escrow
+// staging fills it; a staged database without it has no such host.
+const StagedHostsWithoutAddressesTable = "staged_hosts_without_addresses"
+
+// ReconcileHostFlags sets, from the links as they now are, the linked and
+// in-bailiwick flags of every host a domain of tld uses, as the domain
+// repository does when a domain's nameservers change over EPP
+// (recomputeHostLinks). The deposit's own linked status is by host name and
+// says nothing of a registrar's host, and nothing else sets in-bailiwick on
+// import. The zone's glue is decided by name and sponsor
+// (DomainRepository.GetActiveDomainGlue) and does not read the flag; the
+// flags are kept true to the links for what does read them.
+//
+// Which hosts are looked at is decided by tld; what a host's flag becomes is
+// decided by all of its links. A registrar's host is not a TLD's: one that a
+// domain of tld uses can be in-bailiwick for a domain of another TLD here, and
+// must stay so. A host without addresses is never in-bailiwick:
+// Domain.AddHost refuses that. updated_at is advanced with the flags, as
+// recomputeHostLinks does, so a host update that read the host before cannot
+// write the old flags back. Returns the number of hosts changed.
+func (s *DirectDBImporter) ReconcileHostFlags(ctx context.Context, tld string) (int64, error) {
+	res, err := s.PG.ExecContext(ctx, `
+		UPDATE hosts h SET linked = true, in_bailiwick = f.in_bailiwick, updated_at = now()
+		FROM (
+			SELECT ho.ro_id,
+				EXISTS (SELECT 1 FROM host_addresses ha WHERE ha.host_ro_id = ho.ro_id)
+				AND EXISTS (
+					SELECT 1 FROM domains p
+					JOIN domain_hosts pl ON pl.domain_ro_id = p.ro_id AND pl.host_ro_id = ho.ro_id
+					WHERE p.name = substring(ho.name from position('.' in ho.name) + 1)
+				) AS in_bailiwick
+			FROM hosts ho
+			WHERE ho.ro_id IN (
+				SELECT dh.host_ro_id FROM domain_hosts dh
+				JOIN domains d ON d.ro_id = dh.domain_ro_id
+				WHERE d.tld_name = ?)
+		) f
+		WHERE h.ro_id = f.ro_id
+		  AND (h.linked IS DISTINCT FROM true OR h.in_bailiwick IS DISTINCT FROM f.in_bailiwick)`, tld)
+	if err != nil {
+		return 0, fmt.Errorf("ReconcileHostFlags: %w", err)
+	}
+	return int64(res.RowsAffected()), nil
+}
+
+// LinkDomainHosts links every domain of the staged database to its
+// nameservers' host objects, paging on (domain, nameserver) after lastKey.
+// Returns (links read, links inserted, error).
+//
+// Hosts are per registrar (ADR 0006), so a name can have several host
+// objects, and which one a domain links to is decided here:
+//
+//  1. the host the staged database decides on: the one of the domain's own
+//     sponsor, which the escrow import stages for every nameserver a
+//     registrar's domains use, else the host the staged database holds
+//     under that name. The second is for a staged database that has one
+//     host a name; the escrow import's gate refuses such a one;
+//  2. else the host of the domain's own sponsor;
+//  3. else the oldest host of that name. A source whose registrar IDs are
+//     mapped only on import (JISC) has one host a name and ends at 2 or
+//     here.
 func (s *DirectDBImporter) LinkDomainHosts(ctx context.Context, sqliteDB *sql.DB, lastKey string, heartbeat func(processed string)) (int64, int64, error) {
 	// Links are small rows, so the linker's own default batch is larger than
 	// the importer's; a batch size set on the importer (tests) applies here too.
@@ -1148,31 +1255,35 @@ func (s *DirectDBImporter) LinkDomainHosts(ctx context.Context, sqliteDB *sql.DB
 		}
 	}
 
-	// The dedup table below is a TEMP table, which lives in one session: every
-	// statement that touches it, from its creation through each batch to the
-	// drop, must run on the same connection. Hold one from the pool for the
-	// whole operation; the pool is shared, and another linking activity on
-	// another connection cannot see or drop this session's table.
+	// Every batch looks each link's domain and nameserver up among the staged
+	// domains and hosts by name. A staged table is a copy and may carry no
+	// index; the escrow staging creates these two under the same names.
+	for _, stmt := range []string{
+		`CREATE INDEX IF NOT EXISTS idx_staged_hosts_name_clid ON hosts(name, clid)`,
+		`CREATE INDEX IF NOT EXISTS idx_staged_domains_name ON domains(name)`,
+	} {
+		if _, err := sqliteDB.ExecContext(ctx, stmt); err != nil {
+			return 0, 0, fmt.Errorf("LinkDomainHosts: index staged database: %w", err)
+		}
+	}
+
+	// One connection of the shared pool for the whole linking, so that a
+	// linking with many batches does not take a connection per batch from
+	// the other importers.
 	conn := s.PG.Conn()
 	defer conn.Close()
 
-	// Pre-materialize a host dedup lookup table (once, before the loop).
-	// When multiple hosts share the same name (from cross-TLD imports with
-	// different cl_id), we pick one deterministically. This avoids a costly
-	// DISTINCT ON + ORDER BY sort in every batch INSERT.
-	if _, err := conn.ExecContext(ctx, `
-		CREATE TEMP TABLE IF NOT EXISTS _host_dedup AS
-		SELECT DISTINCT ON (name) name, ro_id FROM hosts ORDER BY name, ro_id
-	`); err != nil {
-		return 0, 0, fmt.Errorf("LinkDomainHosts: failed to build host dedup table: %w", err)
-	}
-	if _, err := conn.ExecContext(ctx, `CREATE INDEX IF NOT EXISTS _idx_host_dedup_name ON _host_dedup(name)`); err != nil {
-		log.Printf("LinkDomainHosts: index on _host_dedup failed (non-fatal): %v", err)
-	}
-	defer func() { _, _ = conn.Exec("DROP TABLE IF EXISTS _host_dedup") }() // best-effort cleanup of a scratch object, on the session that owns it
-
 	for {
-		rows, err := sqliteDB.Query(`SELECT domain_name, nameserver FROM domain_nameservers WHERE (domain_name > ?) OR (domain_name = ? AND nameserver > ?) ORDER BY domain_name, nameserver LIMIT ?`, lastDomain, lastDomain, lastNS, batchSize)
+		rows, err := sqliteDB.QueryContext(ctx, `
+			SELECT dn.domain_name, dn.nameserver,
+				COALESCE(
+					(SELECT TRIM(h.clid) FROM hosts h WHERE h.name = dn.nameserver AND h.clid = d.clid),
+					(SELECT MIN(TRIM(h.clid)) FROM hosts h WHERE h.name = dn.nameserver),
+					'')
+			FROM domain_nameservers dn
+			LEFT JOIN domains d ON d.name = dn.domain_name
+			WHERE (dn.domain_name > ?) OR (dn.domain_name = ? AND dn.nameserver > ?)
+			ORDER BY dn.domain_name, dn.nameserver LIMIT ?`, lastDomain, lastDomain, lastNS, batchSize)
 		if err != nil {
 			return total, inserted, err
 		}
@@ -1180,22 +1291,27 @@ func (s *DirectDBImporter) LinkDomainHosts(ctx context.Context, sqliteDB *sql.DB
 		type link struct {
 			DomainName string
 			HostName   string
+			// StagedClID is the sponsor of the staged host the link ends at:
+			// the domain's own sponsor's, else the staged host of that name.
+			StagedClID string
 		}
 		var links []link
 
 		for rows.Next() {
-			var d, n sql.NullString
-			if err := rows.Scan(&d, &n); err != nil {
+			var d, n, c sql.NullString
+			if err := rows.Scan(&d, &n, &c); err != nil {
 				rows.Close()
 				return total, inserted, err
 			}
 			if d.Valid && n.Valid {
-				links = append(links, link{d.String, n.String})
+				links = append(links, link{d.String, n.String, c.String})
 				lastDomain = d.String
 				lastNS = n.String
 			}
 		}
-		rows.Close()
+		if err := rows.Close(); err != nil {
+			return total, inserted, err
+		}
 
 		if len(links) == 0 {
 			break
@@ -1204,18 +1320,27 @@ func (s *DirectDBImporter) LinkDomainHosts(ctx context.Context, sqliteDB *sql.DB
 		var valueStrings []string
 		var args []interface{}
 		for _, l := range links {
-			valueStrings = append(valueStrings, "(?, ?)")
-			args = append(args, l.DomainName, l.HostName)
+			valueStrings = append(valueStrings, "(?, ?, ?)")
+			args = append(args, l.DomainName, l.HostName, l.StagedClID)
 		}
 
-		// Simple JOIN against pre-deduped host lookup — no DISTINCT ON or
-		// ORDER BY needed per batch. Transaction batches WAL writes.
+		// Each choice is one probe of the unique index on (name, cl_id), and
+		// a later one is evaluated only when the earlier found nothing: a
+		// popular nameserver has a host object per registrar, and reading
+		// them all for every link would not do. Transaction batches WAL writes.
 		q := fmt.Sprintf(`
 			INSERT INTO domain_hosts (domain_ro_id, host_ro_id)
 			SELECT d.ro_id, h.ro_id
-			FROM (VALUES %s) AS v(dn, hn)
+			FROM (VALUES %s) AS v(dn, hn, hc)
 			JOIN domains d ON d.name = v.dn
-			JOIN _host_dedup h ON h.name = v.hn
+			CROSS JOIN LATERAL (
+				SELECT COALESCE(
+					(SELECT c.ro_id FROM hosts c WHERE c.name = v.hn AND c.cl_id = v.hc),
+					(SELECT c.ro_id FROM hosts c WHERE c.name = v.hn AND c.cl_id = d.cl_id),
+					(SELECT c.ro_id FROM hosts c WHERE c.name = v.hn ORDER BY c.ro_id LIMIT 1)
+				) AS ro_id
+			) h
+			WHERE h.ro_id IS NOT NULL
 			ON CONFLICT DO NOTHING
 		`, strings.Join(valueStrings, ","))
 
