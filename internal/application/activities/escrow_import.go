@@ -1203,7 +1203,7 @@ func (a *EscrowImportActivities) ApplyRegistrarMappings(ctx context.Context, arg
 	// Ensure we start fresh, especially if local storage emulator keeps stale files
 	_ = os.Remove(stagedPath)
 
-	if err := buildStagedDatabase(srcPath, stagedPath, activity.GetLogger(ctx)); err != nil {
+	if err := buildStagedDatabase(ctx, srcPath, stagedPath, args.TLD, activity.GetLogger(ctx)); err != nil {
 		return ApplyRegistrarMappingsResult{}, err
 	}
 
@@ -2587,6 +2587,17 @@ func (a *EscrowImportActivities) QAStagedDatabase(ctx context.Context, args QASt
 	// --- Check 8: Pending transfers ---
 	{
 		checks, err := checkPendingTransfers(db, report.Summary)
+		if err != nil {
+			return QAStagedDatabaseResult{}, err
+		}
+		for _, check := range checks {
+			report.AddCheck(check)
+		}
+	}
+
+	// --- Hosts per registrar (ADR 0006) ---
+	{
+		checks, err := checkStagedHosts(ctx, db, args.TLD, report.Summary)
 		if err != nil {
 			return QAStagedDatabaseResult{}, err
 		}

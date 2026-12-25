@@ -1,6 +1,7 @@
 package activities
 
 import (
+	"context"
 	"database/sql"
 	"os"
 	"path/filepath"
@@ -90,7 +91,7 @@ func TestBuildStagedDatabase_StagesDSRecords(t *testing.T) {
 	dir := t.TempDir()
 	srcPath := baseDatabaseForStaging(t, dir, false)
 	stagedPath := filepath.Join(dir, "staged-ryde.db")
-	require.NoError(t, buildStagedDatabase(srcPath, stagedPath, discardLogger{}))
+	require.NoError(t, buildStagedDatabase(context.Background(), srcPath, stagedPath, "example", discardLogger{}))
 
 	db, err := sql.Open("sqlite", stagedPath)
 	require.NoError(t, err)
@@ -126,7 +127,7 @@ func TestBuildStagedDatabase_StagesEveryTable(t *testing.T) {
 	dir := t.TempDir()
 	srcPath := baseDatabaseForStaging(t, dir, false)
 	stagedPath := filepath.Join(dir, "staged-ryde.db")
-	require.NoError(t, buildStagedDatabase(srcPath, stagedPath, discardLogger{}))
+	require.NoError(t, buildStagedDatabase(context.Background(), srcPath, stagedPath, "example", discardLogger{}))
 
 	base := tableRowCounts(t, srcPath)
 	staged := tableRowCounts(t, stagedPath)
@@ -162,7 +163,7 @@ func TestBuildStagedDatabase_NoDSRecordsTableWhenNotStaged(t *testing.T) {
 	dir := t.TempDir()
 	srcPath := baseDatabaseForStaging(t, dir, true)
 	stagedPath := filepath.Join(dir, "staged-ryde.db")
-	require.NoError(t, buildStagedDatabase(srcPath, stagedPath, discardLogger{}))
+	require.NoError(t, buildStagedDatabase(context.Background(), srcPath, stagedPath, "example", discardLogger{}))
 
 	assert.NotContains(t, tableRowCounts(t, srcPath), services.StagedDSRecordsTable)
 	assert.NotContains(t, tableRowCounts(t, stagedPath), services.StagedDSRecordsTable)
@@ -172,7 +173,7 @@ func TestCheckStagedDSRecords(t *testing.T) {
 	t.Run("the staged database has the DS records", func(t *testing.T) {
 		dir := t.TempDir()
 		stagedPath := filepath.Join(dir, "staged-ryde.db")
-		require.NoError(t, buildStagedDatabase(baseDatabaseForStaging(t, dir, false), stagedPath, discardLogger{}))
+		require.NoError(t, buildStagedDatabase(context.Background(), baseDatabaseForStaging(t, dir, false), stagedPath, "example", discardLogger{}))
 		db, err := sql.Open("sqlite", stagedPath)
 		require.NoError(t, err)
 		defer db.Close()
@@ -188,7 +189,7 @@ func TestCheckStagedDSRecords(t *testing.T) {
 	t.Run("the staged database has no DS records table", func(t *testing.T) {
 		dir := t.TempDir()
 		stagedPath := filepath.Join(dir, "staged-ryde.db")
-		require.NoError(t, buildStagedDatabase(baseDatabaseForStaging(t, dir, true), stagedPath, discardLogger{}))
+		require.NoError(t, buildStagedDatabase(context.Background(), baseDatabaseForStaging(t, dir, true), stagedPath, "example", discardLogger{}))
 		db, err := sql.Open("sqlite", stagedPath)
 		require.NoError(t, err)
 		defer db.Close()

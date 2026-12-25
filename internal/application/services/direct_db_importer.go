@@ -1130,6 +1130,21 @@ func replaceDSRecords(tx *pg.Tx, batch []*entities.Domain) (int64, error) {
 
 // --- Link Domain Hosts ---
 
+// LinkDomainHosts links every domain of the staged database to its
+// nameservers' host objects, paging on (domain, nameserver) after lastKey.
+// Returns (links read, links inserted, error).
+//
+// Hosts are per registrar (ADR 0006), so a name can have several host
+// objects, and which one a domain links to is decided here:
+//
+//  1. the host of the domain's own sponsor, when it has one of that name.
+//     The escrow import stages one for every external nameserver a
+//     registrar's domains use;
+//  2. else the host the staged database holds under that name. That is a
+//     host under another registrar's domain, which is one object, sponsored
+//     by that domain's sponsor, that other registrars' domains link to;
+//  3. else the oldest host of that name. A source whose registrar IDs are
+//     mapped only on import (JISC) has one host a name and ends here.
 func (s *DirectDBImporter) LinkDomainHosts(ctx context.Context, sqliteDB *sql.DB, lastKey string, heartbeat func(processed string)) (int64, int64, error) {
 	// Links are small rows, so the linker's own default batch is larger than
 	// the importer's; a batch size set on the importer (tests) applies here too.
@@ -1148,31 +1163,25 @@ func (s *DirectDBImporter) LinkDomainHosts(ctx context.Context, sqliteDB *sql.DB
 		}
 	}
 
-	// The dedup table below is a TEMP table, which lives in one session: every
-	// statement that touches it, from its creation through each batch to the
-	// drop, must run on the same connection. Hold one from the pool for the
-	// whole operation; the pool is shared, and another linking activity on
-	// another connection cannot see or drop this session's table.
+	// Every batch looks each nameserver up among the staged hosts by name. A
+	// staged table is a copy and may carry no index.
+	if _, err := sqliteDB.ExecContext(ctx, `CREATE INDEX IF NOT EXISTS idx_link_hosts_name ON hosts(name, clid)`); err != nil {
+		return 0, 0, fmt.Errorf("LinkDomainHosts: index staged hosts: %w", err)
+	}
+
+	// One connection of the shared pool for the whole linking, so that a
+	// linking with many batches does not take a connection per batch from
+	// the other importers.
 	conn := s.PG.Conn()
 	defer conn.Close()
 
-	// Pre-materialize a host dedup lookup table (once, before the loop).
-	// When multiple hosts share the same name (from cross-TLD imports with
-	// different cl_id), we pick one deterministically. This avoids a costly
-	// DISTINCT ON + ORDER BY sort in every batch INSERT.
-	if _, err := conn.ExecContext(ctx, `
-		CREATE TEMP TABLE IF NOT EXISTS _host_dedup AS
-		SELECT DISTINCT ON (name) name, ro_id FROM hosts ORDER BY name, ro_id
-	`); err != nil {
-		return 0, 0, fmt.Errorf("LinkDomainHosts: failed to build host dedup table: %w", err)
-	}
-	if _, err := conn.ExecContext(ctx, `CREATE INDEX IF NOT EXISTS _idx_host_dedup_name ON _host_dedup(name)`); err != nil {
-		log.Printf("LinkDomainHosts: index on _host_dedup failed (non-fatal): %v", err)
-	}
-	defer func() { _, _ = conn.Exec("DROP TABLE IF EXISTS _host_dedup") }() // best-effort cleanup of a scratch object, on the session that owns it
-
 	for {
-		rows, err := sqliteDB.Query(`SELECT domain_name, nameserver FROM domain_nameservers WHERE (domain_name > ?) OR (domain_name = ? AND nameserver > ?) ORDER BY domain_name, nameserver LIMIT ?`, lastDomain, lastDomain, lastNS, batchSize)
+		rows, err := sqliteDB.QueryContext(ctx, `
+			SELECT dn.domain_name, dn.nameserver,
+				COALESCE((SELECT MIN(TRIM(h.clid)) FROM hosts h WHERE h.name = dn.nameserver), '')
+			FROM domain_nameservers dn
+			WHERE (dn.domain_name > ?) OR (dn.domain_name = ? AND dn.nameserver > ?)
+			ORDER BY dn.domain_name, dn.nameserver LIMIT ?`, lastDomain, lastDomain, lastNS, batchSize)
 		if err != nil {
 			return total, inserted, err
 		}
@@ -1180,22 +1189,27 @@ func (s *DirectDBImporter) LinkDomainHosts(ctx context.Context, sqliteDB *sql.DB
 		type link struct {
 			DomainName string
 			HostName   string
+			// StagedClID is the sponsor of the staged host of that name: the
+			// only one, unless the name is one every registrar has its own of.
+			StagedClID string
 		}
 		var links []link
 
 		for rows.Next() {
-			var d, n sql.NullString
-			if err := rows.Scan(&d, &n); err != nil {
+			var d, n, c sql.NullString
+			if err := rows.Scan(&d, &n, &c); err != nil {
 				rows.Close()
 				return total, inserted, err
 			}
 			if d.Valid && n.Valid {
-				links = append(links, link{d.String, n.String})
+				links = append(links, link{d.String, n.String, c.String})
 				lastDomain = d.String
 				lastNS = n.String
 			}
 		}
-		rows.Close()
+		if err := rows.Close(); err != nil {
+			return total, inserted, err
+		}
 
 		if len(links) == 0 {
 			break
@@ -1204,18 +1218,27 @@ func (s *DirectDBImporter) LinkDomainHosts(ctx context.Context, sqliteDB *sql.DB
 		var valueStrings []string
 		var args []interface{}
 		for _, l := range links {
-			valueStrings = append(valueStrings, "(?, ?)")
-			args = append(args, l.DomainName, l.HostName)
+			valueStrings = append(valueStrings, "(?, ?, ?)")
+			args = append(args, l.DomainName, l.HostName, l.StagedClID)
 		}
 
-		// Simple JOIN against pre-deduped host lookup — no DISTINCT ON or
-		// ORDER BY needed per batch. Transaction batches WAL writes.
+		// Each choice is one probe of the unique index on (name, cl_id), and
+		// a later one is evaluated only when the earlier found nothing: a
+		// popular nameserver has a host object per registrar, and reading
+		// them all for every link would not do. Transaction batches WAL writes.
 		q := fmt.Sprintf(`
 			INSERT INTO domain_hosts (domain_ro_id, host_ro_id)
 			SELECT d.ro_id, h.ro_id
-			FROM (VALUES %s) AS v(dn, hn)
+			FROM (VALUES %s) AS v(dn, hn, hc)
 			JOIN domains d ON d.name = v.dn
-			JOIN _host_dedup h ON h.name = v.hn
+			CROSS JOIN LATERAL (
+				SELECT COALESCE(
+					(SELECT c.ro_id FROM hosts c WHERE c.name = v.hn AND c.cl_id = d.cl_id),
+					(SELECT c.ro_id FROM hosts c WHERE c.name = v.hn AND c.cl_id = v.hc),
+					(SELECT c.ro_id FROM hosts c WHERE c.name = v.hn ORDER BY c.ro_id LIMIT 1)
+				) AS ro_id
+			) h
+			WHERE h.ro_id IS NOT NULL
 			ON CONFLICT DO NOTHING
 		`, strings.Join(valueStrings, ","))
 

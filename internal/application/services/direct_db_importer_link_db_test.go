@@ -26,27 +26,108 @@ func linkImportDB(t *testing.T) *gorm.DB {
 	return db
 }
 
-// stagedLinks is a staging database holding domain_nameservers rows.
+// stagedLinks is a staging database holding domain_nameservers rows and no
+// hosts.
 func stagedLinks(t *testing.T, links [][2]string) *sql.DB {
+	t.Helper()
+	return stagedLinksAndHosts(t, links, nil)
+}
+
+// stagedLinksAndHosts is a staging database holding domain_nameservers rows
+// and hosts, each host a (name, clid).
+func stagedLinksAndHosts(t *testing.T, links, hosts [][2]string) *sql.DB {
 	t.Helper()
 	db, err := sql.Open("sqlite", t.TempDir()+"/staged.db")
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = db.Close() })
-	_, err = db.Exec(`CREATE TABLE domain_nameservers (id INTEGER PRIMARY KEY AUTOINCREMENT, domain_name TEXT NOT NULL, nameserver TEXT NOT NULL)`)
+	_, err = db.Exec(`
+		CREATE TABLE domain_nameservers (id INTEGER PRIMARY KEY AUTOINCREMENT, domain_name TEXT NOT NULL, nameserver TEXT NOT NULL);
+		CREATE TABLE hosts (name TEXT, clid TEXT)`)
 	require.NoError(t, err)
 	for _, l := range links {
 		_, err = db.Exec(`INSERT INTO domain_nameservers (domain_name, nameserver) VALUES (?, ?)`, l[0], l[1])
 		require.NoError(t, err)
 	}
+	for _, h := range hosts {
+		_, err = db.Exec(`INSERT INTO hosts (name, clid) VALUES (?, ?)`, h[0], h[1])
+		require.NoError(t, err)
+	}
 	return db
 }
 
-// LinkDomainHosts builds a TEMP table, which lives in one session, and reads
-// it in every batch. Two linkers on one shared pool, and a linker whose
-// batches outnumber the pool's connections, must each see their own table
-// throughout: every statement of one linking runs on one held connection.
-// Before that, a batch could borrow a connection without the table, and on
-// a shared pool one linker's cleanup could drop the other's table.
+// Hosts are per registrar (ADR 0006): a name can have several host objects,
+// and a domain links to its own sponsor's. A host under another registrar's
+// domain is one object that other registrars' domains link to. Hosts left by
+// an import made before hosts were per registrar (here the catch-all's, with
+// the lowest ROIDs) are not linked to again.
+func TestLinkDomainHosts_LinksEachDomainToItsSponsorsHost(t *testing.T) {
+	db := linkImportDB(t)
+	ctx := context.Background()
+
+	for i, d := range [][2]string{{"a.paco", "rar-one"}, {"b.paco", "rar-two"}, {"c.paco", "rar-three"}} {
+		require.NoError(t, db.Exec(`INSERT INTO domains (ro_id, name, tld_name, cl_id, auth_info, expiry_date, created_at, updated_at)
+			VALUES (?, ?, 'paco', ?, 'x', now(), now(), now())`, 700000+i, d[0], d[1]).Error)
+	}
+	hosts := [][2]string{
+		// Left by an earlier import: every name once, under the catch-all.
+		{"ns.shared.test", "catchall"}, {"ns1.a.paco", "catchall"},
+		// What this import staged.
+		{"ns.shared.test", "rar-one"}, {"ns.shared.test", "rar-two"}, {"ns.shared.test", "rar-three"},
+		{"ns1.a.paco", "rar-one"},
+	}
+	for i, h := range hosts {
+		require.NoError(t, db.Exec(`INSERT INTO hosts (ro_id, name, cl_id, created_at, updated_at) VALUES (?, ?, ?, now(), now())`, 710000+i, h[0], h[1]).Error)
+	}
+	staged := stagedLinksAndHosts(t,
+		[][2]string{
+			{"a.paco", "ns.shared.test"}, {"a.paco", "ns1.a.paco"},
+			{"b.paco", "ns.shared.test"}, {"b.paco", "ns1.a.paco"},
+			{"c.paco", "ns.shared.test"}, {"c.paco", "ns.nowhere.test"},
+		},
+		// The staged hosts: the catch-all keeps its external host, and the
+		// host under a.paco is a.paco's sponsor's only.
+		[][2]string{
+			{"ns.shared.test", "catchall"}, {"ns.shared.test", "rar-one"}, {"ns.shared.test", "rar-two"}, {"ns.shared.test", "rar-three"},
+			{"ns1.a.paco", "rar-one"},
+		})
+
+	imp, err := services.NewDirectDBImporterWith("TEST", testImportPool(t))
+	require.NoError(t, err)
+	imp.SetBatchSize(2)
+	link := func() (int64, int64) {
+		total, inserted, err := imp.LinkDomainHosts(ctx, staged, "", func(string) {})
+		require.NoError(t, err)
+		return total, inserted
+	}
+	total, inserted := link()
+	require.Equal(t, int64(6), total)
+	require.Equal(t, int64(5), inserted, "a nameserver with no host object is not linked")
+
+	type linked struct{ Domain, Host, HostClID string }
+	var got []linked
+	require.NoError(t, db.Raw(`
+		SELECT d.name AS domain, h.name AS host, h.cl_id AS host_cl_id
+		FROM domain_hosts dh
+		JOIN domains d ON d.ro_id = dh.domain_ro_id
+		JOIN hosts h ON h.ro_id = dh.host_ro_id
+		ORDER BY d.name COLLATE "C", h.name COLLATE "C"`).Scan(&got).Error)
+	require.Equal(t, []linked{
+		{"a.paco", "ns.shared.test", "rar-one"},
+		{"a.paco", "ns1.a.paco", "rar-one"},
+		{"b.paco", "ns.shared.test", "rar-two"},
+		{"b.paco", "ns1.a.paco", "rar-one"}, // under another registrar's domain: that registrar's host
+		{"c.paco", "ns.shared.test", "rar-three"},
+	}, got)
+
+	// Linking again adds nothing.
+	_, inserted = link()
+	require.Zero(t, inserted)
+}
+
+// Two linkers on one shared pool, and a linker whose batches outnumber the
+// pool's connections, each run to the end: every batch of one linking runs
+// on one held connection. LinkDomainHosts once kept a TEMP table on it; the
+// table is gone and the held connection stays.
 func TestLinkDomainHosts_SharesOnePoolAcrossConcurrentLinkers(t *testing.T) {
 	db := linkImportDB(t)
 	ctx := context.Background()
@@ -115,7 +196,7 @@ func TestLinkDomainHosts_SharesOnePoolAcrossConcurrentLinkers(t *testing.T) {
 			require.Equal(t, int64(2*perLinker), n)
 
 			// The pool is usable afterwards: the held connections were
-			// released, and the temp tables are gone with their sessions.
+			// released, and no temp table is left behind.
 			imp, err := services.NewDirectDBImporterWith("TEST", pool)
 			require.NoError(t, err)
 			_, err = imp.PG.Exec(`SELECT 1`)
