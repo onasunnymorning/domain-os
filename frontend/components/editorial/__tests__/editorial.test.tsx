@@ -13,6 +13,7 @@ import {
   MetricStat,
   MoverRow,
   NotBuiltYet,
+  PageBar,
   Pinned,
   PinnedRegion,
   PinViewButton,
@@ -246,6 +247,32 @@ describe('SegmentedTabs', () => {
     expect(screen.getByRole('tab', { name: 'System' })).toHaveAttribute('aria-selected', 'true');
     await userEvent.click(screen.getByRole('tab', { name: 'IANA directory' }));
     expect(onChange).toHaveBeenCalledWith('iana');
+  });
+});
+
+describe('PageBar', () => {
+  it("names the page's lists on the title line, before its actions", () => {
+    render(
+      <Tabs value="system">
+        <PageBar
+          title="Registrars"
+          tabs={
+            <SegmentedTabsList aria-label="Registrar lists">
+              <SegmentedTabsTrigger value="system">System</SegmentedTabsTrigger>
+            </SegmentedTabsList>
+          }
+          actions={<a href="/registrars/create">Create registrar</a>}
+        />
+      </Tabs>
+    );
+    const title = screen.getByRole('heading', { level: 1, name: 'Registrars' });
+    const lists = screen.getByRole('tablist', { name: 'Registrar lists' });
+    const action = screen.getByRole('link', { name: 'Create registrar' });
+    expect(screen.getByRole('banner')).toContainElement(lists);
+    // The same line as the title: the title's own row holds the lists.
+    expect(title.parentElement).toContainElement(lists);
+    expect(title.parentElement).not.toContainElement(action);
+    expect(title.compareDocumentPosition(lists) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 });
 
