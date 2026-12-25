@@ -121,11 +121,14 @@ func (s *DomainService) ResolveTransferAsRead(ctx context.Context, dom *entities
 			if err != nil {
 				return nil, nil, err
 			}
-			h, err := entities.NewHost(name, roid.String(), tr.RequestingClID.String())
-			if err != nil {
-				return nil, nil, err
-			}
-			res.GainingHosts = append(res.GainingHosts, h)
+			// The name is one the registry already stores, kept as stored:
+			// the write finds its entry by it, and a transfer is not held up
+			// by a name entities.NewHost would rewrite or refuse today.
+			res.GainingHosts = append(res.GainingHosts, &entities.Host{
+				Name: entities.DomainName(name), RoID: roid,
+				ClID: tr.RequestingClID, CrRr: tr.RequestingClID,
+				Status: entities.HostStatus{OK: true},
+			})
 		}
 	} else {
 		dom.EndTransfer()

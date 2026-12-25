@@ -171,11 +171,17 @@ func readTransferHosts(tx *gorm.DB, dbDomain *Domain, losing, gaining string) (*
 	return th, nil
 }
 
-// ids is the ROIDs of every row read, each once.
+// ids is the ROIDs of every row read, each once. A domain can have any
+// number of hosts under it, so they are collected in one pass.
 func (th *transferHosts) ids() []int64 {
-	var all []int64
-	for _, h := range slices.Concat(th.links, th.under, th.held) {
-		all = unionIDs(all, []int64{h.RoID})
+	rows := slices.Concat(th.links, th.under, th.held)
+	seen := make(map[int64]bool, len(rows))
+	all := make([]int64, 0, len(rows))
+	for _, h := range rows {
+		if !seen[h.RoID] {
+			seen[h.RoID] = true
+			all = append(all, h.RoID)
+		}
 	}
 	return all
 }
@@ -310,18 +316,32 @@ func moveHostsWithDomain(tx *gorm.DB, dbDomain *Domain, t *entities.DomainTransf
 	for _, h := range gainingHosts {
 		templates[h.Name.String()] = h
 	}
+	// The hosts that move change sponsor in one statement, before any step
+	// is written: there can be as many as the domain has hosts under it.
+	steps := entities.PlanTransferHosts(t, states)
+	var moved []int64
+	for _, step := range steps {
+		if step.Source == entities.TransferHostMoved {
+			moved = append(moved, underByName[step.Name.String()])
+		}
+	}
+	if len(moved) > 0 {
+		if err := tx.Exec("UPDATE hosts SET cl_id = ?, up_rr = ?, updated_at = ? WHERE ro_id IN ?", gaining, gaining, now, moved).Error; err != nil {
+			if isUniqueViolation(err) {
+				return errNotWritten // the gaining registrar got a host of that name meanwhile
+			}
+			return err
+		}
+	}
 	affected := all
-	for _, step := range entities.PlanTransferHosts(t, states) {
+	for _, step := range steps {
 		name := step.Name.String()
 		var target int64
 		switch step.Source {
 		case entities.TransferHostKept:
 			target = heldByName[name]
 		case entities.TransferHostMoved:
-			target = underByName[name]
-			if err := tx.Exec("UPDATE hosts SET cl_id = ?, up_rr = ?, updated_at = ? WHERE ro_id = ?", gaining, gaining, now, target).Error; err != nil {
-				return err
-			}
+			target = underByName[name] // moved above
 		case entities.TransferHostCreated:
 			template, ok := templates[name]
 			if !ok {
@@ -362,7 +382,9 @@ func moveHostsWithDomain(tx *gorm.DB, dbDomain *Domain, t *entities.DomainTransf
 				return err
 			}
 		}
-		affected = unionIDs(affected, []int64{target})
+		if step.Source == entities.TransferHostCreated {
+			affected = append(affected, target) // new, so in no list yet
+		}
 	}
 	return recomputeHostLinks(tx, affected, now)
 }

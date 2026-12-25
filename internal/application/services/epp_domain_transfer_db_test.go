@@ -447,7 +447,12 @@ func TestTransferHostsOverPostgres(t *testing.T) {
 	host(scope1, "ns1."+a, addr4) // under a, rar1's own domain, used by b and c
 	host(scope1, shared)
 	host(scope2, shared) // the gaining registrar holds this name already
-	use(scope1, b, "ns1."+b, "ns2."+b, "ns1."+a, shared)
+	// A name stored in a form entities.NewHost would rewrite, as an import
+	// can leave one: the transfer keeps it as stored and is not held up.
+	odd := "NS.Odd" + tld + ".NET"
+	host(scope1, strings.ToLower(odd))
+	use(scope1, b, "ns1."+b, "ns2."+b, "ns1."+a, shared, strings.ToLower(odd))
+	require.NoError(t, db.Exec("UPDATE hosts SET name = ? WHERE name = ? AND cl_id = ?", odd, strings.ToLower(odd), rar1).Error)
 	use(scope1, c, "ns1."+b, "ns3."+b, "ns1."+a)
 
 	row := func(name, clid string) *postgres.Host {
@@ -509,7 +514,7 @@ func TestTransferHostsOverPostgres(t *testing.T) {
 	transfer(b, scope1, scope2)
 
 	t.Run("every nameserver of the transferred domain is the gaining registrar's host", func(t *testing.T) {
-		assert.Equal(t, map[string]string{"ns1." + rar1 + ".net": rar2, "ns1." + b: rar2, "ns2." + b: rar2, "ns1." + a: rar2, shared: rar2}, nameservers(b))
+		assert.Equal(t, map[string]string{"ns1." + rar1 + ".net": rar2, "ns1." + b: rar2, "ns2." + b: rar2, "ns1." + a: rar2, shared: rar2, odd: rar2}, nameservers(b))
 	})
 	t.Run("the losing registrar's other domain keeps its own hosts", func(t *testing.T) {
 		assert.Equal(t, map[string]string{"ns1." + rar1 + ".net": rar1, "ns1." + b: rar1, "ns3." + b: rar1, "ns1." + a: rar1}, nameservers(c))
@@ -593,7 +598,7 @@ func TestTransferHostsOverPostgres(t *testing.T) {
 	transfer(b, scope2, scope1)
 
 	t.Run("back: the registrar's own hosts are used again, and take the glue back", func(t *testing.T) {
-		assert.Equal(t, map[string]string{"ns1." + rar1 + ".net": rar1, "ns1." + b: rar1, "ns2." + b: rar1, "ns1." + a: rar1, shared: rar1}, nameservers(b))
+		assert.Equal(t, map[string]string{"ns1." + rar1 + ".net": rar1, "ns1." + b: rar1, "ns2." + b: rar1, "ns1." + a: rar1, shared: rar1, odd: rar1}, nameservers(b))
 		assert.Equal(t, before["ns1."+b], row("ns1."+b, rar1).RoID, "the host it kept")
 		assert.Equal(t, []string{addr1}, addresses(row("ns1."+b, rar1)))
 		assert.Equal(t, []string{addr3}, addresses(row("ns3."+b, rar1)))
