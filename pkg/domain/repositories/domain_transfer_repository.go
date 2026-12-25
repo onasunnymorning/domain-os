@@ -21,6 +21,9 @@ type DomainTransferRepository interface {
 	// (entities.TransferResolution).
 	// It returns the domain as stored.
 	ResolveTransfer(ctx context.Context, r *entities.TransferResolution) (*entities.Domain, error)
+	// ContactSponsors returns the sponsor of each of the contacts ids that
+	// is stored: what entities.Domain.PlanTransferContacts is decided from.
+	ContactSponsors(ctx context.Context, ids []entities.ClIDType) (map[entities.ClIDType]entities.ClIDType, error)
 	// LatestTransfer returns the latest transfer of the domain with ROID
 	// roid, pending or not, or entities.ErrTransferNotPending if it has
 	// none.

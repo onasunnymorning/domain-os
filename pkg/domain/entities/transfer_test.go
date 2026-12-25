@@ -192,19 +192,26 @@ func TestNewTransferPollMessages(t *testing.T) {
 	tr, err := transferTestDomain(t, now).RequestTransfer("gaining", transferTestCode, 1, transferTestPhase(), now)
 	require.NoError(t, err)
 
-	msgs := NewTransferPollMessages(tr, "gaining", now)
+	msgs := NewTransferPollMessages(tr, "gaining", now, nil)
 	require.Len(t, msgs, 1, "the requester is answered; the losing registrar is told")
 	assert.Equal(t, ClIDType("losing"), msgs[0].ClID)
 	assert.Equal(t, PollMsgTransferRequested, msgs[0].Message)
 
 	require.NoError(t, tr.Resolve(TransferStatusClientApproved, "losing", now))
-	msgs = NewTransferPollMessages(tr, "losing", now)
+	contacts := &TransferContactPlan{
+		Copies:  []TransferContact{{From: "old", ID: "RY-1", Roles: []string{TransferContactRoleRegistrant, TransferContactRoleTech}}},
+		Cleared: []string{TransferContactRoleAdmin},
+	}
+	msgs = NewTransferPollMessages(tr, "losing", now, contacts)
 	require.Len(t, msgs, 1)
 	assert.Equal(t, ClIDType("gaining"), msgs[0].ClID)
-	assert.Contains(t, msgs[0].Message, "replace them with your own", "the gaining registrar is told to replace the contacts")
+	assert.Equal(t, PollMsgTransferApproved+"; contacts copied to you: registrant and tech RY-1; contact roles cleared: admin", msgs[0].Message,
+		"the gaining registrar is told which contacts it now holds")
 
-	msgs = NewTransferPollMessages(tr, "", now)
+	msgs = NewTransferPollMessages(tr, "", now, contacts)
 	require.Len(t, msgs, 2, "when the registry acts, both registrars are told")
+	assert.Equal(t, ClIDType("losing"), msgs[0].ClID)
+	assert.Equal(t, PollMsgTransferApproved, msgs[0].Message, "the losing registrar is not told the gaining registrar's contact IDs")
 
 	snapshot := msgs[0].Transfer
 	tr.Status = TransferStatusClientRejected
