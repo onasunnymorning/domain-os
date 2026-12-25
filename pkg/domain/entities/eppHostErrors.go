@@ -21,6 +21,12 @@ var (
 	// ErrEPPExternalHostAddress: an address on a host outside this
 	// registry's TLDs. Only a host within them needs glue.
 	ErrEPPExternalHostAddress = errors.New("a host outside this registry's TLDs takes no addresses")
+	// ErrEPPHostAddressNotSponsor: an address added to a host within this
+	// registry's TLDs whose superordinate domain the host's registrar does
+	// not sponsor: another registrar's domain, or a name that is not
+	// registered. Only the host of the superordinate domain's sponsor is
+	// glue (ADR 0006, amended 2026-12-24), so any other holds no addresses.
+	ErrEPPHostAddressNotSponsor = errors.New("a host takes addresses only under a domain its registrar sponsors")
 	// ErrEPPHostAddressVersion: an address that is not of the IP version its
 	// ip attribute names.
 	ErrEPPHostAddressVersion = errors.New("the address is not of the IP version given")

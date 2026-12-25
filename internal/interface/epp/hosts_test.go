@@ -381,6 +381,65 @@ func TestHostLinked(t *testing.T) {
 	})
 }
 
+// TestHostUpdateUnderAnotherRegistrarsDomain: a registrar holds a host under
+// a domain it does not sponsor only because a transfer or an import gave it
+// one (ADR 0006, amended 2026-12-24). Such a host names a nameserver and is
+// never glue: it takes no addresses, and is not asked for one when it is a
+// nameserver. What <create> and a rename answer does not change.
+func TestHostUpdateUnderAnotherRegistrarsDomain(t *testing.T) {
+	creds, _, c := objectServer(t)
+	reg := creds.domains.registry
+	// registered.test is registrar2's. The registrar's hosts under it, as a
+	// transfer leaves them: one without addresses, one an older write left
+	// an address on. nobody.test is not registered.
+	reg.AddHost("ns1.registered.test", testRegistrar)
+	reg.AddHost("ns2.registered.test", testRegistrar, testV4)
+	reg.AddHost("ns1.nobody.test", testRegistrar)
+	requireCode(t, c.roundTrip(createXML("uses.test", createOpts{
+		ns: `<domain:ns><domain:hostObj>ns1.registered.test</domain:hostObj><domain:hostObj>ns2.registered.test</domain:hostObj></domain:ns>`,
+	})), "1000")
+
+	t.Run("an address added: 2306", func(t *testing.T) {
+		resp := c.roundTrip(hostUpdateXML("ns1.registered.test", addXML(addrXML("v4", testV4))))
+		requireCode(t, resp, "2306")
+		assert.Contains(t, mustWrite(t, resp), "registered.test")
+		requireCode(t, c.roundTrip(hostUpdateXML("ns2.registered.test", addXML(addrXML("v4", testV4b)))), "2306")
+		assert.Empty(t, reg.Host("ns1.registered.test", testRegistrar).Addresses)
+	})
+	t.Run("an address added with another change refuses the whole update", func(t *testing.T) {
+		requireCode(t, c.roundTrip(hostUpdateXML("ns1.registered.test", addXML(addrXML("v4", testV4), statusXML("clientDeleteProhibited")))), "2306")
+		assert.Equal(t, []string{"ok", "linked"}, statuses(c.roundTrip(hostInfoXML("ns1.registered.test"))))
+	})
+	t.Run("a nameserver without addresses takes a status change", func(t *testing.T) {
+		requireCode(t, c.roundTrip(hostUpdateXML("ns1.registered.test", addXML(statusXML("clientDeleteProhibited")))), "1000")
+		assert.Contains(t, statuses(c.roundTrip(hostInfoXML("ns1.registered.test"))), "clientDeleteProhibited")
+		requireCode(t, c.roundTrip(hostUpdateXML("ns1.registered.test", remXML(statusXML("clientDeleteProhibited")))), "1000")
+	})
+	t.Run("an address it was left with is removed, though it is a nameserver", func(t *testing.T) {
+		requireCode(t, c.roundTrip(hostUpdateXML("ns2.registered.test", remXML(addrXML("v4", testV4)))), "1000")
+		assert.Empty(t, reg.Host("ns2.registered.test", testRegistrar).Addresses)
+	})
+	t.Run("under a name nobody has registered: no address either", func(t *testing.T) {
+		requireCode(t, c.roundTrip(hostUpdateXML("ns1.nobody.test", addXML(addrXML("v4", testV4)))), "2306")
+		requireCode(t, c.roundTrip(hostUpdateXML("ns1.nobody.test", addXML(statusXML("clientDeleteProhibited")))), "1000")
+	})
+	t.Run("create and rename answer as before (RST epp-23, epp-25 to epp-27)", func(t *testing.T) {
+		requireCode(t, c.roundTrip(hostCreateXML("ns3.registered.test")), "2201")
+		requireCode(t, c.roundTrip(hostCreateXML("ns3.registered.test", addrXML("v4", testV4))), "2201")
+		requireCode(t, c.roundTrip(hostUpdateXML("ns1.registered.test", chgXML("ns4.registered.test"))), "2201")
+		requireCode(t, c.roundTrip(hostUpdateXML("ns1.registrar1.net", chgXML("ns4.registered.test"))), "2201")
+	})
+	t.Run("renamed under the registrar's own domain it takes addresses, and as a nameserver needs one", func(t *testing.T) {
+		requireCode(t, c.roundTrip(hostUpdateXML("ns1.registered.test", chgXML("ns7.mine.test"))), "2305")
+		requireCode(t, c.roundTrip(hostUpdateXML("ns1.registered.test", addXML(addrXML("v4", testV4))+chgXML("ns7.mine.test"))), "1000")
+		assert.Len(t, reg.Host("ns7.mine.test", testRegistrar).Addresses, 1)
+	})
+	t.Run("a host under the registrar's own domain is as before", func(t *testing.T) {
+		requireCode(t, c.roundTrip(hostCreateXML("ns1.mine.test")), "1000")
+		requireCode(t, c.roundTrip(hostUpdateXML("ns1.mine.test", addXML(addrXML("v4", testV4)))), "1000")
+	})
+}
+
 // statuses are the s attributes of an info response's statuses.
 func statuses(info *etree.Document) []string {
 	var out []string

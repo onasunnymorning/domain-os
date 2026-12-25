@@ -288,8 +288,10 @@ to** (built in Phase 4h-2; the process is in `entities.DomainTransfer`):
     that domain's sponsor may hold a host under it (Phase 4e, RST epp-25 to
     27), and a copy would publish a second, diverging set of glue. Refined
     while building 4h-2: the plan had been to copy every nameserver.
-    *Amended 2026-12-24:* a copy is allowed and yields no glue; the transfer
-    still does what this bullet says. See "one host model" below.
+    *Amended 2026-12-24:* a copy is allowed and yields no glue, and the
+    transfer now gives the gaining registrar its own host of every
+    nameserver. The three bullets above are superseded by "one host model"
+    below.
 
   Hosts the losing registrar no longer uses stay its own; orphan cleanup is
   deferred.
@@ -374,10 +376,38 @@ What follows it today, and what does not:
   host under its own domain yields glue when any of that sponsor's delegated
   domains uses it, the domain above it or another. No other registrar's
   host yields any.
-- **The transfer still keeps the link** to a host under another domain of the
-  registry (`entities.TransferResolution`), as decided on 2026-10-22. Under
-  this amendment it should give the gaining registrar its own host instead.
-  Not changed yet.
+- **The transfer follows it.** After an approval every nameserver of the
+  transferred domain is a host object of the gaining registrar, and no domain
+  the losing registrar keeps is left on a host the gaining registrar holds.
+  `entities.PlanTransferHosts` decides it name by name, and the Postgres and
+  in-memory stores both write what it decides:
+  - *A nameserver outside the transferred domain*, under another domain of
+    the registry or external: the gaining registrar's host of that name,
+    used if it holds one and created without addresses if not. No address is
+    copied. The losing registrar's host is left as it is.
+  - *A host at or under the transferred domain* goes with the domain, whether
+    the domain uses it or not, because its addresses are the domain's glue.
+    If no other domain uses it and the gaining registrar has no host of that
+    name, the object itself moves, with its ROID and addresses. If another
+    domain uses it, the losing registrar keeps the object for those domains,
+    without its addresses, and the addresses go to the gaining registrar's
+    host of that name: one it already holds (whatever it held is replaced) or
+    a new one.
+  - *The losing registrar's other domains* therefore keep their links, to an
+    object that is still the losing registrar's and now holds no addresses.
+    Their NS records do not change. Moving the object and re-linking those
+    domains to a new one was rejected: a registrar that transfers away the
+    domain its nameservers live under may have any number of domains on
+    them, and that is unbounded work inside one approval. The cost of the
+    choice is that the host that carries the glue gets a new ROID in that
+    case.
+
+  A transfer is never refused because of the hosts it finds. What it leaves
+  behind is deferred with orphan cleanup, as before: a losing registrar's
+  host no domain uses any more, including one stripped of its addresses.
+  Links that an earlier transfer or import left across sponsors are not
+  repaired by a later transfer of another domain; a one-off check for them is
+  not built.
 - **EPP still refuses a host under another registrar's domain**, created or
   renamed into it, with or without addresses (`EPPHostService`), and still
   refuses to rename a host other sponsors' domains use (RST epp-23). That has
@@ -390,9 +420,14 @@ What follows it today, and what does not:
   known: a registrar can use a nameserver under another registrar's domain
   only through a host an import or a transfer gave it. It can keep, use and
   delete that host; it cannot create it, and cannot create it again once it
-  is deleted. EPP also still lets the holder add addresses to such a host
-  (`<update>`); they would not be glue, and the amendment says it should
-  hold none.
+  is deleted.
+- **EPP `<update>` follows it.** An address added to a host whose
+  superordinate domain the host's registrar does not sponsor, another
+  registrar's domain or a name that is not registered, is refused
+  (`entities.ErrEPPHostAddressNotSponsor`, 2306). Such a host is not asked to
+  keep an address when it is a nameserver, since it yields no glue, so its
+  holder can change its statuses, and can remove an address an older write
+  left on it. A host under the registrar's own domain behaves as before.
 
 ## Action Items
 
@@ -407,7 +442,11 @@ What follows it today, and what does not:
        instead of the request body.
 4. [ ] Decide operator ↔ registrar cross-visibility policy when a second tenant
        exists on either side.
-5. [ ] One host model (amendment of 2026-12-24): give the gaining registrar its
+5. [x] One host model (amendment of 2026-12-24): give the gaining registrar its
        own host of a nameserver under another domain on transfer; refuse
        addresses on a registrar's host under another registrar's domain in
-       EPP `<update>`.
+       EPP `<update>`. Done: `entities.PlanTransferHosts`,
+       `EPPHostService.update`.
+6. [ ] One host model, left open: a check for cross-sponsor links and
+       addresses that earlier transfers left in a live database; cleanup of
+       hosts no domain uses.
