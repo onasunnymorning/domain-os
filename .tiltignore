@@ -4,3 +4,7 @@ coverage.out
 frontend/.next/
 frontend/node_modules/
 node_modules/
+# Claude Code worktrees are whole checkouts under the repo. Creating one
+# made Tilt see ./internal as changed and restart every Go service, which
+# killed a running escrow import activity (2026-12-25).
+.claude/
