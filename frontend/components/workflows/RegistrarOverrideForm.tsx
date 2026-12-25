@@ -262,6 +262,28 @@ function RegistrarCombobox({
 }
 
 // ---------------------------------------------------------------------------
+// Provision note row
+// ---------------------------------------------------------------------------
+
+// Why the import did not provision a registrar, on a line of its own under
+// the registrar's row. It used to sit in the name cell, which had to be wide
+// enough to read it; that pushed the Create column out of the panel. Here it
+// spans the row, so the note is read whole and the table keeps its width.
+function ProvisionNoteRow({ note, highlighted }: { note: string; highlighted: boolean }) {
+  return (
+    <tr className={cn('border-t-0!', highlighted && 'bg-success/5')}>
+      <td />
+      <td
+        colSpan={7}
+        className="px-2 pb-1.5 pt-0 whitespace-normal break-words text-[10px] text-muted-foreground"
+      >
+        {note}
+      </td>
+    </tr>
+  );
+}
+
+// ---------------------------------------------------------------------------
 // Inline Create Form
 // ---------------------------------------------------------------------------
 
@@ -777,11 +799,8 @@ export function RegistrarOverrideForm({
                       )}
                     >
                       <td className="px-2 py-1.5 font-mono">{r.escrowId}</td>
-                      <td className="px-2 py-1.5 max-w-[260px] overflow-hidden" title={r.name}>
-                        <span className="block truncate">{r.name}</span>
-                        {r.provisionNote && (
-                          <span className="block whitespace-normal break-words text-[10px] text-muted-foreground">{r.provisionNote}</span>
-                        )}
+                      <td className="px-2 py-1.5 truncate max-w-[140px]" title={r.name}>
+                        {r.name}
                       </td>
                       <td className="px-2 py-1.5 text-right tabular-nums">{r.gurId}</td>
                       <td className="px-2 py-1.5 text-right tabular-nums">
@@ -832,6 +851,13 @@ export function RegistrarOverrideForm({
                         )}
                       </td>
                     </tr>
+                    {r.provisionNote && (
+                      <ProvisionNoteRow
+                        key={`note-${r.escrowId}`}
+                        note={r.provisionNote}
+                        highlighted={Boolean(currentOverride)}
+                      />
+                    )}
                     {isCreating && (
                       <InlineCreateForm
                         key={`create-${r.escrowId}`}
