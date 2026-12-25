@@ -9,11 +9,28 @@ import { signalWorkflow } from '@/lib/api/workflows';
 /** The signal the import workflow waits for in phase pending_acknowledgement. */
 export const ACKNOWLEDGE_REGISTRAR_READINESS = 'AcknowledgeRegistrarReadiness';
 
+/** A host name the import staged under another name than the deposit gives it. */
+export interface HostNameRepair {
+  nameInDeposit: string;
+  stagedAs: string;
+  invisibleCharacters?: string[];
+  links?: number;
+  mergedIntoExistingHost?: boolean;
+}
+
 export interface QAAcknowledgement {
   rule: string;
   message: string;
   affectedCount: number;
+  /** The things being accepted one by one; today only host name repairs carry them. */
+  items?: HostNameRepair[];
+  /** How many more the QA report lists than `items` carries. */
+  itemsNotShown?: number;
 }
+
+/** The findings that are about registrars not being ready (ADR 0028). */
+const REGISTRAR_RULES = new Set(['registrars_provisioned_by_import', 'sponsors_not_connected']);
+const HOST_NAMES_REPAIRED = 'host_names_repaired';
 
 export interface ProvisionedRegistrar {
   escrowId: string;
@@ -30,11 +47,15 @@ interface Props {
 }
 
 /**
- * The gate an escrow import stops at when QA passed but some sponsoring
- * registrars are not ready: the import provisioned them itself, or they are
- * not connected and cannot log in over EPP (ADR 0028). Importing anyway is
- * allowed, as a decision: this is where it is made. Accepting moves the
- * import on to its confirmation; declining ends it with nothing ingested.
+ * The gate an escrow import stops at when QA passed with findings somebody
+ * has to accept. Most are about sponsoring registrars that are not ready:
+ * the import provisioned them itself, or they are not connected and cannot
+ * log in over EPP (ADR 0028). Others are changes the import made to the
+ * deposit's data, such as a host name staged without an invisible character:
+ * those are listed here item by item, because accepting is accepting each.
+ * Importing anyway is allowed, as a decision: this is where it is made.
+ * Accepting moves the import on to its confirmation; declining ends it with
+ * nothing ingested.
  */
 export function RegistrarReadinessAcknowledgement({ workflowId, findings, provisioned }: Props) {
   const [sending, setSending] = useState<'accept' | 'decline' | null>(null);
@@ -57,14 +78,25 @@ export function RegistrarReadinessAcknowledgement({ workflowId, findings, provis
     }
   };
 
+  const aboutRegistrars = findings.some((f) => REGISTRAR_RULES.has(f.rule));
+  const onlyRegistrars = findings.length > 0 && findings.every((f) => REGISTRAR_RULES.has(f.rule));
+  const repaired = findings.find((f) => f.rule === HOST_NAMES_REPAIRED);
+  const repairs = repaired?.items ?? [];
+  const repairsNotShown = repaired?.itemsNotShown ?? 0;
+
   return (
     <div className="border-t pt-3 mt-3 space-y-3">
       <div className="flex items-start gap-2 rounded-md bg-warning/10 border border-warning/20 px-3 py-2">
         <AlertTriangle className="mt-0.5 size-3.5 shrink-0 text-warning" />
         <div className="space-y-1 text-xs">
-          <p className="font-medium">QA passed, but some sponsoring registrars are not ready.</p>
+          <p className="font-medium">
+            {onlyRegistrars
+              ? 'QA passed, but some sponsoring registrars are not ready.'
+              : 'QA passed, with findings you have to accept.'}
+          </p>
           <p className="text-muted-foreground">
-            Their domains will be imported under a registrar that cannot log in over EPP until it is onboarded.
+            {aboutRegistrars &&
+              'Domains of a registrar that is not ready are imported under a registrar that cannot log in over EPP until it is onboarded. '}
             Nothing is ingested until you accept this and then confirm the import.
           </p>
         </div>
@@ -75,6 +107,43 @@ export function RegistrarReadinessAcknowledgement({ workflowId, findings, provis
           <li key={f.rule}>{f.message}</li>
         ))}
       </ul>
+
+      {repairs.length > 0 && (
+        <div className="overflow-hidden rounded-lg border">
+          <table className="w-full text-xs">
+            <thead>
+              <tr className="bg-muted/50 text-muted-foreground">
+                <th className="px-2 py-1.5 text-left font-medium">Host name in the deposit</th>
+                <th className="px-2 py-1.5 text-left font-medium">Imported as</th>
+                <th className="px-2 py-1.5 text-left font-medium">Removed</th>
+                <th className="px-2 py-1.5 text-right font-medium">Links</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y">
+              {repairs.map((r) => (
+                <tr key={r.nameInDeposit}>
+                  <td className="px-2 py-1.5 font-mono break-all">{r.nameInDeposit}</td>
+                  <td className="px-2 py-1.5 font-mono break-all">
+                    {r.stagedAs}
+                    {r.mergedIntoExistingHost && (
+                      <span className="block font-sans text-[10px] text-muted-foreground">
+                        the deposit also has this host; the links moved to it
+                      </span>
+                    )}
+                  </td>
+                  <td className="px-2 py-1.5 font-mono">{(r.invisibleCharacters ?? []).join(' ')}</td>
+                  <td className="px-2 py-1.5 text-right tabular-nums">{(r.links ?? 0).toLocaleString()}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {repairsNotShown > 0 && (
+            <p className="border-t px-2 py-1.5 text-[10px] text-muted-foreground">
+              {repairsNotShown.toLocaleString()} more are listed in the QA report under {HOST_NAMES_REPAIRED}.
+            </p>
+          )}
+        </div>
+      )}
 
       {provisioned.length > 0 && (
         <div className="overflow-hidden rounded-lg border">

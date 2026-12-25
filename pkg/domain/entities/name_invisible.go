@@ -14,11 +14,11 @@ import (
 // on every screen, and names nothing that resolves.
 //
 // An A-label ("xn--...") is decoded first, since that is where such a
-// character ends up when a registrar's system encodes what was pasted, and
-// encoded again afterwards if anything visible outside ASCII is left.
+// character ends up when a registrar's system encodes what was pasted.
 //
-// ok is true only when something was removed and what is left is a valid
-// name (NewDomainName). The result is a proposal: whether the name without
+// ok is true only when something was removed, every label it was removed
+// from is plain ASCII afterwards, and what is left is a valid name
+// (NewDomainName). The result is a proposal: whether the name without
 // the character is the name that was meant is for a person to say.
 func NameWithoutInvisibleCharacters(name string) (clean string, removed []rune, ok bool) {
 	labels := strings.Split(strings.ToLower(strings.Trim(strings.TrimSpace(name), ".")), ".")
@@ -43,12 +43,15 @@ func NameWithoutInvisibleCharacters(name string) (clean string, removed []rune, 
 		if len(removed) == before {
 			continue
 		}
-		a, err := idna.Punycode.ToASCII(kept.String())
-		if err != nil || a == "" {
-			// Nothing visible is left of the label: there is no name to propose.
+		// Only a label that is plain ASCII once they are gone is proposed.
+		// In a label of another script a format character can be part of
+		// the word (the zero-width joiner and non-joiner in Persian and
+		// Indic text), and without it the label is another name.
+		left := kept.String()
+		if left == "" || !isASCII(left) {
 			return "", removed, false
 		}
-		labels[i] = a
+		labels[i] = left
 	}
 	if len(removed) == 0 {
 		return "", nil, false
@@ -65,4 +68,14 @@ func NameWithoutInvisibleCharacters(name string) (clean string, removed []rune, 
 // marks, soft hyphen), a control character or white space.
 func isInvisibleInName(r rune) bool {
 	return unicode.Is(unicode.Cf, r) || unicode.IsControl(r) || unicode.IsSpace(r)
+}
+
+// isASCII reports whether s holds only ASCII characters.
+func isASCII(s string) bool {
+	for _, r := range s {
+		if r > unicode.MaxASCII {
+			return false
+		}
+	}
+	return true
 }

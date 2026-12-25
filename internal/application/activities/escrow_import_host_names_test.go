@@ -3,6 +3,7 @@ package activities
 import (
 	"context"
 	"database/sql"
+	"fmt"
 	"path/filepath"
 	"testing"
 
@@ -161,7 +162,7 @@ func TestRepairStagedHostNames(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, []hostNameRepair{
 		{Old: "xn--ns2-uw0a.example.net", New: "ns2.example.net", Removed: []string{"U+2060"}, Links: 2, Domains: 2, Merged: false},
-		{Old: "xn--ns3-4m0a.example.net", New: "ns3.example.net", Removed: []string{"U+200B"}, Links: 2, Domains: 2, Merged: true},
+		{Old: "xn--ns3-4m0a.example.net", New: "ns3.example.net", Removed: []string{"U+200B"}, Links: 2, Domains: 2, Merged: true, HostsDropped: 1},
 	}, repairs)
 
 	assert.Equal(t, []string{"-bad.example.net|H5", "ns1.example.net|H1", "ns2.example.net|H2", "ns3.example.net|H4"},
@@ -207,7 +208,43 @@ func TestRepairStagedHostNames(t *testing.T) {
 	report := &QAReport{Passed: true}
 	report.AddCheck(check)
 	assert.True(t, report.Passed, "the gate stays open")
-	assert.Len(t, acknowledgements(report), 1)
+	acks := acknowledgements(report)
+	require.Len(t, acks, 1)
+	assert.Equal(t, items, acks[0].Items, "the renames travel with the finding to where it is accepted")
+	assert.Zero(t, acks[0].ItemsNotShown)
+
+	// The deposit's header counts the host that was merged away.
+	assert.Equal(t, int64(1), summary[summaryHostsMergedByRepair])
+	summary["hosts_in_deposit"] = 4
+	header := checkDepositHeaderCounts(&depositFacts{Declared: map[string]int64{"hosts": 5}}, "", summary, 0)
+	assert.NotContains(t, header.Message, "fewer", header.Message)
+	assert.Contains(t, header.Message, "5 hosts")
+}
+
+// Every repair is listed in the report, and the finding that travels to the
+// acknowledgement step says how many it could not carry.
+func TestCheckHostNamesRepaired_ListsEveryRepair(t *testing.T) {
+	db := stagedForHostRepairs(t, ``)
+	_, err := repairStagedHostNames(context.Background(), db)
+	require.NoError(t, err)
+	n := maxAcknowledgementItems + 5
+	for i := 0; i < n; i++ {
+		_, err := db.Exec(`INSERT INTO `+stagedHostNameRepairsTable+` (old_name, new_name, removed, links, domains, merged) VALUES (?, ?, 'U+200B', 1, 1, 0)`,
+			fmt.Sprintf("xn--old%d.example.net", i), fmt.Sprintf("new%d.example.net", i))
+		require.NoError(t, err)
+	}
+	check, err := checkHostNamesRepaired(db, map[string]int64{})
+	require.NoError(t, err)
+	items, ok := check.SampledItems.([]map[string]any)
+	require.True(t, ok)
+	assert.Len(t, items, n, "more than the cap other checks put on their samples")
+
+	report := &QAReport{Passed: true}
+	report.AddCheck(check)
+	acks := acknowledgements(report)
+	require.Len(t, acks, 1)
+	assert.Len(t, acks[0].Items, maxAcknowledgementItems)
+	assert.Equal(t, 5, acks[0].ItemsNotShown)
 }
 
 func TestRepairStagedHostNames_ALinkWithoutAHost(t *testing.T) {

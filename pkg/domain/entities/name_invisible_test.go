@@ -19,6 +19,8 @@ func TestNameWithoutInvisibleCharacters(t *testing.T) {
 		{"a real IDN label is left alone", "xn--mnchen-3ya.example", "", nil, false},
 		{"invalid for another reason", "-ns1.example.com", "", nil, false},
 		{"nothing visible is left in the label", "\u200b.example.com", "", []rune{0x200B}, false},
+		// "می" + zero-width non-joiner + "خواهم": the joiner is part of the word.
+		{"a label of another script is not touched", "\u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645.example", "", []rune{0x200C}, false},
 		{"empty", "", "", nil, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

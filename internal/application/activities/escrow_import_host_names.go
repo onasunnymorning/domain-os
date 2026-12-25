@@ -16,6 +16,12 @@ const (
 	qaRuleHostNamesRepaired = "host_names_repaired"
 )
 
+// summaryHostsMergedByRepair is the summary key for the host objects of the
+// deposit that are not staged because their name was repaired to that of a
+// host the deposit also holds. checkDepositHeaderCounts adds them back: the
+// deposit's header counts them.
+const summaryHostsMergedByRepair = "host_names_repaired_hosts_merged"
+
 // stagedHostNameRepairsTable records every host name repairStagedHostNames
 // changed, one row a name as the deposit had it. A staged database without
 // it was built before names were repaired.
@@ -42,6 +48,9 @@ type hostNameRepair struct {
 	// Merged says the deposit already held a host named New: the links were
 	// moved to it and the host named Old was not kept.
 	Merged bool
+	// HostsDropped is the number of host objects named Old that were not
+	// kept because of that. The deposit's header counts them.
+	HostsDropped int64
 }
 
 // repairStagedHostNames renames every staged host whose name is not valid
@@ -80,7 +89,8 @@ func repairStagedHostNames(ctx context.Context, db *sql.DB) ([]hostNameRepair, e
 	}
 	if _, err := tx.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS `+stagedHostNameRepairsTable+` (
 		old_name TEXT PRIMARY KEY, new_name TEXT NOT NULL, removed TEXT NOT NULL,
-		links INTEGER NOT NULL, domains INTEGER NOT NULL, merged INTEGER NOT NULL)`); err != nil {
+		links INTEGER NOT NULL, domains INTEGER NOT NULL, merged INTEGER NOT NULL,
+		hosts_dropped INTEGER NOT NULL DEFAULT 0)`); err != nil {
 		return fail("create the record", err)
 	}
 
@@ -154,7 +164,7 @@ func repairStagedHostNames(ctx context.Context, db *sql.DB) ([]hostNameRepair, e
 			// with its own addresses and statuses. Where it has none of a
 			// kind, the broken host's are kept under the right name, so that
 			// glue the deposit holds only for the broken name is not lost.
-			if _, err = exec("drop the broken host", `DELETE FROM hosts WHERE name = ?`, r.Old); err != nil {
+			if r.HostsDropped, err = exec("drop the broken host", `DELETE FROM hosts WHERE name = ?`, r.Old); err != nil {
 				return nil, err
 			}
 			for _, table := range []string{"host_addresses", "host_statuses"} {
@@ -189,8 +199,8 @@ func repairStagedHostNames(ctx context.Context, db *sql.DB) ([]hostNameRepair, e
 			}
 		}
 		if _, err = exec("record the repair", `
-			INSERT OR REPLACE INTO `+stagedHostNameRepairsTable+` (old_name, new_name, removed, links, domains, merged)
-			VALUES (?, ?, ?, ?, ?, ?)`, r.Old, r.New, strings.Join(r.Removed, " "), r.Links, r.Domains, r.Merged); err != nil {
+			INSERT OR REPLACE INTO `+stagedHostNameRepairsTable+` (old_name, new_name, removed, links, domains, merged, hosts_dropped)
+			VALUES (?, ?, ?, ?, ?, ?, ?)`, r.Old, r.New, strings.Join(r.Removed, " "), r.Links, r.Domains, r.Merged, r.HostsDropped); err != nil {
 			return nil, err
 		}
 	}
@@ -207,7 +217,8 @@ func repairStagedHostNames(ctx context.Context, db *sql.DB) ([]hostNameRepair, e
 // so that whoever confirms the import has been shown every one: a name
 // without its invisible character is almost always the name that was meant,
 // and "almost always" is for a person to accept. Somebody who does not
-// accept one stops the import.
+// accept one stops the import. Every repair is listed, without the cap the
+// other checks put on their samples.
 func checkHostNamesRepaired(db *sql.DB, summary map[string]int64) (QACheck, error) {
 	check := QACheck{
 		Rule:        qaRuleHostNamesRepaired,
@@ -223,17 +234,17 @@ func checkHostNamesRepaired(db *sql.DB, summary map[string]int64) (QACheck, erro
 		check.Message = "No host name was changed: this staging database was built before host names were repaired"
 		return check, nil
 	}
-	rows, err := db.Query(`SELECT old_name, new_name, removed, links, domains, merged FROM ` + stagedHostNameRepairsTable + ` ORDER BY domains DESC, old_name`)
+	rows, err := db.Query(`SELECT old_name, new_name, removed, links, domains, merged, hosts_dropped FROM ` + stagedHostNameRepairsTable + ` ORDER BY domains DESC, old_name`)
 	if err != nil {
 		return check, fmt.Errorf("read the host name repairs: %w", err)
 	}
 	defer rows.Close()
 	items := make([]map[string]any, 0)
-	var n, links, merged int64
+	var n, links, merged, hostsDropped int64
 	for rows.Next() {
 		var r hostNameRepair
 		var removed string
-		if err := rows.Scan(&r.Old, &r.New, &removed, &r.Links, &r.Domains, &r.Merged); err != nil {
+		if err := rows.Scan(&r.Old, &r.New, &removed, &r.Links, &r.Domains, &r.Merged, &r.HostsDropped); err != nil {
 			return check, fmt.Errorf("read the host name repairs: %w", err)
 		}
 		n++
@@ -241,12 +252,13 @@ func checkHostNamesRepaired(db *sql.DB, summary map[string]int64) (QACheck, erro
 		if r.Merged {
 			merged++
 		}
-		if len(items) < dataqa.MaxSampledItems {
-			items = append(items, map[string]any{
-				"nameInDeposit": r.Old, "stagedAs": r.New, "invisibleCharacters": strings.Fields(removed),
-				"links": r.Links, "domains": r.Domains, "mergedIntoExistingHost": r.Merged,
-			})
-		}
+		hostsDropped += r.HostsDropped
+		// Every repair is listed, however many: this list is what is being
+		// accepted, not a sample of it.
+		items = append(items, map[string]any{
+			"nameInDeposit": r.Old, "stagedAs": r.New, "invisibleCharacters": strings.Fields(removed),
+			"links": r.Links, "domains": r.Domains, "mergedIntoExistingHost": r.Merged,
+		})
 	}
 	if err := rows.Err(); err != nil {
 		return check, fmt.Errorf("read the host name repairs: %w", err)
@@ -257,6 +269,7 @@ func checkHostNamesRepaired(db *sql.DB, summary map[string]int64) (QACheck, erro
 		return check, nil
 	}
 	summary["host_names_repaired_links"] = links
+	summary[summaryHostsMergedByRepair] = hostsDropped
 	check.Passed = false
 	check.AffectedCount = int(n)
 	check.Detail = map[string]int64{
