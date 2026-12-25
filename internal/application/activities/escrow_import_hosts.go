@@ -205,9 +205,10 @@ func findUsedHosts(ctx context.Context, db sqliteRunner) error {
 
 // conformStagedHosts makes the staged hosts follow the per-registrar host
 // model, as the comment at the top of this file has it, in one transaction.
-// It changes the hosts table only: addresses and statuses are staged by host
-// name, so a registrar's copy has the addresses and statuses of the
-// deposit's host. Run again on its own result it changes nothing.
+// It changes the hosts table and names the hosts to import without addresses
+// (stagedHostsWithoutAddressesTable). Addresses and statuses are staged by
+// host name and are left as they are, so a registrar's copy has the statuses
+// of the deposit's host. Run again on its own result it changes nothing.
 func conformStagedHosts(ctx context.Context, db *sql.DB, tld string) (hostConformance, error) {
 	var res hostConformance
 	tx, err := db.BeginTx(ctx, nil)

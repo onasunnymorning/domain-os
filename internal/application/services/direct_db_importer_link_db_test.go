@@ -156,6 +156,17 @@ func TestLinkDomainHosts_LinksEachDomainToItsSponsorsHost(t *testing.T) {
 	flagged, err = imp.ReconcileHostFlags(ctx, "paco")
 	require.NoError(t, err)
 	require.Zero(t, flagged, "a second time changes nothing")
+
+	// A registrar's host is not a TLD's. rar-one's ns1.a.paco is the glue of
+	// a.paco and is used by a domain of another TLD too: setting that TLD's
+	// flags leaves it in-bailiwick.
+	require.NoError(t, db.Exec(`INSERT INTO domains (ro_id, name, tld_name, cl_id, auth_info, expiry_date, created_at, updated_at)
+		VALUES (700050, 'a.otra', 'otra', 'rar-one', 'x', now(), now(), now())`).Error)
+	require.NoError(t, db.Exec(`INSERT INTO domain_hosts (domain_ro_id, host_ro_id) VALUES (700050, 710006)`).Error)
+	flagged, err = imp.ReconcileHostFlags(ctx, "otra")
+	require.NoError(t, err)
+	require.Zero(t, flagged)
+	require.Equal(t, []string{"true"}, storedKeys(t, db, `SELECT in_bailiwick::text FROM hosts WHERE ro_id = 710006`))
 }
 
 // Two linkers on one shared pool, and a linker whose batches outnumber the

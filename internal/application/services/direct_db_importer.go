@@ -453,6 +453,13 @@ func (s *DirectDBImporter) ImportHosts(ctx context.Context, sqliteDB *sql.DB, cl
 		log.Printf("IngestHosts: Failed to count total rows: %v", err)
 	}
 
+	// Whether the staged database names hosts to import without addresses.
+	var withoutAddrsTables int
+	if err := sqliteDB.QueryRowContext(ctx, `SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = ?`, StagedHostsWithoutAddressesTable).Scan(&withoutAddrsTables); err != nil {
+		return total, inserted, updated, fmt.Errorf("IngestHosts: look for hosts staged without addresses: %w", err)
+	}
+	hasWithoutAddrs := withoutAddrsTables > 0
+
 	for {
 		rows, err := sqliteDB.Query(`SELECT name, clid, crrr, uprr FROM hosts WHERE (name, clid) > (?, ?) ORDER BY name, clid LIMIT ?`, lastKey, lastClID, batchSize)
 		if err != nil {
@@ -498,16 +505,26 @@ func (s *DirectDBImporter) ImportHosts(ctx context.Context, sqliteDB *sql.DB, cl
 		}
 
 		// Hosts imported without the addresses staged under their name,
-		// keyed as name|clid. A staged database without the table has none.
+		// keyed as name|clid. A staged database without the table has none;
+		// one that has it and cannot be read is not imported as if it had
+		// none.
 		withoutAddrs := make(map[string]bool)
-		if xRows, err := sqliteDB.Query(`SELECT name, clid FROM `+StagedHostsWithoutAddressesTable+` WHERE name >= ? AND name <= ?`, first, last); err == nil {
+		if hasWithoutAddrs {
+			xRows, err := sqliteDB.QueryContext(ctx, `SELECT name, clid FROM `+StagedHostsWithoutAddressesTable+` WHERE name >= ? AND name <= ?`, first, last)
+			if err != nil {
+				return total, inserted, updated, fmt.Errorf("IngestHosts: read hosts staged without addresses: %w", err)
+			}
 			for xRows.Next() {
 				var hn, hc sql.NullString
-				if err := xRows.Scan(&hn, &hc); err == nil && hn.Valid {
-					withoutAddrs[hn.String+"|"+strings.TrimSpace(hc.String)] = true
+				if err := xRows.Scan(&hn, &hc); err != nil {
+					xRows.Close()
+					return total, inserted, updated, fmt.Errorf("IngestHosts: read hosts staged without addresses: %w", err)
 				}
+				withoutAddrs[hn.String+"|"+strings.TrimSpace(hc.String)] = true
 			}
-			xRows.Close()
+			if err := xRows.Close(); err != nil {
+				return total, inserted, updated, fmt.Errorf("IngestHosts: read hosts staged without addresses: %w", err)
+			}
 		}
 
 		statusMap := make(map[string]entities.HostStatus)
@@ -1165,26 +1182,37 @@ const StagedHostsWithoutAddressesTable = "staged_hosts_without_addresses"
 
 // ReconcileHostFlags sets, from the links as they now are, the linked and
 // in-bailiwick flags of every host a domain of tld uses, as the domain
-// repository does when a domain's nameservers change over EPP. The deposit's
-// own linked status is by host name and says nothing of a registrar's host,
-// and nothing else sets in-bailiwick on import: without it the zone would
-// carry no glue for an imported domain. A host without addresses is never
-// in-bailiwick: Domain.AddHost refuses that, and zone production would read
-// an address that is not there. Returns the number of hosts changed.
+// repository does when a domain's nameservers change over EPP
+// (recomputeHostLinks). The deposit's own linked status is by host name and
+// says nothing of a registrar's host, and nothing else sets in-bailiwick on
+// import: without it the zone would carry no glue for an imported domain.
+//
+// Which hosts are looked at is decided by tld; what a host's flag becomes is
+// decided by all of its links. A registrar's host is not a TLD's: one that a
+// domain of tld uses can be the glue of a domain of another TLD here, and
+// must stay so. A host without addresses is never in-bailiwick:
+// Domain.AddHost refuses that, and zone production would read an address
+// that is not there. updated_at is advanced with the flags, as
+// recomputeHostLinks does, so a host update that read the host before cannot
+// write the old flags back. Returns the number of hosts changed.
 func (s *DirectDBImporter) ReconcileHostFlags(ctx context.Context, tld string) (int64, error) {
 	res, err := s.PG.ExecContext(ctx, `
-		UPDATE hosts h SET linked = true, in_bailiwick = f.in_bailiwick
+		UPDATE hosts h SET linked = true, in_bailiwick = f.in_bailiwick, updated_at = now()
 		FROM (
-			SELECT dh.host_ro_id,
-				bool_or(substring(ho.name from position('.' in ho.name) + 1) = d.name)
-					AND EXISTS (SELECT 1 FROM host_addresses ha WHERE ha.host_ro_id = dh.host_ro_id) AS in_bailiwick
-			FROM domain_hosts dh
-			JOIN domains d ON d.ro_id = dh.domain_ro_id
-			JOIN hosts ho ON ho.ro_id = dh.host_ro_id
-			WHERE d.tld_name = ?
-			GROUP BY dh.host_ro_id
+			SELECT ho.ro_id,
+				EXISTS (SELECT 1 FROM host_addresses ha WHERE ha.host_ro_id = ho.ro_id)
+				AND EXISTS (
+					SELECT 1 FROM domains p
+					JOIN domain_hosts pl ON pl.domain_ro_id = p.ro_id AND pl.host_ro_id = ho.ro_id
+					WHERE p.name = substring(ho.name from position('.' in ho.name) + 1)
+				) AS in_bailiwick
+			FROM hosts ho
+			WHERE ho.ro_id IN (
+				SELECT dh.host_ro_id FROM domain_hosts dh
+				JOIN domains d ON d.ro_id = dh.domain_ro_id
+				WHERE d.tld_name = ?)
 		) f
-		WHERE h.ro_id = f.host_ro_id
+		WHERE h.ro_id = f.ro_id
 		  AND (h.linked IS DISTINCT FROM true OR h.in_bailiwick IS DISTINCT FROM f.in_bailiwick)`, tld)
 	if err != nil {
 		return 0, fmt.Errorf("ReconcileHostFlags: %w", err)
