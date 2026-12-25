@@ -30,13 +30,20 @@ func (s *EscrowImportWorkflowTestSuite) Test_EscrowImport_Success() {
 	s.env.OnActivity(acts.ValidateEscrowSource, mock.Anything, mock.Anything).Return(activities.ValidateEscrowSourceResult{Exists: true}, nil)
 	s.env.OnActivity(acts.ParseAndExtractAssets, mock.Anything, mock.Anything).Return(activities.ParseAndExtractAssetsResult{
 		RunPrefix: "escrow/com/20260624/test-wf",
-		AssetKeys: map[string]string{"domains": "escrow/com/20260624/test-wf/domains.csv"},
+		AssetKeys: map[string]string{
+			"domains":                  "escrow/com/20260624/test-wf/domains.csv",
+			"com-escrow-analysis.json": "escrow/com/20260624/test-wf/com-escrow-analysis.json",
+		},
 		HasIssues: false,
 	}, nil)
 	s.env.OnActivity(acts.BuildStagingDatabase, mock.Anything, mock.Anything).Return(activities.BuildStagingDatabaseResult{DBKey: "escrow/com/20260624/test-wf/ryde.db"}, nil)
 	s.env.OnActivity(acts.ResolveRegistrars, mock.Anything, mock.Anything).Return(activities.ResolveRegistrarsResult{DBKey: "escrow/com/20260624/test-wf/ryde.db"}, nil)
 	s.env.OnActivity(acts.ApplyRegistrarMappings, mock.Anything, mock.Anything).Return(activities.ApplyRegistrarMappingsResult{StagedDBKey: "escrow/com/20260624/test-wf/staged.db"}, nil)
-	s.env.OnActivity(acts.QAStagedDatabase, mock.Anything, mock.Anything).Return(activities.QAStagedDatabaseResult{Passed: true, QAReportKey: "escrow/com/20260624/test-wf/qa-report.json"}, nil)
+	// QA is told where the analysis of the deposit is: it holds the header
+	// counts and the watermark the staged data is compared with.
+	s.env.OnActivity(acts.QAStagedDatabase, mock.Anything, mock.MatchedBy(func(a activities.QAStagedDatabaseArgs) bool {
+		return a.AnalysisKey == "escrow/com/20260624/test-wf/com-escrow-analysis.json"
+	})).Return(activities.QAStagedDatabaseResult{Passed: true, QAReportKey: "escrow/com/20260624/test-wf/qa-report.json"}, nil)
 
 	// Ingestion mocks
 	// The ingest phases save their importer reports in the run folder, which the
