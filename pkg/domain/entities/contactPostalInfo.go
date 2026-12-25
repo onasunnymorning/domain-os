@@ -66,3 +66,43 @@ func (t *ContactPostalInfo) IsValid() bool {
 	}
 	return true
 }
+
+// MissingFields names the fields RFC 5733 requires that t leaves blank, in
+// the order name, city, country code.
+func (t *ContactPostalInfo) MissingFields() []string {
+	var missing []string
+	if t.Name == "" {
+		missing = append(missing, PostalInfoFieldName)
+	}
+	if t.Address == nil || t.Address.City == "" {
+		missing = append(missing, PostalInfoFieldCity)
+	}
+	if t.Address == nil || t.Address.CountryCode == "" {
+		missing = append(missing, PostalInfoFieldCountryCode)
+	}
+	return missing
+}
+
+// hasValue reports whether any field of t other than its type has a value.
+func (t *ContactPostalInfo) hasValue() bool {
+	if t.Name != "" || t.Org != "" {
+		return true
+	}
+	return t.Address != nil && *t.Address != Address{}
+}
+
+// IncompletePostalInfo is postal info a contact has in storage that is not
+// valid postal info: an escrow import keeps a form whose name, city or
+// country code the deposit left blank, with those fields blank
+// (RDEContactPostalInfo.ToDepositEntity). Missing names the blank ones.
+//
+// It is kept so that it is not lost, and is no part of the contact as
+// RFC 5733 has it: Contact.IsValid does not look at it, and it becomes
+// postal info again only by being completed.
+type IncompletePostalInfo struct {
+	ContactPostalInfo
+	// Missing names the required fields that are blank, in the order name,
+	// city, country code. It is empty for a form that is not valid for
+	// another reason, which nothing writes today.
+	Missing []string `json:"Missing" example:"country code" extensions:"x-order=4"`
+}

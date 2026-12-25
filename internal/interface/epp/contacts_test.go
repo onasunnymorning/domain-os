@@ -363,3 +363,67 @@ func TestContactPostalLinesCountCharacters(t *testing.T) {
 	requireCode(t, c.roundTrip(contactUpdateXML("long-1", `<contact:chg><contact:postalInfo type="loc"><contact:org>`+strings.Repeat("ü", 255)+`</contact:org></contact:postalInfo></contact:chg>`)), "1000")
 	requireCode(t, c.roundTrip(contactCreateXML("long-2", contactOpts{postalInfo: postalInfoXML("loc", strings.Repeat("é", 256), "", "Zürich", "CH")})), "2001")
 }
+
+// TestContactIncompletePostalInfo: a postal address stored with a blank
+// required field (an escrow import keeps one) is never in a response, which
+// the schema could not carry; every frame here is validated against it.
+func TestContactIncompletePostalInfo(t *testing.T) {
+	creds, _, c := objectServer(t)
+	reg := creds.domains.registry
+	incomplete := func(typ entities.PostalInfoEnumType) *entities.ContactPostalInfo {
+		return &entities.ContactPostalInfo{Type: typ, Name: "Stored Name", Org: "Stored Org",
+			Address: &entities.Address{Street1: "1 Stored Street", City: "Stored City"}}
+	}
+
+	t.Run("beside a complete address, it is left out of info", func(t *testing.T) {
+		requireCode(t, c.roundTrip(contactCreateXML("inc-1", contactOpts{})), "1000")
+		reg.EditContact("inc-1", func(ct *entities.Contact) { ct.KeepStoredPostalInfo(incomplete("loc")) })
+
+		info := c.roundTrip(contactInfoXML("inc-1"))
+		requireCode(t, info, "1000")
+		assert.Equal(t, "John Doe", text(info, `//infData/postalInfo[@type='int']/name`))
+		assert.Nil(t, info.FindElement(`//infData/postalInfo[@type='loc']`))
+		assert.NotContains(t, mustWrite(t, info), "Stored")
+
+		requireCode(t, c.roundTrip(contactUpdateXML("inc-1", "<contact:chg><contact:email>other@example.com</contact:email></contact:chg>")), "1000")
+		kept := reg.Contact("inc-1").IncompletePostalInfo[1]
+		require.NotNil(t, kept, "an update of something else keeps it")
+		assert.Equal(t, "Stored Name", kept.Name.String())
+	})
+
+	t.Run("a contact with no other address is refused info until it is repaired", func(t *testing.T) {
+		requireCode(t, c.roundTrip(contactCreateXML("inc-2", contactOpts{})), "1000")
+		reg.EditContact("inc-2", func(ct *entities.Contact) {
+			ct.PostalInfo = [2]*entities.ContactPostalInfo{}
+			ct.KeepStoredPostalInfo(incomplete("int"))
+		})
+
+		info := c.roundTrip(contactInfoXML("inc-2"))
+		requireCode(t, info, "2308")
+		msg := mustWrite(t, info)
+		assert.Contains(t, msg, "the int postal address the registry holds has no country code")
+		assert.NotContains(t, msg, "Stored")
+
+		// The name alone does not complete it.
+		resp := c.roundTrip(contactUpdateXML("inc-2", `<contact:chg><contact:postalInfo type="int"><contact:name>New Name</contact:name></contact:postalInfo></contact:chg>`))
+		requireCode(t, resp, "2003")
+		assert.NotContains(t, mustWrite(t, resp), "Stored")
+
+		requireCode(t, c.roundTrip(contactUpdateXML("inc-2", `<contact:chg><contact:postalInfo type="int"><contact:addr><contact:street>2 New Street</contact:street><contact:city>New City</contact:city><contact:cc>BE</contact:cc></contact:addr></contact:postalInfo></contact:chg>`)), "1000")
+		info = c.roundTrip(contactInfoXML("inc-2"))
+		requireCode(t, info, "1000")
+		assert.Equal(t, "Stored Name", text(info, `//infData/postalInfo[@type='int']/name`), "what was not sent is kept")
+		assert.Equal(t, "Stored Org", text(info, `//infData/postalInfo[@type='int']/org`))
+		assert.Equal(t, "New City", text(info, `//infData/postalInfo[@type='int']/addr/city`))
+		assert.Equal(t, "BE", text(info, `//infData/postalInfo[@type='int']/addr/cc`))
+		assert.Nil(t, reg.Contact("inc-2").IncompletePostalInfo[0])
+	})
+
+	t.Run("a contact stored with no address at all is refused info too", func(t *testing.T) {
+		requireCode(t, c.roundTrip(contactCreateXML("inc-3", contactOpts{})), "1000")
+		reg.EditContact("inc-3", func(ct *entities.Contact) { ct.PostalInfo = [2]*entities.ContactPostalInfo{} })
+		info := c.roundTrip(contactInfoXML("inc-3"))
+		requireCode(t, info, "2308")
+		assert.Contains(t, mustWrite(t, info), "send a postal address, with a name and an address, in an update")
+	})
+}
