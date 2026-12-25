@@ -1,6 +1,7 @@
 package epp
 
 import (
+	"context"
 	"strings"
 	"testing"
 	"time"
@@ -294,6 +295,55 @@ func TestDomainTransferRejectAndCancel(t *testing.T) {
 		assert.Equal(t, entities.PollMsgTransferCancelled, text(msg, "//response/msgQ/msg"))
 		requireCode(t, gaining.roundTrip(transferXML("cancel", "rej.test", "")), "2301")
 	})
+}
+
+// The losing registrar's poll message names its hosts that lost their
+// addresses to the transfer, when the registry approved it
+// (entities.AddTransferHostNote; ADR 0006, one host model). The same text as
+// over Postgres (services.TestTransferHostNoteOverPostgres).
+func TestPollNamesHostsThatLostAddresses(t *testing.T) {
+	creds, losing, gaining := transferServer(t)
+	reg := creds.domains.registry
+	ctx := context.Background()
+	// ns1.moving.test is used by moving.test and kept.test: the losing
+	// registrar keeps the object for kept.test, without its address.
+	// ns2.moving.test is used by moving.test alone: it moves.
+	for _, name := range []string{"moving.test", "kept.test", "plain.test"} {
+		requireCode(t, losing.roundTrip(createXML(name, createOpts{pw: testTransferCode})), "1000")
+	}
+	for _, h := range []string{"ns1.moving.test", "ns2.moving.test"} {
+		requireCode(t, losing.roundTrip(hostCreateXML(h, addrXML("v4", testV4))), "1000")
+	}
+	requireCode(t, losing.roundTrip(domainUpdateXML("moving.test", `<domain:add><domain:ns><domain:hostObj>ns1.moving.test</domain:hostObj><domain:hostObj>ns2.moving.test</domain:hostObj></domain:ns></domain:add>`, "")), "1000")
+	requireCode(t, losing.roundTrip(domainUpdateXML("kept.test", `<domain:add><domain:ns><domain:hostObj>ns1.moving.test</domain:hostObj></domain:ns></domain:add>`, "")), "1000")
+
+	// The registry approves, as the TransferApprovalLoop does when the
+	// losing registrar has not answered.
+	registryApproves := func(name string) {
+		t.Helper()
+		requireCode(t, gaining.roundTrip(transferXML("request", name, pwXML(testTransferCode))), "1001")
+		drain(t, losing)
+		drain(t, gaining)
+		dom, err := reg.Domains().GetDomainByName(ctx, name, true)
+		require.NoError(t, err)
+		tr, err := reg.Transfers().LatestTransfer(ctx, dom.RoID)
+		require.NoError(t, err)
+		_, _, err = reg.ResolveTransferAsRead(ctx, dom, tr, entities.TransferStatusServerApproved, "")
+		require.NoError(t, err)
+	}
+
+	registryApproves("moving.test")
+	resp := losing.roundTrip(pollReqXML())
+	requireCode(t, resp, "1301")
+	requireValidResponse(t, resp)
+	assert.Equal(t, entities.PollMsgTransferServerApproved+"; addresses removed from your hosts: ns1.moving.test", text(resp, "//response/msgQ/msg"))
+	assert.Equal(t, "serverApproved", text(resp, "//resData/trnData/trStatus"))
+	assert.Empty(t, reg.Host("ns1.moving.test", testRegistrar).Addresses, "the host it kept holds none")
+	assert.NotContains(t, text(gaining.roundTrip(pollReqXML()), "//response/msgQ/msg"), "addresses removed")
+
+	drain(t, losing)
+	registryApproves("plain.test")
+	assert.Equal(t, entities.PollMsgTransferServerApproved, text(losing.roundTrip(pollReqXML()), "//response/msgQ/msg"), "no host lost an address: the approval alone")
 }
 
 func TestPoll(t *testing.T) {

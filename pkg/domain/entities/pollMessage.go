@@ -3,6 +3,8 @@ package entities
 import (
 	"errors"
 	"fmt"
+	"slices"
+	"strings"
 	"time"
 )
 
@@ -51,7 +53,9 @@ const (
 // both are told. t is copied as it stands. contacts is what an approval did
 // about the domain's contacts, nil otherwise: the gaining registrar's
 // message says which contacts it now holds and which roles were cleared
-// (TransferContactPlan.PollNote; ADR 0006, amended 2026-12-25).
+// (TransferContactPlan.PollNote; ADR 0006, amended 2026-12-25). What the
+// approval did about hosts is known only inside the write: the store adds
+// it there (AddTransferHostNote).
 func NewTransferPollMessages(t *DomainTransfer, actor ClIDType, now time.Time, contacts *TransferContactPlan) []*PollMessage {
 	var text string
 	switch t.Status {
@@ -81,6 +85,55 @@ func NewTransferPollMessages(t *DomainTransfer, actor ClIDType, now time.Time, c
 		out = append(out, &PollMessage{ClID: to, CreatedAt: now, Message: msg, Transfer: &snapshot})
 	}
 	return out
+}
+
+// maxHostsInTransferNote is how many hosts a transfer's poll message names:
+// a domain can have any number of hosts under it, and a message is read by
+// a person.
+const maxHostsInTransferNote = 20
+
+// TransferHostPollNote is what the losing registrar's poll message says
+// about its hosts on an approved transfer: the names in stripped, hosts at
+// or under the domain that it still holds and that no longer have
+// addresses, because the addresses went with the domain to the gaining
+// registrar's host of the same name (PlanTransferHosts: a step with
+// TakeAddresses). The names are sorted, and past maxHostsInTransferNote
+// counted instead of named. Empty when stripped is.
+func TransferHostPollNote(stripped []DomainName) string {
+	if len(stripped) == 0 {
+		return ""
+	}
+	names := make([]string, len(stripped))
+	for i, n := range stripped {
+		names[i] = n.String()
+	}
+	slices.Sort(names)
+	var more string
+	if extra := len(names) - maxHostsInTransferNote; extra > 0 {
+		names = names[:maxHostsInTransferNote]
+		more = fmt.Sprintf(" and %d more", extra)
+	}
+	return "; addresses removed from your hosts: " + strings.Join(names, ", ") + more
+}
+
+// AddTransferHostNote adds TransferHostPollNote(stripped) to the message
+// in msgs for the losing registrar of the approved transfer t, and to no
+// other. The store that writes the approval calls it once the hosts are
+// written and before the messages are queued, with the hosts it took
+// addresses from: an address taken, not a step planned, since a host that
+// had none lost none. The losing registrar has a message only when it did
+// not approve the transfer itself (NewTransferPollMessages); when it did,
+// msgs is unchanged.
+func AddTransferHostNote(msgs []*PollMessage, t *DomainTransfer, stripped []DomainName) {
+	note := TransferHostPollNote(stripped)
+	if note == "" || !t.Status.IsApproved() {
+		return
+	}
+	for _, m := range msgs {
+		if m.ClID == t.LosingClID && m.Transfer != nil {
+			m.Message += note
+		}
+	}
 }
 
 // PollMsgRestoreLapsed begins the message a registrar gets when its

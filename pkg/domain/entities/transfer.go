@@ -44,7 +44,9 @@ import (
 //     else.
 //
 // Every step queues poll messages (NewTransferPollMessages) for the
-// registrars that did not take it, and the latest transfer of a domain can
+// registrars that did not take it; an approval by the registry tells the
+// losing registrar which of its hosts lost their addresses
+// (AddTransferHostNote), and the latest transfer of a domain can
 // be queried (<transfer op="query">) until another replaces it.
 
 // TransferStatus is a transfer's state, as RFC 5730 §2.9.3.4 names them
@@ -256,7 +258,9 @@ func (d *Domain) EndTransfer() {
 //     if the stored domain is still so (else ErrDomainChanged).
 //   - Transfer, resolved; written only if the stored transfer is still
 //     pending (else ErrDomainChanged).
-//   - Messages, queued.
+//   - Messages, queued. On an approval the write first adds to the losing
+//     registrar's message the hosts it took addresses from
+//     (AddTransferHostNote).
 //
 // For an approval the domain's nameservers become the gaining registrar's
 // host objects, in the same transaction: PlanTransferHosts decides how, name

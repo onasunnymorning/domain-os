@@ -125,9 +125,14 @@ func (r *DomainTransferRepository) ResolveTransfer(ctx context.Context, res *ent
 			return err
 		}
 		if t.Status.IsApproved() {
-			if err := moveHostsWithDomain(tx, dbDomain, t, d.Hosts, res.GainingHosts); err != nil {
+			stripped, err := moveHostsWithDomain(tx, dbDomain, t, d.Hosts, res.GainingHosts)
+			if err != nil {
 				return err
 			}
+			// The losing registrar is told which of its hosts lost their
+			// addresses: known only now, from the hosts as this
+			// transaction found them.
+			entities.AddTransferHostNote(res.Messages, t, stripped)
 		}
 		if err := queueMessages(tx, res.Messages, t.ID); err != nil {
 			return err
@@ -265,29 +270,33 @@ func (th *transferHosts) equal(o *transferHosts) bool {
 // registrar's host created meanwhile, or a host to create that the plan
 // brought no entry for, is errNotWritten: the transfer is read and planned
 // again.
-func moveHostsWithDomain(tx *gorm.DB, dbDomain *Domain, t *entities.DomainTransfer, snapshot, gainingHosts []*entities.Host) error {
+//
+// It returns the hosts the losing registrar still holds that it took
+// addresses from, for the losing registrar's poll message
+// (entities.AddTransferHostNote).
+func moveHostsWithDomain(tx *gorm.DB, dbDomain *Domain, t *entities.DomainTransfer, snapshot, gainingHosts []*entities.Host) ([]entities.DomainName, error) {
 	losing, gaining := t.LosingClID.String(), t.RequestingClID.String()
 	now := dbDomain.UpdatedAt
 
 	th, err := readTransferHosts(tx, dbDomain, losing, gaining)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	// The links must be the nameservers the plan was made from.
 	planned := map[int64]string{}
 	for _, h := range snapshot {
 		id, err := h.RoID.Int64()
 		if err != nil {
-			return err
+			return nil, err
 		}
 		planned[id] = h.Name.String()
 	}
 	if len(th.links) != len(planned) {
-		return errNotWritten
+		return nil, errNotWritten
 	}
 	for _, l := range th.links {
 		if name, ok := planned[l.RoID]; !ok || name != l.Name {
-			return errNotWritten
+			return nil, errNotWritten
 		}
 	}
 
@@ -296,17 +305,17 @@ func moveHostsWithDomain(tx *gorm.DB, dbDomain *Domain, t *entities.DomainTransf
 	if len(all) > 0 {
 		var locked []int64
 		if err := tx.Raw("SELECT ro_id FROM hosts WHERE ro_id IN ? ORDER BY ro_id FOR UPDATE", all).Scan(&locked).Error; err != nil {
-			return err
+			return nil, err
 		}
 		if len(locked) != len(all) {
-			return errNotWritten // one was deleted since it was read
+			return nil, errNotWritten // one was deleted since it was read
 		}
 		again, err := readTransferHosts(tx, dbDomain, losing, gaining)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		if !th.equal(again) {
-			return errNotWritten
+			return nil, errNotWritten
 		}
 	}
 
@@ -322,7 +331,7 @@ func moveHostsWithDomain(tx *gorm.DB, dbDomain *Domain, t *entities.DomainTransf
 		}
 		var used []int64
 		if err := tx.Raw("SELECT DISTINCT host_ro_id FROM domain_hosts WHERE host_ro_id IN ? AND domain_ro_id <> ?", ids, dbDomain.RoID).Scan(&used).Error; err != nil {
-			return err
+			return nil, err
 		}
 		for _, id := range used {
 			usedElsewhere[id] = true
@@ -385,12 +394,13 @@ func moveHostsWithDomain(tx *gorm.DB, dbDomain *Domain, t *entities.DomainTransf
 	if len(moved) > 0 {
 		if err := tx.Exec("UPDATE hosts SET cl_id = ?, up_rr = ?, updated_at = ? WHERE ro_id IN ?", gaining, gaining, now, moved).Error; err != nil {
 			if isUniqueViolation(err) {
-				return errNotWritten // the gaining registrar got a host of that name meanwhile
+				return nil, errNotWritten // the gaining registrar got a host of that name meanwhile
 			}
-			return err
+			return nil, err
 		}
 	}
 	affected := all
+	var stripped []entities.DomainName
 	for _, step := range steps {
 		name := step.Name.String()
 		var target int64
@@ -402,7 +412,7 @@ func moveHostsWithDomain(tx *gorm.DB, dbDomain *Domain, t *entities.DomainTransf
 		case entities.TransferHostCreated:
 			template, ok := templates[name]
 			if !ok {
-				return errNotWritten // a host the plan was not made for
+				return nil, errNotWritten // a host the plan was not made for
 			}
 			h := *template
 			h.ClID, h.CrRr, h.UpRr = t.RequestingClID, t.RequestingClID, ""
@@ -411,39 +421,43 @@ func moveHostsWithDomain(tx *gorm.DB, dbDomain *Domain, t *entities.DomainTransf
 			row := ToDBHost(&h)
 			if err := tx.Create(row).Error; err != nil {
 				if isUniqueViolation(err) {
-					return errNotWritten // the gaining registrar created it meanwhile
+					return nil, errNotWritten // the gaining registrar created it meanwhile
 				}
-				return err
+				return nil, err
 			}
 			target = row.RoID
 		default:
-			return fmt.Errorf("transfer of %s: host %s: unknown source %q", dbDomain.Name, name, step.Source)
+			return nil, fmt.Errorf("transfer of %s: host %s: unknown source %q", dbDomain.Name, name, step.Source)
 		}
 		if step.TakeAddresses {
 			// The glue goes with the domain: to the gaining registrar's
 			// host, in place of anything it held, and off the losing
 			// registrar's.
 			if err := tx.Exec("DELETE FROM host_addresses WHERE host_ro_id = ?", target).Error; err != nil {
-				return err
+				return nil, err
 			}
-			if err := tx.Exec("UPDATE host_addresses SET host_ro_id = ? WHERE host_ro_id = ?", target, underByName[name]).Error; err != nil {
-				return err
+			taken := tx.Exec("UPDATE host_addresses SET host_ro_id = ? WHERE host_ro_id = ?", target, underByName[name])
+			if taken.Error != nil {
+				return nil, taken.Error
+			}
+			if taken.RowsAffected > 0 {
+				stripped = append(stripped, step.Name)
 			}
 		}
 		if step.Relink {
 			if err := tx.Exec(`DELETE FROM domain_hosts WHERE domain_ro_id = ? AND host_ro_id <> ?
 				AND host_ro_id IN (SELECT ro_id FROM hosts WHERE name = ?)`, dbDomain.RoID, target, name).Error; err != nil {
-				return err
+				return nil, err
 			}
 			if err := tx.Exec("INSERT INTO domain_hosts (domain_ro_id, host_ro_id) VALUES (?, ?) ON CONFLICT DO NOTHING", dbDomain.RoID, target).Error; err != nil {
-				return err
+				return nil, err
 			}
 		}
 		if step.Source == entities.TransferHostCreated {
 			affected = append(affected, target) // new, so in no list yet
 		}
 	}
-	return recomputeHostLinks(tx, affected, now)
+	return stripped, recomputeHostLinks(tx, affected, now)
 }
 
 // queueMessages inserts msgs, about transfer id.
