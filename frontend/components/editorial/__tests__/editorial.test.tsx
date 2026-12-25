@@ -1,17 +1,23 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { Tabs } from '@/components/ui/tabs';
 import { usePinsStore } from '@/lib/stores/usePinsStore';
 import {
   DataRefusal,
   Delta,
   EditorialTable,
+  FilterBar,
   InlineSearch,
   InlineSelect,
   MetricStat,
   MoverRow,
   NotBuiltYet,
+  Pinned,
+  PinnedRegion,
   PinViewButton,
+  SegmentedTabsList,
+  SegmentedTabsTrigger,
   toneOf,
   type EditorialColumn,
 } from '..';
@@ -209,5 +215,81 @@ describe('PinViewButton', () => {
     expect(unpin).toHaveAttribute('aria-pressed', 'true');
     await userEvent.click(unpin);
     expect(usePinsStore.getState().pins).toEqual([]);
+  });
+});
+
+describe('FilterBar', () => {
+  it('groups its controls under what they filter', () => {
+    render(
+      <FilterBar label="Filter registrars">
+        <InlineSearch label="registrars" value="" onChange={() => {}} inset />
+      </FilterBar>
+    );
+    const bar = screen.getByRole('group', { name: 'Filter registrars' });
+    expect(bar).toHaveClass('glass');
+    expect(bar).toContainElement(screen.getByRole('searchbox', { name: 'Search registrars' }));
+  });
+});
+
+describe('SegmentedTabs', () => {
+  it('marks the list shown and changes it on a click', async () => {
+    const onChange = vi.fn();
+    render(
+      <Tabs value="system" onValueChange={onChange}>
+        <SegmentedTabsList aria-label="Registrar lists">
+          <SegmentedTabsTrigger value="system">System</SegmentedTabsTrigger>
+          <SegmentedTabsTrigger value="iana">IANA directory</SegmentedTabsTrigger>
+        </SegmentedTabsList>
+      </Tabs>
+    );
+    expect(screen.getByRole('tablist', { name: 'Registrar lists' })).toHaveClass('glass');
+    expect(screen.getByRole('tab', { name: 'System' })).toHaveAttribute('aria-selected', 'true');
+    await userEvent.click(screen.getByRole('tab', { name: 'IANA directory' }));
+    expect(onChange).toHaveBeenCalledWith('iana');
+  });
+});
+
+describe('Pinned', () => {
+  const heightOf = (el: HTMLElement) => Number(el.dataset.height ?? 0);
+
+  beforeEach(() => {
+    // jsdom lays nothing out: a line's height is read from the test's markup.
+    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function (this: HTMLElement) {
+      return heightOf(this.firstElementChild as HTMLElement);
+    });
+  });
+
+  it('stops each line under the ones before it and tells the region their height', () => {
+    render(
+      <PinnedRegion className="region">
+        <Pinned order={0}>
+          <div data-height="60">Lists</div>
+        </Pinned>
+        <Pinned order={1}>
+          <div data-height="50">Filters</div>
+        </Pinned>
+      </PinnedRegion>
+    );
+    expect(screen.getByText('Lists').parentElement).toHaveStyle({ top: '0px' });
+    expect(screen.getByText('Filters').parentElement).toHaveStyle({ top: '60px' });
+    const region = document.querySelector('.region') as HTMLElement;
+    expect(region.style.getPropertyValue('--pinned-height')).toBe('110px');
+  });
+
+  it('is an ordinary block outside a region', () => {
+    render(
+      <Pinned order={1}>
+        <div>Filters</div>
+      </Pinned>
+    );
+    expect(screen.getByText('Filters').parentElement).not.toHaveClass('sticky');
+  });
+});
+
+describe('EditorialTable pinnedHeader', () => {
+  it('pins its headers under the region and keeps them as column headers', () => {
+    const columns: EditorialColumn<{ id: string }>[] = [{ id: 'id', header: 'Name', cell: (r) => r.id }];
+    render(<EditorialTable caption="Things" columns={columns} rows={[{ id: 'a' }]} rowKey={(r) => r.id} pinnedHeader />);
+    expect(screen.getByRole('columnheader', { name: 'Name' })).toHaveClass('xl:sticky');
   });
 });
