@@ -42,3 +42,25 @@ func TestTLDScopedReservedGurIDs_AllHaveDescriptions(t *testing.T) {
 		}
 	}
 }
+
+func TestOperatorRegistrarClID(t *testing.T) {
+	for _, tc := range []struct {
+		gurID  int
+		tld    string
+		want   string
+		wantOK bool
+	}{
+		{9998, "co", "9998-co", true},
+		{9999, "co", "9999-co", true},
+		{9999, " .CO. ", "9999-co", true},
+		{9999, "", "", false},
+		{9999, ".", "", false},
+		{9997, "co", "", false}, // a global reservation, not one per TLD
+		{146, "co", "", false},
+	} {
+		got, ok := OperatorRegistrarClID(tc.gurID, tc.tld)
+		if got != tc.want || ok != tc.wantOK {
+			t.Errorf("OperatorRegistrarClID(%d, %q) = %q, %v; want %q, %v", tc.gurID, tc.tld, got, ok, tc.want, tc.wantOK)
+		}
+	}
+}

@@ -258,8 +258,13 @@ func (svc *TLDService) provisionOperatorRegistrars(ctx context.Context, tld *ent
 	}
 
 	registrars := []opRar{
-		{9998, fmt.Sprintf("9998-%s", tldName), fmt.Sprintf("%s - Reserved - Billable", tldName)},
-		{9999, fmt.Sprintf("9999-%s", tldName), fmt.Sprintf("%s - Reserved - Non-Billable", tldName)},
+		{entities.ReservedGurIDRegistryBillable, "", fmt.Sprintf("%s - Reserved - Billable", tldName)},
+		{entities.ReservedGurIDRegistryNonBillable, "", fmt.Sprintf("%s - Reserved - Non-Billable", tldName)},
+	}
+	for i := range registrars {
+		// The ClID is the one an escrow import looks for when a deposit
+		// names one of these IANA IDs.
+		registrars[i].clID, _ = entities.OperatorRegistrarClID(registrars[i].gurID, tldName)
 	}
 
 	for _, r := range registrars {
