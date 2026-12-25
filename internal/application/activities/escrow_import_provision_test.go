@@ -414,3 +414,122 @@ func TestAcknowledgements(t *testing.T) {
 	assert.True(t, report.Passed, "a finding to acknowledge does not close the gate")
 	assert.Equal(t, []QAAcknowledgement{{Rule: qaRuleSponsorsNotConnected, Message: "m", AffectedCount: 2}}, acknowledgements(report))
 }
+
+func TestResolveOperatorAccount(t *testing.T) {
+	has := func(clids ...string) func(string) (bool, string) {
+		return func(clid string) (bool, string) {
+			for _, c := range clids {
+				if c == clid {
+					return true, ""
+				}
+			}
+			return false, "not found"
+		}
+	}
+
+	// An ordinary registrar is not this rule's business.
+	clid, note, known := resolveOperatorAccount(146, "co", has("9999-co"))
+	assert.False(t, known)
+	assert.Empty(t, clid)
+	assert.Empty(t, note)
+
+	// The operator's ID is the account of the TLD being imported, whatever
+	// other TLD has an account under the same ID.
+	clid, note, known = resolveOperatorAccount(9999, "co", has("9999-build", "9999-co"))
+	assert.True(t, known)
+	assert.Equal(t, "9999-co", clid)
+	assert.Empty(t, note)
+
+	clid, _, known = resolveOperatorAccount(9998, "CO", has("9998-co"))
+	assert.True(t, known)
+	assert.Equal(t, "9998-co", clid)
+
+	// The TLD has no such account: nobody is chosen, and the note says why.
+	clid, note, known = resolveOperatorAccount(9999, "co", has("9999-build"))
+	assert.True(t, known, "still not to be looked up by IANA ID or by name")
+	assert.Empty(t, clid)
+	assert.Contains(t, note, "IANA ID 9999")
+	assert.Contains(t, note, ".co has no registrar 9999-co (not found)")
+
+	// No TLD: the existence of an account is not even asked.
+	clid, note, known = resolveOperatorAccount(9999, "", func(string) (bool, string) {
+		t.Fatal("asked for a registrar without a TLD")
+		return false, ""
+	})
+	assert.True(t, known)
+	assert.Empty(t, clid)
+	assert.Contains(t, note, "does not say which TLD")
+}
+
+func TestCheckOperatorAccountsOfAnotherTLD(t *testing.T) {
+	db := stagedForRegistrarChecks(t)
+	for _, m := range []struct {
+		escrowID, clid, name string
+		gurid                int
+	}{
+		{"E4", "9999-example", "The operator", 9999},
+		{"E5", "9999-build", "Somebody Ltd", 9999},
+		{"E6", "9998-build", "Somebody Else Ltd", 9998},
+	} {
+		_, err := db.Exec(upsertRegistrarMapping, m.escrowID, m.clid, m.name, m.gurid, false)
+		require.NoError(t, err)
+	}
+	platform := map[string]registrarOnPlatform{
+		"1234-new":     {Name: "New Registrar", GurID: 1234},
+		"onb":          {Name: "Onboarding Registrar", GurID: 2},
+		"con":          {Name: "Connected Registrar", GurID: 3},
+		"9999-example": {Name: "example - Reserved - Non-Billable", GurID: 9999},
+		"9999-build":   {Name: "build - Reserved - Non-Billable", GurID: 9999},
+		"9998-build":   {Name: "build - Reserved - Billable", GurID: 9998},
+	}
+
+	// The operator's names are under the TLD's own account: nothing to say.
+	_, err := db.Exec(`INSERT INTO domains (name, clID) VALUES ('f.example', '9999-example')`)
+	require.NoError(t, err)
+	check, err := checkOperatorAccountsOfAnotherTLD(db, "example", platformForRegistrarChecks(platform))
+	require.NoError(t, err)
+	assert.Equal(t, dataqa.SeverityAcknowledge, check.Severity)
+	assert.True(t, check.Passed)
+	assert.Contains(t, check.Message, "the accounts of .example")
+
+	// A domain and two hosts under another TLD's account. The account that
+	// holds nothing (9998-build) is mapped and not listed.
+	_, err = db.Exec(`INSERT INTO domains (name, clID) VALUES ('g.example', '9999-build')`)
+	require.NoError(t, err)
+	_, err = db.Exec(`INSERT INTO hosts (name, clID) VALUES ('ns1.g.example', '9999-build'), ('ns2.g.example', '9999-build')`)
+	require.NoError(t, err)
+	check, err = checkOperatorAccountsOfAnotherTLD(db, "example", platformForRegistrarChecks(platform))
+	require.NoError(t, err)
+	assert.False(t, check.Passed)
+	assert.Equal(t, 1, check.AffectedCount)
+	assert.Contains(t, check.Message, "1 registry-operator account(s) that are not those of .example hold 1 domain(s), 2 host(s) and 0 contact(s)")
+	assert.Equal(t, map[string]int64{"accounts": 1, "domains": 1, "hosts": 2, "contacts": 0, "not_read_from_the_platform": 0}, check.Detail)
+	assert.Equal(t, []map[string]any{{
+		"clid": "9999-build", "name": "build - Reserved - Non-Billable", "gurid": 9999, "accountOfThisTLD": "9999-example",
+		"domains": 1, "hosts": 2, "contacts": 0,
+	}}, check.SampledItems)
+
+	// A registrar that is gone from the platform: it holds only a contact,
+	// so the report goes on and says it was not checked. If it sponsored a
+	// domain the step would fail.
+	_, err = db.Exec(upsertRegistrarMapping, "E7", "gone", "Gone Ltd", 7, false)
+	require.NoError(t, err)
+	_, err = db.Exec(`INSERT INTO contacts (id, clID) VALUES ('C1', 'gone')`)
+	require.NoError(t, err)
+	check, err = checkOperatorAccountsOfAnotherTLD(db, "example", platformForRegistrarChecks(platform))
+	require.NoError(t, err)
+	assert.Equal(t, 1, check.AffectedCount)
+	assert.Equal(t, int64(1), check.Detail.(map[string]int64)["not_read_from_the_platform"])
+	_, err = db.Exec(`INSERT INTO domains (name, clID) VALUES ('h.example', 'gone')`)
+	require.NoError(t, err)
+	_, err = checkOperatorAccountsOfAnotherTLD(db, "example", platformForRegistrarChecks(platform))
+	require.Error(t, err)
+	_, err = db.Exec(`DELETE FROM domains WHERE name = 'h.example'`)
+	require.NoError(t, err)
+
+	// It is a finding to accept, so it reaches the acknowledgement step.
+	report := &QAReport{Passed: true}
+	report.AddCheck(check)
+	assert.True(t, report.Passed, "the gate stays open")
+	assert.Len(t, acknowledgements(report), 1)
+}

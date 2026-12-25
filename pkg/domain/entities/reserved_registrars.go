@@ -1,5 +1,10 @@
 package entities
 
+import (
+	"strconv"
+	"strings"
+)
+
 // The IANA IDs reserved for reporting. A registry's monthly reports to
 // ICANN carry rows under them, so a report row is classified by these
 // (ClassifyRegistryReportRow).
@@ -63,4 +68,23 @@ func IsSpecialReservedGurID(gurID int) bool {
 func SpecialReservedClID(gurID int) (string, bool) {
 	clid, ok := SpecialReservedClIDs[gurID]
 	return clid, ok
+}
+
+// OperatorRegistrarClID returns the ClID of the account a TLD's Registry
+// Operator registers its own names under, for one of the IANA IDs in
+// TLDScopedReservedGurIDs: "9998-co" and "9999-co" for .co. It reports false
+// for any other IANA ID and for an empty TLD.
+//
+// Every TLD has its own pair, and all of them carry the same two IANA IDs.
+// So such an ID never says which registrar is meant: the TLD does. Anything
+// that finds a registrar by IANA ID has to come here first for these two.
+func OperatorRegistrarClID(gurID int, tld string) (string, bool) {
+	if _, ok := TLDScopedReservedGurIDs[gurID]; !ok {
+		return "", false
+	}
+	tld = strings.ToLower(strings.Trim(strings.TrimSpace(tld), "."))
+	if tld == "" {
+		return "", false
+	}
+	return strconv.Itoa(gurID) + "-" + tld, true
 }
