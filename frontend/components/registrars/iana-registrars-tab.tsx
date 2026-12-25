@@ -24,6 +24,7 @@ import { getIANARegistrars } from "@/lib/api/registrars";
 import { useDebounce } from "@/lib/hooks/useDebounce";
 import { useReferenceStatus } from "@/lib/hooks/useReference";
 import {
+  isNotFound,
   useIANARegistrar,
   useIANARegistrarCount,
   useIANARegistrars,
@@ -148,8 +149,10 @@ export function IANARegistrarsTab() {
 
   const turning = !byIdWanted && Boolean(list.isPlaceholderData);
   const isLoading = byIdWanted ? one.isLoading : list.isLoading;
-  // An ID IANA does not list is an empty answer, not a failure of the list.
-  const error = byIdWanted ? null : list.error;
+  // An ID IANA does not list is an empty answer; any other failure of the
+  // lookup is a failure, as it is for the list.
+  const error = byIdWanted ? (one.error && !isNotFound(one.error) ? one.error : null) : list.error;
+  const retry = () => void (byIdWanted ? one.refetch() : list.refetch());
 
   const rows = useMemo(() => {
     if (!byIdWanted) return list.data?.Data ?? [];
@@ -214,7 +217,9 @@ export function IANARegistrarsTab() {
 
   const first = (cursorStack.length + (cursor ? 1 : 0)) * PAGE_SIZE + 1;
   const total = countData?.Count;
-  const paged = !error && !isLoading && !byIdWanted && rows.length > 0;
+  // A page past the first keeps its way back even when it turns out empty:
+  // the API offers a next page after every full one, the last included.
+  const paged = !error && !isLoading && !byIdWanted && (rows.length > 0 || Boolean(cursor));
 
   return (
     <div className="flex flex-col gap-4">
@@ -278,7 +283,7 @@ export function IANARegistrarsTab() {
       </Pinned>
 
       {error ? (
-        <DataRefusal what="The IANA directory" reason={error.message} onRetry={() => void list.refetch()} />
+        <DataRefusal what="The IANA directory" reason={error.message} onRetry={retry} />
       ) : (
         <div aria-busy={turning} className={cn("transition-opacity duration-(--duration-state-change)", turning && "opacity-60")}>
           <EditorialTable
@@ -289,7 +294,9 @@ export function IANARegistrarsTab() {
             rowKey={(r) => String(r.GurID)}
             loading={isLoading}
             empty={
-              filtered ? (
+              cursor && !byIdWanted ? (
+                "No more registrars: the page before this one was the last."
+              ) : filtered ? (
                 <span className="flex flex-col items-center gap-2">
                   <span className="text-foreground">No registrars match these filters</span>
                   <span>Clear one or more filters to see the whole directory.</span>
@@ -329,7 +336,7 @@ export function IANARegistrarsTab() {
         }
       >
         <span className="flex flex-wrap items-center gap-x-6 gap-y-2">
-          {paged && (
+          {paged && rows.length > 0 && (
             <span className="font-mono text-mono-md tabular-nums" aria-live="polite">
               {formatCount(first)}–{formatCount(first + rows.length - 1)}
               {!filtered && total !== undefined && ` of ${formatCount(total)}`}

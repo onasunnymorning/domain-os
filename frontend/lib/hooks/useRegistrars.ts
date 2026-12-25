@@ -59,6 +59,11 @@ export function useIANARegistrars(params?: IANARegistrarListParams, options?: { 
   });
 }
 
+/** Whether a request failed because what was asked for does not exist. */
+export function isNotFound(error: unknown): boolean {
+  return (error as { response?: { status?: number } } | null)?.response?.status === 404;
+}
+
 /**
  * Hook to fetch a single IANA Registrar by GurID
  */
@@ -68,6 +73,8 @@ export function useIANARegistrar(gurID: number, enabled = true) {
     queryFn: () => getIANARegistrarByGurID(gurID),
     enabled: enabled && gurID > 0,
     staleTime: 10 * 60 * 1000, // 10 minutes
+    // An ID IANA does not list is an answer; asking again will not change it.
+    retry: (failures, error) => !isNotFound(error) && failures < 3,
   });
 }
 
@@ -94,6 +101,8 @@ export function useSyncIANARegistrars() {
     onSettled: () => {
       // The directory and its freshness, whether or not anything was stored.
       queryClient.invalidateQueries({ queryKey: ["ianaRegistrars"] });
+      // A registrar looked up by its ID is read under a key of its own.
+      queryClient.invalidateQueries({ queryKey: ["ianaRegistrar"] });
       queryClient.invalidateQueries({ queryKey: ["reference"] });
     },
   });

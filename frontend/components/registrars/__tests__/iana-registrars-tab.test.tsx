@@ -128,6 +128,27 @@ describe('IANARegistrarsTab', () => {
     expect(screen.getByRole('status')).toHaveTextContent('No registrars match these filters');
   });
 
+  it('tells an ID IANA does not list from a lookup that failed', () => {
+    const lookupRefetch = vi.fn();
+    const lookup = (error: unknown) =>
+      vi.mocked(registrarHooks.useIANARegistrar).mockReturnValue({ data: undefined, isLoading: false, error, refetch: lookupRefetch } as any);
+    vi.mocked(registrarHooks.isNotFound).mockImplementation((e: any) => e?.response?.status === 404);
+    list({ Data: [registrar(1, 'Example Registrar')] });
+
+    lookup({ response: { status: 404 }, message: 'Request failed with status code 404' });
+    render(<IANARegistrarsTab />);
+    fireEvent.change(screen.getByPlaceholderText('any'), { target: { value: '7' } });
+    expect(screen.getByRole('status')).toHaveTextContent('No registrars match these filters');
+    expect(screen.queryByRole('alert')).toBeNull();
+
+    lookup({ response: { status: 500 }, message: 'Request failed with status code 500' });
+    fireEvent.change(screen.getByPlaceholderText('any'), { target: { value: '8' } });
+    expect(screen.getByRole('alert')).toHaveTextContent(/could not be shown.*status code 500/);
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(lookupRefetch).toHaveBeenCalled();
+    expect(refetch).not.toHaveBeenCalled();
+  });
+
   it('turns the page only when this one is full, and back again', () => {
     const full = Array.from({ length: 50 }, (_, i) => registrar(i + 1, `Registrar ${i + 1}`));
     list({ Data: full, Meta: { PageCursor: 'NTA=', PageSize: 50 } });
@@ -144,6 +165,21 @@ describe('IANARegistrarsTab', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Previous' }));
     expect(lastListParams()).toMatchObject({ cursor: undefined });
+  });
+
+  it('keeps the way back on an empty page after a last page that was full', () => {
+    const full = Array.from({ length: 50 }, (_, i) => registrar(i + 1, `Registrar ${i + 1}`));
+    list({ Data: full, Meta: { PageCursor: 'NTA=', PageSize: 50 } });
+    render(<IANARegistrarsTab />);
+
+    list({ Data: [] });
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    expect(screen.getByRole('status')).toHaveTextContent(/No more registrars/);
+    expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled();
+
+    list({ Data: full, Meta: { PageCursor: 'NTA=', PageSize: 50 } });
+    fireEvent.click(screen.getByRole('button', { name: 'Previous' }));
+    expect(screen.getByText('1–50 of 4,500')).toBeInTheDocument();
   });
 
   describe('refreshing from IANA', () => {
