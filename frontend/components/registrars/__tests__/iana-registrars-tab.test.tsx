@@ -1,347 +1,234 @@
-/**
- * Tests for IANA Registrars Tab Component
- */
-
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor, fireEvent } from '@testing-library/react';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { render, screen, waitFor, fireEvent, within } from '@testing-library/react';
 import { IANARegistrarsTab } from '../iana-registrars-tab';
 import * as registrarHooks from '@/lib/hooks/useRegistrars';
 import * as referenceHooks from '@/lib/hooks/useReference';
 import { toast } from 'sonner';
-import { IANARegistrarStatus } from '@/lib/types/registrar';
+import { IANARegistrarStatus, type IANARegistrar } from '@/lib/types/registrar';
 
-// Mock the hooks
 vi.mock('@/lib/hooks/useRegistrars');
 vi.mock('@/lib/hooks/useReference', () => ({ useReferenceStatus: vi.fn(() => ({ data: undefined })) }));
-vi.mock('sonner', () => ({
-  toast: {
-    success: vi.fn(),
-    error: vi.fn(),
-    info: vi.fn(),
-    warning: vi.fn(),
-  },
-}));
+vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn(), info: vi.fn(), warning: vi.fn() } }));
 
-const createWrapper = () => {
-  const queryClient = new QueryClient({
-    defaultOptions: {
-      queries: { retry: false },
-      mutations: { retry: false },
-    },
-  });
-  return ({ children }: { children: React.ReactNode }) => (
-    <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
-  );
-};
+const registrar = (GurID: number, Name: string, extra: Partial<IANARegistrar> = {}): IANARegistrar => ({
+  GurID,
+  Name,
+  Status: IANARegistrarStatus.Accredited,
+  RdapURL: `https://rdap.example/${GurID}`,
+  CreatedAt: '2024-01-01T00:00:00Z',
+  ...extra,
+});
 
 describe('IANARegistrarsTab', () => {
+  const mutateAsync = vi.fn();
+  const refetch = vi.fn();
+
+  /** What the list answers, and what the hooks around it do. */
+  const list = (data: unknown, extra: object = {}) =>
+    vi.mocked(registrarHooks.useIANARegistrars).mockReturnValue({ data, isLoading: false, error: null, refetch, ...extra } as any);
+  const lastListParams = () => vi.mocked(registrarHooks.useIANARegistrars).mock.lastCall?.[0];
+  const row = (name: string) => screen.getByText(name).closest('tr') as HTMLElement;
+
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.mocked(referenceHooks.useReferenceStatus).mockReturnValue({ data: undefined } as any);
+    vi.mocked(registrarHooks.useIANARegistrar).mockReturnValue({ data: undefined, isLoading: false } as any);
+    vi.mocked(registrarHooks.useIANARegistrarCount).mockReturnValue({ data: { Count: 4500 } } as any);
+    vi.mocked(registrarHooks.useSyncIANARegistrars).mockReturnValue({ mutateAsync, isPending: false } as any);
   });
 
-  describe('Loading State', () => {
-    it('should display loading spinner when fetching data', () => {
-      vi.mocked(registrarHooks.useIANARegistrars).mockReturnValue({
-        data: undefined,
-        isLoading: true,
-        error: null,
-        refetch: vi.fn(),
-      } as any);
-
-      vi.mocked(registrarHooks.useIANARegistrarCount).mockReturnValue({
-        data: undefined,
-        isLoading: true,
-      } as any);
-
-      vi.mocked(registrarHooks.useSyncIANARegistrars).mockReturnValue({
-        mutateAsync: vi.fn(),
-        isPending: false,
-      } as any);
-
-      render(<IANARegistrarsTab />, { wrapper: createWrapper() });
-
-      expect(screen.getByText('Loading registrars...')).toBeInTheDocument();
+  it('lists each registrar with its IANA ID, status and RDAP address', () => {
+    list({
+      Data: [
+        registrar(1, 'Example Registrar'),
+        registrar(2, 'Gone Registrar', { Status: IANARegistrarStatus.Terminated, RdapURL: '' }),
+      ],
     });
+    render(<IANARegistrarsTab />);
+
+    expect(screen.getByRole('table', { name: 'IANA directory' })).toBeInTheDocument();
+    expect(within(row('Example Registrar')).getByText('IANA 1')).toBeInTheDocument();
+    expect(within(row('Example Registrar')).getByText('Accredited')).toBeInTheDocument();
+    const rdap = within(row('Example Registrar')).getByRole('link', { name: 'https://rdap.example/1' });
+    expect(rdap).toHaveAttribute('href', 'https://rdap.example/1');
+    expect(rdap).toHaveAttribute('target', '_blank');
+    expect(rdap).toHaveAttribute('rel', 'noopener noreferrer');
+
+    expect(within(row('Gone Registrar')).getByText('Terminated')).toBeInTheDocument();
+    expect(within(row('Gone Registrar')).queryByRole('link', { name: /rdap/ })).toBeNull();
+    expect(screen.getByText('1–2 of 4,500')).toBeInTheDocument();
   });
 
-  describe('Data Display', () => {
-    it('should display IANA registrars when data is loaded', () => {
-      const mockData = {
-        Data: [
-          {
-            GurID: 1,
-            Name: 'Example Registrar',
-            Status: IANARegistrarStatus.Accredited,
-            RdapURL: 'https://rdap.example.com',
-            CreatedAt: '2024-01-01T00:00:00Z',
-          },
-          {
-            GurID: 2,
-            Name: 'Test Registrar',
-            Status: IANARegistrarStatus.Terminated,
-            RdapURL: 'https://rdap.test.com',
-            CreatedAt: '2024-01-01T00:00:00Z',
-          },
-        ],
-        Meta: {
-          Cursor: '2',
-          Count: 2,
-          PageSize: 50,
-        },
-      };
-
-      vi.mocked(registrarHooks.useIANARegistrars).mockReturnValue({
-        data: mockData,
-        isLoading: false,
-        error: null,
-        refetch: vi.fn(),
-      } as any);
-
-      vi.mocked(registrarHooks.useIANARegistrarCount).mockReturnValue({
-        data: { ObjectType: 'IANARegistrar', Count: 2, Timestamp: '2024-01-01T00:00:00Z' },
-        isLoading: false,
-      } as any);
-
-      vi.mocked(registrarHooks.useSyncIANARegistrars).mockReturnValue({
-        mutateAsync: vi.fn(),
-        isPending: false,
-      } as any);
-
-      render(<IANARegistrarsTab />, { wrapper: createWrapper() });
-
-      expect(screen.getByText('Example Registrar')).toBeInTheDocument();
-      expect(screen.getByText('Test Registrar')).toBeInTheDocument();
-      
-      // Check for IANA IDs in table (use getAllByText since numbers may appear in count too)
-      const ianaIds = screen.getAllByText('1');
-      expect(ianaIds.length).toBeGreaterThan(0);
-      
-      expect(screen.getByText('Showing 2 registrars')).toBeInTheDocument();
-    });
-
-    it('should display empty state when no registrars found', () => {
-      vi.mocked(registrarHooks.useIANARegistrars).mockReturnValue({
-        data: { Data: [], Meta: undefined },
-        isLoading: false,
-        error: null,
-        refetch: vi.fn(),
-      } as any);
-
-      vi.mocked(registrarHooks.useIANARegistrarCount).mockReturnValue({
-        data: { ObjectType: 'IANARegistrar', Count: 0, Timestamp: '2024-01-01T00:00:00Z' },
-        isLoading: false,
-      } as any);
-
-      vi.mocked(registrarHooks.useSyncIANARegistrars).mockReturnValue({
-        mutateAsync: vi.fn(),
-        isPending: false,
-      } as any);
-
-      render(<IANARegistrarsTab />, { wrapper: createWrapper() });
-
-      expect(screen.getByText(/No.*registrars.*found/i)).toBeInTheDocument();
-    });
+  it('offers to onboard a registrar, but not a reserved ID', () => {
+    list({ Data: [registrar(1, 'Example Registrar'), registrar(9999, 'Reserved', { Status: IANARegistrarStatus.Reserved })] });
+    render(<IANARegistrarsTab />);
+    expect(screen.getByRole('link', { name: 'Onboard Example Registrar' })).toHaveAttribute('href', '/registrars/onboard/1');
+    expect(screen.queryByRole('link', { name: 'Onboard Reserved' })).toBeNull();
   });
 
-  describe('Status Badges', () => {
-    it('should display correct status badges', () => {
-      const mockData = {
-        Data: [
-          {
-            GurID: 1,
-            Name: 'Accredited Registrar',
-            Status: IANARegistrarStatus.Accredited,
-            RdapURL: '',
-            CreatedAt: '2024-01-01T00:00:00Z',
-          },
-          {
-            GurID: 2,
-            Name: 'Terminated Registrar',
-            Status: IANARegistrarStatus.Terminated,
-            RdapURL: '',
-            CreatedAt: '2024-01-01T00:00:00Z',
-          },
-          {
-            GurID: 3,
-            Name: 'Reserved Registrar',
-            Status: IANARegistrarStatus.Reserved,
-            RdapURL: '',
-            CreatedAt: '2024-01-01T00:00:00Z',
-          },
-        ],
-      };
-
-      vi.mocked(registrarHooks.useIANARegistrars).mockReturnValue({
-        data: mockData,
-        isLoading: false,
-        error: null,
-        refetch: vi.fn(),
-      } as any);
-
-      vi.mocked(registrarHooks.useIANARegistrarCount).mockReturnValue({
-        data: { ObjectType: 'IANARegistrar', Count: 3, Timestamp: '2024-01-01T00:00:00Z' },
-        isLoading: false,
-      } as any);
-
-      vi.mocked(registrarHooks.useSyncIANARegistrars).mockReturnValue({
-        mutateAsync: vi.fn(),
-        isPending: false,
-      } as any);
-
-      render(<IANARegistrarsTab />, { wrapper: createWrapper() });
-
-      expect(screen.getByText('Accredited')).toBeInTheDocument();
-      expect(screen.getByText('Terminated')).toBeInTheDocument();
-      expect(screen.getByText('Reserved')).toBeInTheDocument();
-
-      // A registrar can be onboarded from its row; a reserved ID is not one.
-      const onboard = screen.getAllByRole('link', { name: 'Onboard' });
-      expect(onboard.map((a) => a.getAttribute('href'))).toEqual(['/registrars/onboard/1', '/registrars/onboard/2']);
-    });
+  it('shows rows of placeholders while the list is read', () => {
+    list(undefined, { isLoading: true });
+    render(<IANARegistrarsTab />);
+    expect(screen.getByRole('table', { name: 'IANA directory' })).toBeInTheDocument();
+    expect(screen.queryByRole('status')).toBeNull();
   });
 
-  describe('Search Functionality', () => {
-    it('should update search query when typing in search input', () => {
-      vi.mocked(registrarHooks.useIANARegistrars).mockReturnValue({
-        data: { Data: [] },
-        isLoading: false,
-        error: null,
-        refetch: vi.fn(),
-      } as any);
-
-      vi.mocked(registrarHooks.useIANARegistrarCount).mockReturnValue({
-        data: { ObjectType: 'IANARegistrar', Count: 0, Timestamp: '2024-01-01T00:00:00Z' },
-        isLoading: false,
-      } as any);
-
-      vi.mocked(registrarHooks.useSyncIANARegistrars).mockReturnValue({
-        mutateAsync: vi.fn(),
-        isPending: false,
-      } as any);
-
-      render(<IANARegistrarsTab />, { wrapper: createWrapper() });
-
-      const searchInput = screen.getByPlaceholderText('Search by name or IANA ID...');
-      fireEvent.change(searchInput, { target: { value: 'example' } });
-
-      expect(searchInput).toHaveValue('example');
-    });
+  it('says so when the directory is empty', () => {
+    list({ Data: [] });
+    render(<IANARegistrarsTab />);
+    expect(screen.getByRole('status')).toHaveTextContent(/No registrars found/);
+    expect(screen.getByRole('button', { name: /Export CSV/ })).toBeDisabled();
   });
 
-  describe('Status Filter', () => {
-    it('should have a status filter dropdown', () => {
-      vi.mocked(registrarHooks.useIANARegistrars).mockReturnValue({
-        data: { Data: [] },
-        isLoading: false,
-        error: null,
-        refetch: vi.fn(),
-      } as any);
-
-      vi.mocked(registrarHooks.useIANARegistrarCount).mockReturnValue({
-        data: { ObjectType: 'IANARegistrar', Count: 0, Timestamp: '2024-01-01T00:00:00Z' },
-        isLoading: false,
-      } as any);
-
-      vi.mocked(registrarHooks.useSyncIANARegistrars).mockReturnValue({
-        mutateAsync: vi.fn(),
-        isPending: false,
-      } as any);
-
-      render(<IANARegistrarsTab />, { wrapper: createWrapper() });
-
-      expect(screen.getByRole('combobox')).toBeInTheDocument();
-    });
+  it('shows a read failure where the list would be, with a way to try again', () => {
+    list(undefined, { error: new Error('Failed to fetch') });
+    render(<IANARegistrarsTab />);
+    expect(screen.getByRole('alert')).toHaveTextContent(/The IANA directory could not be shown.*Failed to fetch/);
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(refetch).toHaveBeenCalled();
   });
 
-  describe('Sync Functionality', () => {
-    it('should display sync button', () => {
-      vi.mocked(registrarHooks.useIANARegistrars).mockReturnValue({
-        data: { Data: [] },
-        isLoading: false,
-        error: null,
-        refetch: vi.fn(),
-      } as any);
+  it('asks the list for a name and a status, and resets both', async () => {
+    list({ Data: [] });
+    render(<IANARegistrarsTab />);
+    expect(lastListParams()).toEqual({ pagesize: 50, cursor: undefined });
 
-      vi.mocked(registrarHooks.useIANARegistrarCount).mockReturnValue({
-        data: { ObjectType: 'IANARegistrar', Count: 0, Timestamp: '2024-01-01T00:00:00Z' },
-        isLoading: false,
-      } as any);
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Search directory' }), { target: { value: 'example' } });
+    await waitFor(() => expect(lastListParams()).toMatchObject({ name_like: 'example' }));
 
-      vi.mocked(registrarHooks.useSyncIANARegistrars).mockReturnValue({
-        mutateAsync: vi.fn(),
-        isPending: false,
-      } as any);
+    fireEvent.click(screen.getByRole('button', { name: 'Status: All' }));
+    fireEvent.click(screen.getByRole('option', { name: 'Terminated' }));
+    await waitFor(() => expect(lastListParams()).toMatchObject({ name_like: 'example', status: IANARegistrarStatus.Terminated }));
+    expect(screen.getByRole('status')).toHaveTextContent('No registrars match these filters');
 
-      render(<IANARegistrarsTab />, { wrapper: createWrapper() });
-
-      expect(screen.getByText('Refresh from IANA')).toBeInTheDocument();
-    });
-
-    it('should show loading state when syncing', () => {
-      vi.mocked(registrarHooks.useIANARegistrars).mockReturnValue({
-        data: { Data: [] },
-        isLoading: false,
-        error: null,
-        refetch: vi.fn(),
-      } as any);
-
-      vi.mocked(registrarHooks.useIANARegistrarCount).mockReturnValue({
-        data: { ObjectType: 'IANARegistrar', Count: 0, Timestamp: '2024-01-01T00:00:00Z' },
-        isLoading: false,
-      } as any);
-
-      vi.mocked(registrarHooks.useSyncIANARegistrars).mockReturnValue({
-        mutateAsync: vi.fn(),
-        isPending: true,
-      } as any);
-
-      render(<IANARegistrarsTab />, { wrapper: createWrapper() });
-
-      expect(screen.getByText('Refreshing...')).toBeInTheDocument();
-    });
+    fireEvent.click(screen.getByRole('button', { name: 'Reset' }));
+    await waitFor(() => expect(lastListParams()).toEqual({ pagesize: 50, cursor: undefined }));
   });
 
-  describe('Refreshing from IANA', () => {
-    const mutateAsync = vi.fn();
-    const refetch = vi.fn();
+  it('looks one IANA ID up on its own, and shows it only while the other filters match', () => {
+    list({ Data: [registrar(1, 'Example Registrar')] });
+    vi.mocked(registrarHooks.useIANARegistrar).mockImplementation(
+      ((id: number, enabled: boolean) => ({ data: enabled && id === 146 ? registrar(146, 'GoDaddy.com, LLC') : undefined, isLoading: false })) as any,
+    );
+    render(<IANARegistrarsTab />);
+
+    fireEvent.change(screen.getByPlaceholderText('any'), { target: { value: '146' } });
+    expect(registrarHooks.useIANARegistrar).toHaveBeenLastCalledWith(146, true);
+    expect(screen.getByText('GoDaddy.com, LLC')).toBeInTheDocument();
+    expect(screen.queryByText('Example Registrar')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Next' })).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Status: All' }));
+    fireEvent.click(screen.getByRole('option', { name: 'Terminated' }));
+    expect(screen.queryByText('GoDaddy.com, LLC')).toBeNull();
+
+    // An ID IANA does not list is an empty answer, not a failure.
+    fireEvent.click(screen.getByRole('button', { name: 'Reset' }));
+    fireEvent.change(screen.getByPlaceholderText('any'), { target: { value: '7' } });
+    expect(screen.getByRole('status')).toHaveTextContent('No registrars match these filters');
+  });
+
+  it('tells an ID IANA does not list from a lookup that failed', () => {
+    const lookupRefetch = vi.fn();
+    const lookup = (error: unknown) =>
+      vi.mocked(registrarHooks.useIANARegistrar).mockReturnValue({ data: undefined, isLoading: false, error, refetch: lookupRefetch } as any);
+    vi.mocked(registrarHooks.isNotFound).mockImplementation((e: any) => e?.response?.status === 404);
+    list({ Data: [registrar(1, 'Example Registrar')] });
+
+    lookup({ response: { status: 404 }, message: 'Request failed with status code 404' });
+    render(<IANARegistrarsTab />);
+    fireEvent.change(screen.getByPlaceholderText('any'), { target: { value: '7' } });
+    expect(screen.getByRole('status')).toHaveTextContent('No registrars match these filters');
+    expect(screen.queryByRole('alert')).toBeNull();
+
+    lookup({ response: { status: 500 }, message: 'Request failed with status code 500' });
+    fireEvent.change(screen.getByPlaceholderText('any'), { target: { value: '8' } });
+    expect(screen.getByRole('alert')).toHaveTextContent(/could not be shown.*status code 500/);
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(lookupRefetch).toHaveBeenCalled();
+    expect(refetch).not.toHaveBeenCalled();
+  });
+
+  it('turns the page only when this one is full, and back again', () => {
+    const full = Array.from({ length: 50 }, (_, i) => registrar(i + 1, `Registrar ${i + 1}`));
+    list({ Data: full, Meta: { PageCursor: 'NTA=', PageSize: 50 } });
+    render(<IANARegistrarsTab />);
+    expect(screen.getByText('1–50 of 4,500')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Previous' })).toBeDisabled();
+
+    // The API names a cursor on a short page too; there is nothing after it.
+    list({ Data: full.slice(0, 3), Meta: { PageCursor: 'NTM=', PageSize: 50 } });
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    expect(lastListParams()).toMatchObject({ cursor: 'NTA=' });
+    expect(screen.getByText('51–53 of 4,500')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Previous' }));
+    expect(lastListParams()).toMatchObject({ cursor: undefined });
+  });
+
+  it('keeps the way back on an empty page after a last page that was full', () => {
+    const full = Array.from({ length: 50 }, (_, i) => registrar(i + 1, `Registrar ${i + 1}`));
+    list({ Data: full, Meta: { PageCursor: 'NTA=', PageSize: 50 } });
+    render(<IANARegistrarsTab />);
+
+    list({ Data: [] });
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    expect(screen.getByRole('status')).toHaveTextContent(/No more registrars/);
+    expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled();
+
+    list({ Data: full, Meta: { PageCursor: 'NTA=', PageSize: 50 } });
+    fireEvent.click(screen.getByRole('button', { name: 'Previous' }));
+    expect(screen.getByText('1–50 of 4,500')).toBeInTheDocument();
+  });
+
+  describe('refreshing from IANA', () => {
     const stored = { source: 'iana-registrars', generatedAt: '2026-12-18T14:30:00Z', fetchedAt: '2026-12-21T02:00:00Z', url: 'https://www.iana.org/registrar-ids.xml', entries: 4500 };
     const open = () => {
-      vi.mocked(registrarHooks.useIANARegistrars).mockReturnValue({ data: { Data: [] }, isLoading: false, error: null, refetch } as any);
-      vi.mocked(registrarHooks.useIANARegistrarCount).mockReturnValue({ data: undefined, isLoading: false } as any);
-      vi.mocked(registrarHooks.useSyncIANARegistrars).mockReturnValue({ mutateAsync, isPending: false } as any);
-      render(<IANARegistrarsTab />, { wrapper: createWrapper() });
+      list({ Data: [] });
+      render(<IANARegistrarsTab />);
     };
+    const refresh = () => fireEvent.click(screen.getByRole('button', { name: 'Refresh from IANA' }));
 
-    it('shows when IANA last changed the list and when it was checked', () => {
+    it('names the source, when IANA last changed the list and when it was checked', () => {
       vi.mocked(referenceHooks.useReferenceStatus).mockReturnValue({ data: [{ source: 'iana-registrars', enabled: true, stored }] } as any);
       open();
+      expect(screen.getByRole('link', { name: /IANA Registrar IDs Registry/ })).toHaveAttribute(
+        'href',
+        'https://www.iana.org/assignments/registrar-ids/registrar-ids.xhtml',
+      );
       expect(screen.getByText(/IANA last changed it .* · checked /)).toBeInTheDocument();
     });
 
-    it('says so when the list was never fetched or the source is off', () => {
+    it('says so when the list was never fetched', () => {
       vi.mocked(referenceHooks.useReferenceStatus).mockReturnValue({ data: [{ source: 'iana-registrars', enabled: true, stored: null }] } as any);
       open();
       expect(screen.getByText(/never fetched/)).toBeInTheDocument();
     });
 
+    it('cannot be asked twice at once', () => {
+      vi.mocked(registrarHooks.useSyncIANARegistrars).mockReturnValue({ mutateAsync, isPending: true } as any);
+      open();
+      expect(screen.getByRole('button', { name: 'Refreshing…' })).toBeDisabled();
+    });
+
     it('reports what the refresh did', async () => {
       mutateAsync.mockResolvedValueOnce({ source: 'iana-registrars', outcome: 'refreshed', status: stored });
       open();
-      fireEvent.click(screen.getByText('Refresh from IANA'));
+      refresh();
       await waitFor(() => expect(toast.success).toHaveBeenCalledWith(expect.stringMatching(/4,500 registrars/)));
       expect(mutateAsync).toHaveBeenCalledWith(false);
       expect(refetch).toHaveBeenCalled();
 
       mutateAsync.mockResolvedValueOnce({ source: 'iana-registrars', outcome: 'unchanged', status: stored });
-      fireEvent.click(screen.getByText('Refresh from IANA'));
+      refresh();
       await waitFor(() => expect(toast.info).toHaveBeenCalledWith(expect.stringMatching(/has not changed/)));
     });
 
     it('offers to replace a list the API refused as much shorter, and forces only then', async () => {
       mutateAsync.mockRejectedValueOnce({ response: { status: 409, data: { error: 'IANA registrars: 10 entries fetched, 4500 stored' } } });
       open();
-      fireEvent.click(screen.getByText('Refresh from IANA'));
+      refresh();
       await waitFor(() => expect(toast.error).toHaveBeenCalled());
       const [message, options] = vi.mocked(toast.error).mock.calls[0] as [string, { action: { label: string; onClick: () => void } }];
       expect(message).toMatch(/10 entries fetched, 4500 stored.*Nothing was changed/);
@@ -355,172 +242,8 @@ describe('IANARegistrarsTab', () => {
     it('says which permission is missing', async () => {
       mutateAsync.mockRejectedValueOnce({ response: { status: 403, data: { error: 'forbidden' } } });
       open();
-      fireEvent.click(screen.getByText('Refresh from IANA'));
+      refresh();
       await waitFor(() => expect(toast.error).toHaveBeenCalledWith(expect.stringMatching(/registry:policy:admin/)));
-    });
-  });
-
-  describe('Error Handling', () => {
-    it('should display error message when data fetch fails', () => {
-      vi.mocked(registrarHooks.useIANARegistrars).mockReturnValue({
-        data: undefined,
-        isLoading: false,
-        error: new Error('Failed to fetch registrars'),
-        refetch: vi.fn(),
-      } as any);
-
-      vi.mocked(registrarHooks.useIANARegistrarCount).mockReturnValue({
-        data: undefined,
-        isLoading: false,
-      } as any);
-
-      vi.mocked(registrarHooks.useSyncIANARegistrars).mockReturnValue({
-        mutateAsync: vi.fn(),
-        isPending: false,
-      } as any);
-
-      render(<IANARegistrarsTab />, { wrapper: createWrapper() });
-
-      expect(screen.getByText(/Error loading registrars/)).toBeInTheDocument();
-    });
-  });
-
-  describe('Count Display', () => {
-    it('should display total count when available', () => {
-      vi.mocked(registrarHooks.useIANARegistrars).mockReturnValue({
-        data: { Data: [] },
-        isLoading: false,
-        error: null,
-        refetch: vi.fn(),
-      } as any);
-
-      vi.mocked(registrarHooks.useIANARegistrarCount).mockReturnValue({
-        data: {
-          ObjectType: 'IANARegistrar',
-          Count: 3500,
-          Timestamp: '2024-01-01T00:00:00Z',
-        },
-        isLoading: false,
-      } as any);
-
-      vi.mocked(registrarHooks.useSyncIANARegistrars).mockReturnValue({
-        mutateAsync: vi.fn(),
-        isPending: false,
-      } as any);
-
-      render(<IANARegistrarsTab />, { wrapper: createWrapper() });
-
-      // Count is displayed on the parent page tab, not inside this component.
-      // Verify the component renders without crashing when count data is available.
-      expect(screen.getByText(/No.*registrars.*found/i)).toBeInTheDocument();
-    });
-
-    it('should show "Last updated: Never" when count is 0', () => {
-      vi.mocked(registrarHooks.useIANARegistrars).mockReturnValue({
-        data: { Data: [] },
-        isLoading: false,
-        error: null,
-        refetch: vi.fn(),
-      } as any);
-
-      // Backend may return a Timestamp even when Count is 0; UI should show Never instead
-      vi.mocked(registrarHooks.useIANARegistrarCount).mockReturnValue({
-        data: {
-          ObjectType: 'IANARegistrar',
-          Count: 0,
-          Timestamp: '2025-10-29T11:24:38Z',
-        },
-        isLoading: false,
-      } as any);
-
-      vi.mocked(registrarHooks.useSyncIANARegistrars).mockReturnValue({
-        mutateAsync: vi.fn(),
-        isPending: false,
-      } as any);
-
-      render(<IANARegistrarsTab />, { wrapper: createWrapper() });
-
-      // Count is displayed on the parent page tab, not inside this component.
-      // Verify the component renders without crashing when count is 0.
-      expect(screen.getByText(/No.*registrars.*found/i)).toBeInTheDocument();
-    });
-  });
-
-  describe('RDAP URLs', () => {
-    it('should render RDAP URLs as clickable links', () => {
-      const mockData = {
-        Data: [
-          {
-            GurID: 1,
-            Name: 'Example Registrar',
-            Status: IANARegistrarStatus.Accredited,
-            RdapURL: 'https://rdap.example.com',
-            CreatedAt: '2024-01-01T00:00:00Z',
-          },
-        ],
-      };
-
-      vi.mocked(registrarHooks.useIANARegistrars).mockReturnValue({
-        data: mockData,
-        isLoading: false,
-        error: null,
-        refetch: vi.fn(),
-      } as any);
-
-      vi.mocked(registrarHooks.useIANARegistrarCount).mockReturnValue({
-        data: { ObjectType: 'IANARegistrar', Count: 1, Timestamp: '2024-01-01T00:00:00Z' },
-        isLoading: false,
-      } as any);
-
-      vi.mocked(registrarHooks.useSyncIANARegistrars).mockReturnValue({
-        mutateAsync: vi.fn(),
-        isPending: false,
-      } as any);
-
-      render(<IANARegistrarsTab />, { wrapper: createWrapper() });
-
-      const link = screen.getByRole('link', { name: /rdap.example.com/ });
-      expect(link).toHaveAttribute('href', 'https://rdap.example.com');
-      expect(link).toHaveAttribute('target', '_blank');
-      expect(link).toHaveAttribute('rel', 'noopener noreferrer');
-    });
-
-    it('should show "-" when RDAP URL is not available', () => {
-      const mockData = {
-        Data: [
-          {
-            GurID: 1,
-            Name: 'Example Registrar',
-            Status: IANARegistrarStatus.Accredited,
-            RdapURL: '',
-            CreatedAt: '2024-01-01T00:00:00Z',
-          },
-        ],
-      };
-
-      vi.mocked(registrarHooks.useIANARegistrars).mockReturnValue({
-        data: mockData,
-        isLoading: false,
-        error: null,
-        refetch: vi.fn(),
-      } as any);
-
-      vi.mocked(registrarHooks.useIANARegistrarCount).mockReturnValue({
-        data: { ObjectType: 'IANARegistrar', Count: 1, Timestamp: '2024-01-01T00:00:00Z' },
-        isLoading: false,
-      } as any);
-
-      vi.mocked(registrarHooks.useSyncIANARegistrars).mockReturnValue({
-        mutateAsync: vi.fn(),
-        isPending: false,
-      } as any);
-
-      render(<IANARegistrarsTab />, { wrapper: createWrapper() });
-
-      // Look for the "-" in the table cells
-      const cells = screen.getAllByRole('cell');
-      const rdapCell = cells.find(cell => cell.textContent === '-');
-      expect(rdapCell).toBeInTheDocument();
     });
   });
 });

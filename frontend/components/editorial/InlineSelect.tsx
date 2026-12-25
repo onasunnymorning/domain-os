@@ -20,6 +20,11 @@ interface InlineSelectProps<T extends string> {
   onChange: (value: T) => void;
   /** Text before the value in the trigger, as in "Type: All". */
   prefix?: string;
+  /**
+   * Puts a field above the options that narrows them as it is typed in, for
+   * a list too long to read through: every registrar, every TLD.
+   */
+  searchable?: boolean;
   className?: string;
 }
 
@@ -36,13 +41,27 @@ export function InlineSelect<T extends string>({
   options,
   onChange,
   prefix,
+  searchable,
   className,
 }: InlineSelectProps<T>) {
   const [open, setOpen] = useState(false);
+  const [term, setTerm] = useState('');
   const current = options.find((o) => o.value === value);
+  const needle = term.trim().toLowerCase();
+  const shown =
+    searchable && needle
+      ? options.filter(
+          (o) => o.label.toLowerCase().includes(needle) || o.value.toLowerCase().includes(needle)
+        )
+      : options;
+  // Each opening starts from the whole list.
+  const onOpenChange = (next: boolean) => {
+    setOpen(next);
+    if (!next) setTerm('');
+  };
 
   return (
-    <Popover open={open} onOpenChange={setOpen}>
+    <Popover open={open} onOpenChange={onOpenChange}>
       <PopoverTrigger asChild>
         <button
           type="button"
@@ -63,6 +82,16 @@ export function InlineSelect<T extends string>({
         </button>
       </PopoverTrigger>
       <PopoverContent align="start" className="w-auto min-w-52 p-1">
+        {searchable && (
+          <input
+            type="search"
+            value={term}
+            onChange={(e) => setTerm(e.target.value)}
+            aria-label={`Search ${label}`}
+            placeholder="Search"
+            className="mb-1 w-full border-b border-border bg-transparent px-2.5 py-1.5 text-sm outline-none placeholder:text-muted-foreground/70 focus:border-primary [&::-webkit-search-cancel-button]:hidden"
+          />
+        )}
         {/* A long list (every TLD of a large portfolio) scrolls inside the
             popover instead of running off the screen. */}
         <div
@@ -70,7 +99,7 @@ export function InlineSelect<T extends string>({
           aria-label={label}
           className="flex max-h-[min(22rem,var(--radix-popover-content-available-height))] flex-col overflow-y-auto"
         >
-          {options.map((option) => {
+          {shown.map((option) => {
             const selected = option.value === value;
             return (
               <button
@@ -80,7 +109,7 @@ export function InlineSelect<T extends string>({
                 aria-selected={selected}
                 onClick={() => {
                   onChange(option.value);
-                  setOpen(false);
+                  onOpenChange(false);
                 }}
                 className={cn(
                   'flex items-center justify-between gap-6 rounded-sm px-2.5 py-1.5 text-left text-sm',
@@ -103,6 +132,9 @@ export function InlineSelect<T extends string>({
               </button>
             );
           })}
+          {shown.length === 0 && (
+            <span className="px-2.5 py-1.5 text-sm text-muted-foreground">Nothing matches</span>
+          )}
         </div>
       </PopoverContent>
     </Popover>

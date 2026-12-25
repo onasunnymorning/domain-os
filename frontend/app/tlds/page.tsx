@@ -1,36 +1,78 @@
+/**
+ * The TLDs list: every TLD the registry runs, largest first, drawn as type
+ * over the backdrop.
+ */
+
 'use client';
 
-import { Suspense, useState } from 'react';
+import { Suspense, useRef, useState } from 'react';
+import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { useTLDs, useDeleteTLD } from '@/lib/hooks/useTLDs';
-import { useRegistryOperators } from '@/lib/hooks/useRegistryOperators';
-import { formatCompactNumber } from '@/lib/utils/numberUtils';
+import { Download, Plus, X } from 'lucide-react';
+import { DashboardLayout } from '@/components/layout/DashboardLayout';
+import {
+  DataRefusal,
+  EditorialTable,
+  FilterBar,
+  InlineSearch,
+  InlineSelect,
+  PageBar,
+  Pinned,
+  PinnedRegion,
+  type EditorialColumn,
+  type InlineOption,
+} from '@/components/editorial';
+import { DotText, ListFooter, csvCell, dash, rowLink, textAction } from '@/components/editorial/listParts';
+import { WorkflowShortcuts } from '@/components/shared/WorkflowShortcuts';
 import { TLDActivePhases } from '@/components/tlds/TLDActivePhases';
 import { TLDCreateDialog } from '@/components/tlds/TLDCreateDialog';
-import { Button } from '@/components/ui/button';
-import { Badge } from '@/components/ui/badge';
-
-import { 
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select';
-import { Globe, Plus, X, Download } from 'lucide-react';
-import { WorkflowShortcuts } from '@/components/shared/WorkflowShortcuts';
+import type { TLD } from '@/lib/api/tlds';
 import { useDebounce } from '@/lib/hooks/useDebounce';
+import { useRegistryOperators } from '@/lib/hooks/useRegistryOperators';
+import { useSearchShortcut } from '@/lib/hooks/useSearchShortcut';
+import { useTLDs } from '@/lib/hooks/useTLDs';
+import { formatCount } from '@/lib/portfolio/format';
+import { downloadCSV } from '@/lib/portfolio/table';
+import { cn } from '@/lib/utils';
 
-import { ListPageLayout } from '@/components/shared/ListPageLayout';
-import { DataTable, ColumnDef } from '@/components/shared/DataTable';
-import { SearchFilter } from '@/components/shared/SearchFilter';
-import { DeleteConfirmDialog } from '@/components/shared/DeleteConfirmDialog';
+const ALL = 'all';
+
+const TYPE_LABEL: Record<TLD['Type'], string> = {
+  generic: 'gTLD',
+  'country-code': 'ccTLD',
+  'second-level': 'SLD',
+};
+
+const TYPE_OPTIONS: InlineOption<string>[] = [
+  { value: ALL, label: 'All' },
+  { value: 'generic', label: 'Generic (gTLD)' },
+  { value: 'country-code', label: 'Country code (ccTLD)' },
+  { value: 'second-level', label: 'Second level (SLD)' },
+];
+
+function toCSV(tlds: TLD[]): string {
+  const headers = ['TLD Name', 'Domains Count', 'DNS Status', 'Escrow Status', 'Registry Operator ID'];
+  const rows = tlds.map((t) => [
+    t.Name,
+    t.DomainCount ?? 0,
+    t.EnableDNS ? 'Enabled' : 'Disabled',
+    t.AllowEscrowImport ? 'Enabled' : 'Disabled',
+    t.RyID || '',
+  ]);
+  return [headers.join(','), ...rows.map((row) => row.map(csvCell).join(','))].join('\n');
+}
+
+function OnOff({ on }: { on: boolean }) {
+  return <DotText tone={on ? 'ok' : 'muted'}>{on ? 'Enabled' : 'Disabled'}</DotText>;
+}
 
 export default function TLDsPage() {
   return (
-    <Suspense fallback={<div />}> 
-      <TLDsPageInner />
-    </Suspense>
+    <DashboardLayout>
+      <Suspense fallback={null}>
+        <TLDsPageInner />
+      </Suspense>
+    </DashboardLayout>
   );
 }
 
@@ -38,284 +80,203 @@ function TLDsPageInner() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const [searchTerm, setSearchTerm] = useState('');
-  const [typeFilter, setTypeFilter] = useState<string>('');
-  const [ryidFilter, setRyidFilter] = useState<string>(searchParams.get('ryid_equals') || '');
-  const [tldToDelete, setTldToDelete] = useState<string | null>(null);
-  const [createOpen, setCreateOpen] = useState(false);
-  
   const debouncedSearch = useDebounce(searchTerm, 300);
-  
-  // Load ALL TLDs to determine which operators have TLDs
+  const [typeFilter, setTypeFilter] = useState(ALL);
+  // An operator's page links here with its TLDs already picked out.
+  const [ryidFilter, setRyidFilter] = useState(() => searchParams.get('ryid_equals') || ALL);
+  const [createOpen, setCreateOpen] = useState(false);
+
+  // "/" anywhere on the page puts the caret in the search field.
+  const searchRef = useRef<HTMLDivElement>(null);
+  useSearchShortcut(searchRef);
+
+  // Every TLD, to offer only the operators that have any and count theirs.
   const { data: allTLDsData } = useTLDs({ pagesize: 1000 });
   const { data: operatorsData } = useRegistryOperators({ pagesize: 100 });
-  
-  const operatorsWithTLDs = operatorsData?.Data?.filter(op => {
-    return allTLDsData?.Data?.some(tld => tld.RyID === op.RyID);
-  }) || [];
-  
-  const { data, isLoading } = useTLDs({
+
+  const { data, isLoading, error, refetch } = useTLDs({
     name_like: debouncedSearch || undefined,
-    type_equals: typeFilter ? (typeFilter as any) : undefined,
-    ryid_equals: ryidFilter || undefined,
+    type_equals: typeFilter !== ALL ? (typeFilter as TLD['Type']) : undefined,
+    ryid_equals: ryidFilter !== ALL ? ryidFilter : undefined,
   });
-  
-  const { mutate: deleteTLD, isPending: isDeleting } = useDeleteTLD();
 
-  const confirmDelete = () => {
-    if (tldToDelete) {
-      deleteTLD({ name: tldToDelete, keepTLDAndPhases: false } as any);
-      setTldToDelete(null);
-    }
+  // Largest first.
+  const tlds = [...(data?.Data || [])].sort((a, b) => (b.DomainCount ?? 0) - (a.DomainCount ?? 0));
+
+  const held = new Map<string, number>();
+  for (const t of allTLDsData?.Data ?? []) held.set(t.RyID, (held.get(t.RyID) ?? 0) + 1);
+  const operatorName = new Map((operatorsData?.Data ?? []).map((op) => [op.RyID, op.Name]));
+  const operatorOptions: InlineOption<string>[] = [
+    { value: ALL, label: 'All' },
+    ...(operatorsData?.Data ?? [])
+      .filter((op) => held.has(op.RyID))
+      .map((op) => ({ value: op.RyID, label: op.Name || op.RyID, hint: `${held.get(op.RyID)}` })),
+  ];
+  if (ryidFilter !== ALL && !operatorOptions.some((o) => o.value === ryidFilter)) {
+    operatorOptions.push({ value: ryidFilter, label: operatorName.get(ryidFilter) || ryidFilter });
+  }
+
+  const filtered = searchTerm !== '' || typeFilter !== ALL || ryidFilter !== ALL;
+  const reset = () => {
+    setSearchTerm('');
+    setTypeFilter(ALL);
+    setRyidFilter(ALL);
   };
 
-  const getTypeBadgeVariant = (type: string) => {
-    switch (type) {
-      case 'generic': return 'default';
-      case 'country-code': return 'secondary';
-      case 'second-level': return 'outline';
-      default: return 'default';
-    }
-  };
-
-  // Sort by domain count descending
-  const tlds = [...(data?.Data || [])].sort(
-    (a, b) => (b.DomainCount ?? 0) - (a.DomainCount ?? 0)
-  );
-
-  const handleExportCSV = () => {
-    const headers = ['TLD Name', 'Domains Count', 'DNS Status', 'Escrow Status', 'Registry Operator ID'];
-    const rows = tlds.map(t => [
-      t.Name,
-      t.DomainCount ?? 0,
-      t.EnableDNS ? 'Enabled' : 'Disabled',
-      t.AllowEscrowImport ? 'Enabled' : 'Disabled',
-      t.RyID || ''
-    ]);
-
-    const csvContent = [
-      headers.join(','),
-      ...rows.map(row => row.map(val => `"${String(val).replace(/"/g, '""')}"`).join(','))
-    ].join('\n');
-
-    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.setAttribute('href', url);
-    link.setAttribute('download', `tlds_export.csv`);
-    link.style.visibility = 'hidden';
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-  };
-
-  const columns: ColumnDef<any>[] = [
+  const columns: EditorialColumn<TLD>[] = [
     {
+      id: 'name',
       header: 'Name',
-      accessor: 'Name',
-      className: 'font-semibold text-base',
-      cell: (tld) => <span title={tld.UName || undefined}>{tld.Name}</span>
-    },
-    {
-      header: 'Domains',
-      cell: (tld) => (
-        <span className="cursor-help border-b border-dotted border-muted-foreground/50 pb-0.5"
-              title={typeof tld.DomainCount === 'number' ? tld.DomainCount.toLocaleString() : undefined}>
-          {typeof tld.DomainCount === 'number' ? formatCompactNumber(tld.DomainCount) : '—'}
+      cell: (t) => (
+        <span className="flex flex-col gap-0.5">
+          <Link
+            href={`/tlds/${t.Name}`}
+            onClick={(e) => e.stopPropagation()}
+            className="self-start rounded-sm font-headline text-title-md text-foreground hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            .{t.Name}
+          </Link>
+          {t.UName && t.UName.toLowerCase() !== t.Name.toLowerCase() && (
+            <span className="text-xs text-muted-foreground">{t.UName}</span>
+          )}
         </span>
-      )
+      ),
     },
     {
+      id: 'domains',
+      header: 'Domains',
+      numeric: true,
+      cell: (t) =>
+        typeof t.DomainCount === 'number' ? (
+          <span className="text-[15px] text-foreground">{formatCount(t.DomainCount)}</span>
+        ) : (
+          dash
+        ),
+    },
+    {
+      id: 'registrars',
       header: 'Registrars',
-      cell: (tld) => <span>{tld.RegistrarCount ?? 0}</span>
+      numeric: true,
+      className: 'pr-8',
+      cell: (t) => formatCount(t.RegistrarCount ?? 0),
     },
+    { id: 'type', header: 'Type', cell: (t) => TYPE_LABEL[t.Type] ?? t.Type },
     {
-      header: 'Type',
-      cell: (tld) => (
-        <Badge variant={getTypeBadgeVariant(tld.Type)}>
-          {tld.Type === 'generic' && 'gTLD'}
-          {tld.Type === 'country-code' && 'ccTLD'}
-          {tld.Type === 'second-level' && 'SLD'}
-        </Badge>
-      )
+      id: 'operator',
+      header: 'Operator',
+      from: 'md',
+      cell: (t) =>
+        t.RyID ? (
+          <Link
+            href={`/registry-operators/${encodeURIComponent(t.RyID)}`}
+            onClick={(e) => e.stopPropagation()}
+            title={operatorName.get(t.RyID)}
+            className={cn(rowLink, 'whitespace-nowrap font-mono text-mono-md')}
+          >
+            {t.RyID}
+          </Link>
+        ) : (
+          dash
+        ),
     },
-    {
-      header: 'RO',
-      accessor: 'RyID'
-    },
-    {
-      header: 'Active Phases',
-      cell: (tld) => (
-        <div onClick={(e) => e.stopPropagation()}>
-          <TLDActivePhases tldName={tld.Name} />
-        </div>
-      )
-    },
-    {
-      header: 'DNS',
-      cell: (tld) => tld.EnableDNS ? (
-        <Badge variant="secondary" className="bg-success/10 text-success">Enabled</Badge>
-      ) : (
-        <Badge variant="outline">Disabled</Badge>
-      )
-    },
-    {
-      header: 'Escrow',
-      cell: (tld) => tld.AllowEscrowImport ? (
-        <Badge variant="secondary" className="bg-success/10 text-success">Enabled</Badge>
-      ) : (
-        <Badge variant="outline">Disabled</Badge>
-      )
-    },
+    { id: 'phases', header: 'Active phases', from: 'md', cell: (t) => <TLDActivePhases tldName={t.Name} /> },
+    { id: 'dns', header: 'DNS', from: 'lg', cell: (t) => <OnOff on={t.EnableDNS} /> },
+    { id: 'escrow', header: 'Escrow import', from: 'lg', cell: (t) => <OnOff on={t.AllowEscrowImport} /> },
   ];
 
-  const filters = (
-    <>
-      <div className="grid gap-4 md:grid-cols-3">
-        <SearchFilter 
-          value={searchTerm} 
-          onChange={setSearchTerm} 
-          placeholder="Search by name..." 
-          className="relative"
-        />
-        <Select value={typeFilter} onValueChange={setTypeFilter}>
-          <SelectTrigger>
-            <SelectValue placeholder="Filter by type" />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">All Types</SelectItem>
-            <SelectItem value="generic">Generic (gTLD)</SelectItem>
-            <SelectItem value="country-code">Country Code (ccTLD)</SelectItem>
-            <SelectItem value="second-level">Second Level (SLD)</SelectItem>
-          </SelectContent>
-        </Select>
-        <Select value={ryidFilter} onValueChange={setRyidFilter}>
-          <SelectTrigger>
-            <SelectValue placeholder="Filter by operator" />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">All Operators</SelectItem>
-            {operatorsWithTLDs.length > 0 ? (
-              operatorsWithTLDs.map((op) => {
-                const tldCount = allTLDsData?.Data?.filter(tld => tld.RyID === op.RyID).length || 0;
-                return (
-                  <SelectItem key={op.RyID} value={op.RyID}>
-                    {op.Name} ({op.RyID}) • {tldCount} TLD{tldCount !== 1 ? 's' : ''}
-                  </SelectItem>
-                );
-              })
-            ) : (
-              <SelectItem value="none" disabled>No operators with TLDs</SelectItem>
-            )}
-          </SelectContent>
-        </Select>
-      </div>
-      {(searchTerm || typeFilter || ryidFilter) && (
-        <div className="flex items-center gap-2 mt-3">
-          {typeFilter && typeFilter !== 'all' && (
-            <Badge variant="secondary" className="gap-1.5 pr-1">
-              Type: {typeFilter === 'generic' ? 'gTLD' : 
-                     typeFilter === 'country-code' ? 'ccTLD' : 
-                     typeFilter === 'second-level' ? 'SLD' : typeFilter}
-              <button
-                type="button"
-                className="ml-1 rounded-sm hover:bg-destructive/20 p-0.5"
-                onClick={(e) => { e.preventDefault(); e.stopPropagation(); setTypeFilter(''); }}
-              >
-                <X className="h-3 w-3" />
-              </button>
-            </Badge>
-          )}
-          {ryidFilter && ryidFilter !== 'all' && (
-            <Badge variant="secondary" className="gap-1.5 pr-1">
-              Operator: {operatorsWithTLDs.find(op => op.RyID === ryidFilter)?.Name || 
-                         operatorsData?.Data?.find(op => op.RyID === ryidFilter)?.Name || 
-                         ryidFilter}
-              <button
-                type="button"
-                className="ml-1 rounded-sm hover:bg-destructive/20 p-0.5"
-                onClick={(e) => { e.preventDefault(); e.stopPropagation(); setRyidFilter(''); }}
-              >
-                <X className="h-3 w-3" />
-              </button>
-            </Badge>
-          )}
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => { setSearchTerm(''); setTypeFilter(''); setRyidFilter(''); }}
-          >
-            Clear All Filters
-          </Button>
-        </div>
-      )}
-    </>
-  );
-
   return (
-    <ListPageLayout
-      icon={Globe}
-      title="TLDs"
-      headerActions={
-        <WorkflowShortcuts workflowKeys={['escrow-import', 'tld-cleanup']} />
-      }
-      actionButton={
-        <Button onClick={() => setCreateOpen(true)} className="h-9">
-          <Plus className="mr-2 h-4 w-4" />
-          Create TLD
-        </Button>
-      }
-      filters={filters}
-    >
-      <DataTable
-        title="TLD List"
-        description={isLoading ? 'Loading...' : `${tlds.length} TLD${tlds.length !== 1 ? 's' : ''} found`}
-        columns={columns}
-        data={tlds}
-        keyExtractor={(row) => row.Name}
-        isLoading={isLoading}
-        onRowClick={(row) => router.push(`/tlds/${row.Name}`)}
-        headerActions={
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={handleExportCSV}
-            disabled={tlds.length === 0}
-            className="h-9 font-medium"
-          >
-            <Download className="h-4 w-4 mr-2" />
-            Export CSV
-          </Button>
-        }
-        emptyState={
-          <div className="text-center py-12">
-            <Globe className="mx-auto h-12 w-12 text-muted-foreground" />
-            <h3 className="mt-4 text-lg font-semibold">No TLDs found</h3>
-            <p className="text-muted-foreground mt-2">
-              {searchTerm || typeFilter || ryidFilter 
-                ? 'Try adjusting your filters' 
-                : 'Get started by creating your first TLD'}
-            </p>
-            {!searchTerm && !typeFilter && !ryidFilter && (
-              <Button onClick={() => setCreateOpen(true)} className="mt-4">
-                <Plus className="mr-2 h-4 w-4" />
-                Create TLD
-              </Button>
+    <>
+      <PinnedRegion className="flex flex-col gap-4">
+        <Pinned order={0}>
+          <PageBar
+            title="TLDs"
+            actions={
+              <>
+                <WorkflowShortcuts workflowKeys={['escrow-import', 'tld-cleanup']} variant="inline" />
+                <button
+                  type="button"
+                  onClick={() => setCreateOpen(true)}
+                  className="inline-flex items-center gap-1.5 rounded-sm text-sm font-semibold text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <Plus aria-hidden="true" className="size-4" />
+                  Create TLD
+                </button>
+              </>
+            }
+          />
+        </Pinned>
+
+        <Pinned order={1}>
+          <FilterBar label="Filter TLDs">
+            <div ref={searchRef}>
+              <InlineSearch label="TLDs" value={searchTerm} onChange={setSearchTerm} shortcut="/" inset className="w-64" />
+            </div>
+            <InlineSelect label="Type" prefix="Type:" value={typeFilter} options={TYPE_OPTIONS} onChange={setTypeFilter} />
+            <InlineSelect
+              label="Operator"
+              prefix="Operator:"
+              value={ryidFilter}
+              options={operatorOptions}
+              onChange={setRyidFilter}
+              searchable
+            />
+            {filtered && (
+              <button type="button" onClick={reset} className={cn(textAction, 'text-muted-foreground')}>
+                <X aria-hidden="true" className="size-3.5" />
+                Reset
+              </button>
             )}
-          </div>
-        }
-      />
+            <button
+              type="button"
+              onClick={() => downloadCSV('tlds_export.csv', toCSV(tlds))}
+              disabled={tlds.length === 0}
+              className={cn(textAction, 'ml-auto gap-1.5 text-muted-foreground')}
+            >
+              <Download aria-hidden="true" className="size-4" />
+              Export CSV
+            </button>
+          </FilterBar>
+        </Pinned>
 
-      <DeleteConfirmDialog
-        open={!!tldToDelete}
-        onOpenChange={(open) => !open && setTldToDelete(null)}
-        title="Are you sure?"
-        description={`This will start a background Temporal cleanup workflow to safely delete the TLD "${tldToDelete}" and its associated domains, hosts, and contacts.\n\nYou will be guided to review and approve the deletion counts in the workflow control center.`}
-        onConfirm={confirmDelete}
-        isDeleting={isDeleting}
-      />
+        {error ? (
+          <DataRefusal what="The TLD list" reason={error.message} onRetry={() => void refetch()} />
+        ) : (
+          <EditorialTable
+            caption="TLDs"
+            pinnedHeader
+            columns={columns}
+            rows={tlds}
+            rowKey={(t) => t.Name}
+            onRowClick={(t) => router.push(`/tlds/${t.Name}`)}
+            loading={isLoading}
+            empty={
+              filtered ? (
+                <span className="flex flex-col items-center gap-2">
+                  <span className="text-foreground">No TLDs match these filters</span>
+                  <span>Clear one or more filters to see every TLD.</span>
+                </span>
+              ) : (
+                <span className="flex flex-col items-center gap-2">
+                  <span className="text-foreground">No TLDs yet</span>
+                  <button type="button" onClick={() => setCreateOpen(true)} className={rowLink}>
+                    Create the first TLD
+                  </button>
+                </span>
+              )
+            }
+          />
+        )}
 
-      {/* Create dialog */}
+        {!error && !isLoading && tlds.length > 0 && (
+          <ListFooter>
+            <span className="font-mono text-mono-md tabular-nums" aria-live="polite">
+              {formatCount(tlds.length)} {tlds.length === 1 ? 'TLD' : 'TLDs'}
+            </span>
+          </ListFooter>
+        )}
+      </PinnedRegion>
+
       <TLDCreateDialog open={createOpen} onOpenChange={setCreateOpen} />
-    </ListPageLayout>
+    </>
   );
 }

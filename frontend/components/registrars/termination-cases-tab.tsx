@@ -4,18 +4,25 @@ import { useState } from "react";
 import Link from "next/link";
 import { ExternalLink } from "lucide-react";
 import { toast } from "sonner";
-import { Badge } from "@/components/ui/badge";
+import {
+  DataRefusal,
+  EditorialTable,
+  FilterBar,
+  InlineSelect,
+  Pinned,
+  type EditorialColumn,
+  type InlineOption,
+} from "@/components/editorial";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Skeleton } from "@/components/ui/skeleton";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { eppErrorMessage } from "@/lib/hooks/useEPP";
 import { useSetTerminationDestination, useTerminationCases } from "@/lib/hooks/useRegistrars";
 import type { RegistrarTerminationCase } from "@/lib/types/registrar";
+import { cn } from "@/lib/utils";
+import { DotText, dash, rowLink, textAction } from "@/components/editorial/listParts";
 import {
   DestinationForm,
   ICANN_BULK_TRANSFERS_URL,
@@ -38,127 +45,170 @@ function ICANNLink({ children }: { children: React.ReactNode }) {
   );
 }
 
+const SHOW_OPTIONS: InlineOption<string>[] = [
+  { value: "open", label: "Open cases" },
+  { value: "all", label: "All cases" },
+];
+
 /**
  * The termination cases (ADR 0028, decision 8): registrars whose accreditation
- * IANA lists as terminated, and where their gTLD domains are to land.
+ * IANA lists as terminated, and where their gTLD domains are to land. Drawn
+ * like the system registrars beside it.
  */
 export function TerminationCasesTab() {
-  const [all, setAll] = useState(false);
+  const [show, setShow] = useState("open");
+  const all = show === "all";
   const q = useTerminationCases(all);
   const [editing, setEditing] = useState<RegistrarTerminationCase | null>(null);
   const cases = q.data ?? [];
 
-  return (
-    <Card>
-      <CardHeader>
-        <CardTitle>Termination cases</CardTitle>
-        <CardDescription className="space-y-2">
-          <span className="block">
-            A case opens when IANA lists a registrar&apos;s accreditation as terminated. It locks nothing and moves nothing: it tracks the
-            termination until the registrar&apos;s gTLD domains have landed with a gaining registrar. ICANN names that registrar on its{" "}
-            <ICANNLink>bulk transfers page</ICANNLink>, sometimes a different one for different TLDs.
+  const columns: EditorialColumn<RegistrarTerminationCase>[] = [
+    {
+      id: "registrar",
+      header: "Terminated registrar",
+      cell: (c) => (
+        <span className="flex flex-col gap-0.5">
+          <Link
+            href={`/registrars/${encodeURIComponent(c.ClID)}`}
+            className="self-start rounded-sm font-headline text-title-md text-foreground hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            {c.RegistrarName || c.ClID}
+          </Link>
+          <span className="flex flex-wrap items-baseline gap-x-2 font-mono text-xs text-muted-foreground">
+            <span>{c.ClID}</span>
+            <span aria-hidden="true" className="text-muted-foreground/50">
+              ·
+            </span>
+            <span>IANA {c.GurID}</span>
           </span>
-          <span className="block">
-            Recording the destination here does not move the domains. It records the decision and raises an event; the transfer itself is a
-            separate, approved step. The terminated registrar can still transact until an operator changes its status.
-          </span>
-        </CardDescription>
-        <div className="flex items-center gap-2 pt-2">
-          <Checkbox id="termination-cases-all" checked={all} onCheckedChange={(v) => setAll(v === true)} />
-          <Label htmlFor="termination-cases-all" className="text-sm font-normal">
-            Include closed cases
-          </Label>
-        </div>
-      </CardHeader>
-      <CardContent>
-        {q.isLoading ? (
-          <Skeleton className="h-24 w-full" />
-        ) : q.error ? (
-          <div className="text-sm text-destructive">{eppErrorMessage(q.error, "Could not read the termination cases.")}</div>
-        ) : cases.length === 0 ? (
-          <div className="text-sm text-muted-foreground">
-            {all ? "No termination cases." : "No open termination cases: no registrar on the platform is listed by IANA as terminated with domains still to land."}
-          </div>
+        </span>
+      ),
+    },
+    {
+      id: "opened",
+      header: "Opened",
+      className: "whitespace-nowrap",
+      cell: (c) => (
+        <span className="flex flex-col gap-0.5">
+          <span>{formatDate(c.OpenedAt)}</span>
+          {c.ClosedAt && <span className="text-xs text-muted-foreground">Closed {formatDate(c.ClosedAt)}</span>}
+        </span>
+      ),
+    },
+    {
+      id: "domains",
+      header: "gTLD domains when opened",
+      cell: (c) =>
+        c.Domains.length === 0 ? (
+          <span className="text-muted-foreground">None</span>
         ) : (
-          <div className="rounded-md border overflow-x-auto">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Terminated registrar</TableHead>
-                  <TableHead>Opened</TableHead>
-                  <TableHead>gTLD domains when opened</TableHead>
-                  <TableHead>Destination</TableHead>
-                  <TableHead className="text-right">Action</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {cases.map((c) => (
-                  <TableRow key={c.ID}>
-                    <TableCell>
-                      <Link href={`/registrars/${encodeURIComponent(c.ClID)}`} className="font-medium text-primary hover:underline">
-                        {c.RegistrarName || c.ClID}
-                      </Link>
-                      <div className="text-xs text-muted-foreground">
-                        <span className="font-mono">{c.ClID}</span> · IANA {c.GurID}
-                      </div>
-                    </TableCell>
-                    <TableCell>
-                      {formatDate(c.OpenedAt)}
-                      {c.ClosedAt && <div className="text-xs text-muted-foreground">Closed {formatDate(c.ClosedAt)}</div>}
-                    </TableCell>
-                    <TableCell>
-                      {c.Domains.length === 0 ? (
-                        <span className="text-muted-foreground">None</span>
-                      ) : (
-                        <>
-                          <div className="font-medium">{totalDomains(c).toLocaleString()}</div>
-                          <div className="text-xs text-muted-foreground">
-                            {c.Domains.map((d) => `.${d.TLD} ${d.Domains.toLocaleString()}`).join(" · ")}
-                          </div>
-                        </>
-                      )}
-                    </TableCell>
-                    <TableCell>
-                      {(c.Destinations ?? []).length === 0 ? (
-                        c.ClosedAt ? <span className="text-muted-foreground">–</span> : <Badge variant="outline">Awaiting destination</Badge>
-                      ) : (
-                        <div className="space-y-1">
-                          {c.Destinations.map((d) => (
-                            <div key={d.GurID}>
-                              <Link href={`/registrars/${encodeURIComponent(d.ClID)}`} className="text-primary hover:underline">
-                                {d.RegistrarName || d.ClID}
-                              </Link>
-                              <span className="text-xs text-muted-foreground">
-                                {" "}
-                                IANA {d.GurID}
-                                {c.Destinations.length > 1 && ` · ${d.TLDs.map((t) => `.${t}`).join(", ")}`}
-                              </span>
-                            </div>
-                          ))}
-                          <div className="text-xs text-muted-foreground">
-                            Recorded {formatDate(c.DestinationSetAt)}
-                            {c.DestinationSetBy && ` by ${c.DestinationSetBy}`}
-                            {!c.ClosedAt && " · not moved yet"}
-                          </div>
-                        </div>
-                      )}
-                    </TableCell>
-                    <TableCell className="text-right">
-                      {!c.ClosedAt && (
-                        <Button size="sm" variant="outline" onClick={() => setEditing(c)}>
-                          {(c.Destinations ?? []).length === 0 ? "Record destination" : "Change destination"}
-                        </Button>
-                      )}
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </div>
-        )}
-      </CardContent>
+          <span className="flex flex-col gap-0.5">
+            <span className="font-mono text-[15px] tabular-nums text-foreground">{totalDomains(c).toLocaleString()}</span>
+            <span className="font-mono text-xs text-muted-foreground">
+              {c.Domains.map((d) => `.${d.TLD} ${d.Domains.toLocaleString()}`).join(" · ")}
+            </span>
+          </span>
+        ),
+    },
+    {
+      id: "destination",
+      header: "Destination",
+      cell: (c) =>
+        (c.Destinations ?? []).length === 0 ? (
+          c.ClosedAt ? (
+            dash
+          ) : (
+            <DotText tone="warning">Awaiting destination</DotText>
+          )
+        ) : (
+          <span className="flex flex-col gap-1">
+            {c.Destinations.map((d) => (
+              <span key={d.GurID}>
+                <Link href={`/registrars/${encodeURIComponent(d.ClID)}`} className={rowLink}>
+                  {d.RegistrarName || d.ClID}
+                </Link>
+                <span className="text-xs text-muted-foreground">
+                  {" "}
+                  IANA {d.GurID}
+                  {c.Destinations.length > 1 && ` · ${d.TLDs.map((t) => `.${t}`).join(", ")}`}
+                </span>
+              </span>
+            ))}
+            <span className="text-xs text-muted-foreground">
+              Recorded {formatDate(c.DestinationSetAt)}
+              {c.DestinationSetBy && ` by ${c.DestinationSetBy}`}
+              {!c.ClosedAt && " · not moved yet"}
+            </span>
+          </span>
+        ),
+    },
+    {
+      id: "action",
+      header: "Action",
+      className: "whitespace-nowrap",
+      cell: (c) =>
+        c.ClosedAt ? null : (
+          <button type="button" onClick={() => setEditing(c)} className={cn(textAction, "text-primary underline-offset-4 hover:underline")}>
+            {(c.Destinations ?? []).length === 0 ? "Record destination" : "Change destination"}
+          </button>
+        ),
+    },
+  ];
+
+  return (
+    <div className="flex flex-col gap-4">
+      <Pinned order={1}>
+        <FilterBar label="Filter termination cases" className="pl-5">
+          <InlineSelect label="Cases shown" prefix="Show:" value={show} options={SHOW_OPTIONS} onChange={setShow} />
+          <a
+            href={ICANN_BULK_TRANSFERS_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            title="Where ICANN names the gaining registrar, sometimes a different one for different TLDs"
+            className={cn(textAction, "ml-auto gap-1.5 text-muted-foreground")}
+          >
+            ICANN bulk transfers
+            <ExternalLink aria-hidden="true" className="size-3.5" />
+          </a>
+        </FilterBar>
+      </Pinned>
+
+      {q.error ? (
+        <DataRefusal
+          what="The termination cases"
+          reason={eppErrorMessage(q.error, "Could not read the termination cases.")}
+          onRetry={() => void q.refetch()}
+        />
+      ) : (
+        <EditorialTable
+          caption="Termination cases"
+          pinnedHeader
+          columns={columns}
+          rows={cases}
+          rowKey={(c) => String(c.ID)}
+          loading={q.isLoading}
+          empty={
+            all
+              ? "No termination cases."
+              : "No open termination cases: no registrar on the platform is listed by IANA as terminated with domains still to land."
+          }
+        />
+      )}
+
+      <div className="flex max-w-prose flex-col gap-2 text-sm text-muted-foreground">
+        <p>
+          A case opens when IANA lists a registrar&apos;s accreditation as terminated. It locks nothing and moves nothing: it tracks the
+          termination until the registrar&apos;s gTLD domains have landed with a gaining registrar, which ICANN names on its bulk
+          transfers page.
+        </p>
+        <p>
+          Recording the destination here does not move the domains. It records the decision and raises an event; the transfer itself is a
+          separate, approved step. The terminated registrar can still transact until an operator changes its status.
+        </p>
+      </div>
+
       {editing && <DestinationDialog key={editing.ID} termination={editing} onClose={() => setEditing(null)} />}
-    </Card>
+    </div>
   );
 }
 
