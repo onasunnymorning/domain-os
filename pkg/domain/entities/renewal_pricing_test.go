@@ -138,6 +138,12 @@ func TestLockedRenewalIsPricedByTheLock(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, int64(3000), quote.Price.Amount(), "two years at the locked 15.00")
 
+	auto := req
+	auto.TransactionType, auto.Years = TransactionTypeAutoRenewal, 1
+	quote, err = NewPriceEngine(ga, *d, fx, nil).GetQuote(auto)
+	require.NoError(t, err)
+	assert.Equal(t, int64(1500), quote.Price.Amount(), "the expiry loop's renewal keeps the lock too")
+
 	passed := time.Now().UTC().AddDate(0, 0, -1)
 	d.GrandFathering.GFVoidDate = &passed
 	quote, err = NewPriceEngine(ga, *d, fx, nil).GetQuote(req)

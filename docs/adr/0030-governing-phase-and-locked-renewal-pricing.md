@@ -31,6 +31,8 @@ Launch phases may overlap each other and the GA phase, each with its own contact
    - **the end** is what the phase says: `transfer`, `delete` (for as long as the domain exists) or `date`, a number of years from registration;
    - **it is a copy.** Later changes to the phase's prices, its premium list or its renewal pricing do not reach the domain. A change to the setting reaches only registrations made after it, and a phase that has ended can no longer be changed.
 
+   The lock applies to a renewal the registrar sends and to one the expiry loop makes alike. An application becomes a registration when it is allocated, so its lock is the phase's renewal price at allocation; only its registration price is kept from filing (ADR 0024 §3).
+
    A locked phase with no renewal price for the name in its base currency refuses the registration (`ErrRenewalPriceNotFound`): the promise could not be kept.
 
 7. **The lock covers the price, not the fees.** A grandfathered renewal still adds the governing phase's fees, as it did before this ADR.
