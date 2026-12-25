@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/onasunnymorning/domain-os/internal/application/dataqa"
+	"github.com/onasunnymorning/domain-os/pkg/domain/entities"
 )
 
 var depositPostal = []UnmappedRegistrarPostalInfo{{Type: "int", Street1: "1 Main St", City: "Amsterdam", CountryCode: "NL"}}
@@ -192,19 +193,123 @@ func TestUpsertRegistrarMapping_KeepsTheProvisionedMark(t *testing.T) {
 	assert.Equal(t, 0, provisioned(), "an existing registrar was not provisioned by the import")
 }
 
+// platformForRegistrarChecks is the registrars of stagedForRegistrarChecks
+// as the platform has them.
+func platformForRegistrarChecks(platform map[string]registrarOnPlatform) func(string) (registrarOnPlatform, error) {
+	return func(clid string) (registrarOnPlatform, error) {
+		rar, ok := platform[clid]
+		if !ok {
+			return rar, errors.New("unexpected lookup of " + clid)
+		}
+		return rar, nil
+	}
+}
+
+func TestSameRegistrarName(t *testing.T) {
+	for _, tc := range []struct {
+		inDeposit, onPlatform string
+		gurid                 int
+		want                  bool
+	}{
+		{"GoDaddy.com, LLC", "GoDaddy.com, LLC", 146, true},
+		{"GoDaddy.com, LLC", "godaddy.com  llc", 146, true},
+		{"Gandi SAS", "Gandi SAS (IANA 81)", 81, true}, // the directory's name was taken
+		{"Gandi SAS", "Gandi SAS (IANA 82)", 81, false},
+		{"Gandi SAS", "Key-Systems GmbH", 81, false},
+		{"", "", 81, false}, // a deposit that names nobody matches nothing
+	} {
+		assert.Equal(t, tc.want, sameRegistrarName(tc.inDeposit, tc.onPlatform, tc.gurid), "%q / %q", tc.inDeposit, tc.onPlatform)
+	}
+}
+
 func TestCheckProvisionedByImport(t *testing.T) {
 	db := stagedForRegistrarChecks(t)
-	check, err := checkProvisionedByImport(db)
+	lookup := platformForRegistrarChecks(map[string]registrarOnPlatform{
+		"1234-new": {Name: "New Registrar", GurID: 1234, Connection: "provisioned"},
+	})
+	check, err := checkProvisionedByImport(db, lookup)
 	require.NoError(t, err)
 	assert.Equal(t, dataqa.SeverityAcknowledge, check.Severity)
 	assert.False(t, check.Passed)
 	assert.Equal(t, 1, check.AffectedCount)
-	assert.Equal(t, []map[string]any{{"clid": "1234-new", "nameInDeposit": "New Registrar", "gurid": 1234, "domains": 2}}, check.SampledItems)
+	assert.Contains(t, check.Message, "1 sponsor domains")
+	assert.Contains(t, check.Message, "Every one has the name in the directory that the deposit gives it")
+	assert.Equal(t, []map[string]any{{
+		"clid": "1234-new", "nameInDeposit": "New Registrar", "nameInDirectory": "New Registrar", "sameName": true,
+		"gurid": 1234, "domains": 2, "pendingTransfersRequested": 0,
+	}}, check.SampledItems)
 
-	t.Run("none provisioned passes", func(t *testing.T) {
+	t.Run("more provisioned than sponsors is explained, and differing names come first", func(t *testing.T) {
+		db := stagedForRegistrarChecks(t)
+		// Two more registrars the deposit names: one holds only a host, one
+		// has asked for a transfer. Neither sponsors a domain. The deposit
+		// gives the first an IANA ID that is somebody else's.
+		for _, m := range []struct {
+			escrowID, clid, name string
+			gurid                int
+		}{
+			{"E4", "55-hosts-only", "Hosts Only Ltd", 55},
+			{"E5", "66-gaining", "Gaining Registrar", 66},
+		} {
+			_, err := db.Exec(upsertRegistrarMapping, m.escrowID, m.clid, m.name, m.gurid, true)
+			require.NoError(t, err)
+		}
+		_, err := db.Exec(stagedTransfersDDL)
+		require.NoError(t, err)
+		_, err = db.Exec(`INSERT INTO domain_transfers (domain_name, status, re_rr, ac_rr) VALUES
+			('c.example', 'pending', '66-gaining', 'onb'), ('d.example', 'serverApproved', '55-hosts-only', 'con')`)
+		require.NoError(t, err)
+
+		check, err := checkProvisionedByImport(db, platformForRegistrarChecks(map[string]registrarOnPlatform{
+			"1234-new":      {Name: "New Registrar"},
+			"55-hosts-only": {Name: "Somebody Else GmbH"},
+			"66-gaining":    {Name: "Gaining Registrar"},
+		}))
+		require.NoError(t, err)
+		assert.Equal(t, 3, check.AffectedCount)
+		assert.Equal(t, map[string]int64{
+			"provisioned": 3, "sponsoring_domains": 1, "requesting_a_pending_transfer": 1,
+			"holding_nothing_that_is_staged": 1, "names_differ": 1, "not_read_from_the_platform": 0,
+		}, check.Detail)
+		assert.Contains(t, check.Message, "provisioned 3 registrar(s) from the directory: 1 sponsor domains, 1 sponsor none and asked for a transfer that is still pending, 1 sponsor none and held only hosts or contacts in the deposit")
+		assert.Contains(t, check.Message, "1 have a name in the directory that differs from the deposit's")
+		items := check.SampledItems.([]map[string]any)
+		require.Len(t, items, 3)
+		assert.Equal(t, "55-hosts-only", items[0]["clid"], "the one to read comes first, whatever it sponsors")
+		assert.Equal(t, false, items[0]["sameName"])
+		assert.Equal(t, "Somebody Else GmbH", items[0]["nameInDirectory"])
+		assert.Equal(t, "1234-new", items[1]["clid"])
+		assert.Equal(t, 1, items[2]["pendingTransfersRequested"])
+	})
+
+	t.Run("a sponsor that cannot be read fails the step, not the check", func(t *testing.T) {
+		_, err := checkProvisionedByImport(db, func(string) (registrarOnPlatform, error) {
+			return registrarOnPlatform{}, errors.New("api down")
+		})
+		require.Error(t, err)
+	})
+
+	t.Run("a registrar that sponsors nothing and is gone does not stop the import", func(t *testing.T) {
+		db := stagedForRegistrarChecks(t)
+		_, err := db.Exec(upsertRegistrarMapping, "E4", "55-hosts-only", "Hosts Only Ltd", 55, true)
+		require.NoError(t, err)
+		// The platform no longer has 55-hosts-only: the lookup fails for it.
+		check, err := checkProvisionedByImport(db, platformForRegistrarChecks(map[string]registrarOnPlatform{
+			"1234-new": {Name: "New Registrar"},
+		}))
+		require.NoError(t, err)
+		assert.Equal(t, 2, check.AffectedCount)
+		assert.Contains(t, check.Message, "1 of those, which sponsor no domain, could not be read from the platform")
+		items := check.SampledItems.([]map[string]any)
+		assert.Equal(t, "55-hosts-only", items[0]["clid"])
+		assert.Equal(t, "", items[0]["nameInDirectory"])
+		assert.Equal(t, false, items[0]["sameName"])
+	})
+
+	t.Run("none provisioned passes and asks about nobody", func(t *testing.T) {
 		_, err := db.Exec(`UPDATE registrar_mapping SET provisioned = 0`)
 		require.NoError(t, err)
-		check, err := checkProvisionedByImport(db)
+		check, err := checkProvisionedByImport(db, platformForRegistrarChecks(nil))
 		require.NoError(t, err)
 		assert.True(t, check.Passed)
 	})
@@ -212,7 +317,7 @@ func TestCheckProvisionedByImport(t *testing.T) {
 	t.Run("a database staged before the column existed passes", func(t *testing.T) {
 		old, _ := setupResolveRegistrarsDB(t)
 		defer old.Close()
-		check, err := checkProvisionedByImport(old)
+		check, err := checkProvisionedByImport(old, platformForRegistrarChecks(nil))
 		require.NoError(t, err)
 		assert.True(t, check.Passed)
 	})
@@ -220,18 +325,11 @@ func TestCheckProvisionedByImport(t *testing.T) {
 
 func TestCheckSponsorsNotConnected(t *testing.T) {
 	db := stagedForRegistrarChecks(t)
-	platform := map[string]registrarOnPlatform{
+	lookup := platformForRegistrarChecks(map[string]registrarOnPlatform{
 		"1234-new": {Name: "New Registrar Ltd", Connection: "provisioned"},
 		"onb":      {Name: "Onboarding Registrar", Connection: "onboarding"},
 		"con":      {Name: "Connected Registrar", Connection: "connected"},
-	}
-	lookup := func(clid string) (registrarOnPlatform, error) {
-		rar, ok := platform[clid]
-		if !ok {
-			return rar, errors.New("unexpected lookup of " + clid)
-		}
-		return rar, nil
-	}
+	})
 
 	check, err := checkSponsorsNotConnected(db, lookup)
 	require.NoError(t, err)
@@ -240,10 +338,33 @@ func TestCheckSponsorsNotConnected(t *testing.T) {
 	assert.Equal(t, 2, check.AffectedCount)
 	assert.Contains(t, check.Message, "2 of 3")
 	assert.Contains(t, check.Message, "3 domain(s)")
+	assert.Contains(t, check.Message, "1 were provisioned by this import (see registrars_provisioned_by_import); the other 1 were on the platform before it and are listed first")
+	assert.NotContains(t, check.Message, "registry operator")
 	assert.Equal(t, []map[string]any{
-		{"clid": "1234-new", "name": "New Registrar Ltd", "connection": "provisioned", "domains": 2},
-		{"clid": "onb", "name": "Onboarding Registrar", "connection": "onboarding", "domains": 1},
+		{"clid": "onb", "name": "Onboarding Registrar", "connection": "onboarding", "domains": 1, "provisionedByImport": false},
+		{"clid": "1234-new", "name": "New Registrar Ltd", "connection": "provisioned", "domains": 2, "provisionedByImport": true},
 	}, check.SampledItems)
+
+	t.Run("an account of the registry operator is counted apart", func(t *testing.T) {
+		check, err := checkSponsorsNotConnected(db, platformForRegistrarChecks(map[string]registrarOnPlatform{
+			"1234-new": {Name: "New Registrar Ltd", Connection: "provisioned"},
+			"onb":      {Name: "example - Reserved - Non-Billable", GurID: entities.ReservedGurIDRegistryNonBillable, Connection: "provisioned"},
+			"con":      {Name: "Connected Registrar", Connection: "connected"},
+		}))
+		require.NoError(t, err)
+		assert.Equal(t, 2, check.AffectedCount, "it is still not connected")
+		assert.Contains(t, check.Message, "1 of them, with 1 domain(s), are accounts of the registry operator acting as registrar")
+	})
+
+	t.Run("only registrars this import provisioned", func(t *testing.T) {
+		check, err := checkSponsorsNotConnected(db, platformForRegistrarChecks(map[string]registrarOnPlatform{
+			"1234-new": {Name: "New Registrar Ltd", Connection: "provisioned"},
+			"onb":      {Connection: "connected"},
+			"con":      {Connection: "connected"},
+		}))
+		require.NoError(t, err)
+		assert.Contains(t, check.Message, "All of them were provisioned by this import")
+	})
 
 	t.Run("all connected passes", func(t *testing.T) {
 		check, err := checkSponsorsNotConnected(db, func(string) (registrarOnPlatform, error) {
@@ -260,6 +381,28 @@ func TestCheckSponsorsNotConnected(t *testing.T) {
 		})
 		require.Error(t, err)
 	})
+}
+
+func TestRememberRegistrars(t *testing.T) {
+	asked := 0
+	lookup := rememberRegistrars(func(clid string) (registrarOnPlatform, error) {
+		asked++
+		if clid == "down" {
+			return registrarOnPlatform{}, errors.New("api down")
+		}
+		return registrarOnPlatform{Name: clid}, nil
+	})
+	for range 2 {
+		rar, err := lookup("a")
+		require.NoError(t, err)
+		assert.Equal(t, "a", rar.Name)
+	}
+	assert.Equal(t, 1, asked)
+	_, err := lookup("down")
+	require.Error(t, err)
+	_, err = lookup("down")
+	require.Error(t, err, "a failure is not remembered as an answer")
+	assert.Equal(t, 3, asked)
 }
 
 func TestAcknowledgements(t *testing.T) {

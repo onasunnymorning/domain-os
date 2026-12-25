@@ -2195,6 +2195,11 @@ type QAStagedDatabaseArgs struct {
 	TLD         string
 	StagedDBKey string
 	RunPrefix   string
+	// AnalysisKey is the analysis of the deposit (<deposit>-analysis.json),
+	// which holds the deposit's header counts and watermark. Without it the
+	// checks that compare the staged data with the deposit say so and do
+	// not pass.
+	AnalysisKey string
 }
 
 // QAStagedDatabaseResult output of the QA activity
@@ -2261,6 +2266,14 @@ func (a *EscrowImportActivities) QAStagedDatabase(ctx context.Context, args QASt
 	report.Summary["nndns"] = countTable("nndns")
 	report.Summary["domain_hosts"] = countTable("domain_nameservers")
 	report.Summary["registrar_mappings"] = countTable("registrar_mapping")
+
+	// --- What the deposit says about itself ---
+	// Read once, for the checks that hold the staged data against it. Not
+	// having it is reported by those checks and does not stop QA.
+	facts, factsMissing := readDepositFacts(ctx, s3c, args.AnalysisKey)
+	if facts == nil {
+		activity.GetLogger(ctx).Warn("QA: the deposit's header and watermark are not available", "analysisKey", args.AnalysisKey, "reason", factsMissing)
+	}
 
 	// --- Check 1: Unmapped primary CLIDs ---
 	// Any clID in contacts/hosts/domains that doesn't match a registrar_clid in registrar_mapping
@@ -2588,37 +2601,13 @@ func (a *EscrowImportActivities) QAStagedDatabase(ctx context.Context, args QASt
 
 	// --- Check 7b: Expiry dates in the past (info) ---
 	{
-		now := time.Now().UTC()
-		pastDate := now.Format("2006-01-02")
-
-		var count int
-		query := fmt.Sprintf(`SELECT COUNT(*) FROM domains WHERE exdate IS NOT NULL AND exdate != '' AND exdate < '%s'`, pastDate) // #nosec G201 -- the interpolated text is a compile-time literal (table/column names, or a run of "?" placeholders); every value is bound as a parameter
-		if err := db.QueryRow(query).Scan(&count); err != nil {
-			count = 0 // Non-fatal
+		var watermark time.Time
+		if facts != nil {
+			watermark = facts.Watermark
 		}
-		check := QACheck{
-			Rule:          "expiry_date_in_past",
-			Description:   "Domains whose expiry date has already passed — expected for recently-expired domains pending deletion",
-			Severity:      "info",
-			Passed:        true, // past expiry dates are informational, not a failure
-			AffectedCount: count,
-		}
-		if count == 0 {
-			check.Message = "No domains have expiry dates in the past"
-		} else {
-			check.Message = fmt.Sprintf("%d domains have expiry dates in the past", count)
-			sampleQuery := fmt.Sprintf(`SELECT name, exdate FROM domains WHERE exdate IS NOT NULL AND exdate != '' AND exdate < '%s' ORDER BY exdate ASC LIMIT 50`, pastDate) // #nosec G201 -- the interpolated text is a compile-time literal (table/column names, or a run of "?" placeholders); every value is bound as a parameter
-			if rows, err := db.Query(sampleQuery); err == nil {
-				var samples []map[string]string
-				for rows.Next() {
-					var domain, exdate string
-					if rows.Scan(&domain, &exdate) == nil {
-						samples = append(samples, map[string]string{"domain": domain, "expiryDate": exdate})
-					}
-				}
-				rows.Close()
-				check.SampledItems = samples
-			}
+		check, err := checkExpiryInPast(db, time.Now().UTC(), watermark, report.Summary)
+		if err != nil {
+			return QAStagedDatabaseResult{}, err
 		}
 		report.AddCheck(check)
 	}
@@ -2648,6 +2637,11 @@ func (a *EscrowImportActivities) QAStagedDatabase(ctx context.Context, args QASt
 			report.AddCheck(check)
 		}
 	}
+
+	// --- The deposit's header counts ---
+	// After the hosts check, which says how many hosts the deposit had
+	// before they were made per registrar.
+	report.AddCheck(checkDepositHeaderCounts(facts, factsMissing, report.Summary, readContactsCleaned(ctx, s3c, args.RunPrefix)))
 
 	// --- DS records ---
 	{
@@ -2680,21 +2674,23 @@ func (a *EscrowImportActivities) QAStagedDatabase(ctx context.Context, args QASt
 	// read now and not when the registrars were mapped, which can be days
 	// earlier.
 	{
-		check, err := checkProvisionedByImport(db)
-		if err != nil {
-			return QAStagedDatabaseResult{}, err
-		}
-		report.AddCheck(check)
-
 		token, err := GetBearerToken()
 		if err != nil {
 			return QAStagedDatabaseResult{}, err
 		}
 		client := &http.Client{Timeout: 10 * time.Second}
 		baseURL := buildAdminAPIURL()
-		check, err = checkSponsorsNotConnected(db, func(clid string) (registrarOnPlatform, error) {
+		lookup := rememberRegistrars(func(clid string) (registrarOnPlatform, error) {
 			return fetchRegistrarOnPlatform(client, baseURL, token, clid)
 		})
+
+		check, err := checkProvisionedByImport(db, lookup)
+		if err != nil {
+			return QAStagedDatabaseResult{}, err
+		}
+		report.AddCheck(check)
+
+		check, err = checkSponsorsNotConnected(db, lookup)
 		if err != nil {
 			return QAStagedDatabaseResult{}, err
 		}
