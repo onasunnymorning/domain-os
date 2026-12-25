@@ -16,6 +16,8 @@ The Purge Loop is a scheduled workflow that runs every hour to permanently remov
 
 **Randomised release** (anti-dropcatch, `docs/epp/ARCHITECTURE.md` §5): a scheduled run waits a random offset within its release window (`releaseWindowMinutes`, 45 by default; `0` for none) before it counts and lists, and each batch is purged in a random order, so the moment a name is released cannot be known in advance. Both draws are activities (`ReleaseOffset`, `ShuffleForRelease`, from `crypto/rand`), so the workflow stays deterministic: a replay reads the recorded draw. The reference time is locked before the wait, so what is purged is what was purgeable when the run started. Dry runs and continuations do not wait, nor does a run launched by hand through `POST /workflows/launch` unless it passes a window. The offset is in the result (`releaseOffset`), and so in the progress query, only once it has passed.
 
+**One transaction per domain**: a purge dissociates the domain's hosts (whatever their number), writes an NNDN if it is flagged for drop-catching, writes its **tombstone** (`domain_tombstones`), deletes it and queues the `domain.purged` event, and all of it commits together or not at all. A tombstone that cannot be written fails that domain's purge and the domain stays, to be tried again on the next run; a purged domain never lacks its tombstone. The single-domain purge (`DELETE /domains/{name}/purge`) runs the same code (`DomainService.purge`).
+
 **Idempotency**: the batch purge activity reports already-purged domains (deleted by an earlier retry or concurrently) as `Skipped` instead of failing them, so activity retries converge.
 
 **Hot-loop protection**: continue-as-new fires only when the run made progress (purged + skipped > 0) and at most `maxContinuationRuns` (50) times per scheduled run.
@@ -101,7 +103,7 @@ The workflow exposes a `progress` query handler that returns the current `PurgeL
 ### 4. Batch Purge
 - **Activity**: `BatchPurgeDomains` (struct method on `LifecycleActivities`)
 - **Timeout**: 30 minutes (start-to-close), 2 minutes (heartbeat)
-- **Description**: Permanently deletes the domains and their resources in chunks with heartbeats. **Idempotent**: already-deleted domains are reported as Skipped, not failed.
+- **Description**: Permanently deletes the domains and their resources in chunks with heartbeats, each domain in a transaction of its own: host links, NNDN, tombstone, delete and event. **Idempotent**: already-deleted domains are reported as Skipped, not failed, and nothing is written for them — their tombstone is the one the first purge left.
 
 ### 5. Continue As New (Guarded)
 - **Description**: If the listed domains are fewer than the total found, continues-as-new — only when this run made progress and at most `maxContinuationRuns` (50) times.
@@ -112,7 +114,9 @@ The workflow exposes a `progress` query handler that returns the current `PurgeL
 |---------|-------|-------------------|---------------|-----------------|
 | Count query failure | DB/API connection issue | Workflow fails | `Notes` contains error message | Check API/DB health; retry run |
 | List query failure | DB query timeout | Workflow fails | `Notes` contains error message | Same as above |
-| Purge failure | DB constraint or lock | Records failure, continues | `Failed++`, failure added to `Failures` | Review failures list, fix DB/domain state |
+| Purge failure | DB constraint or lock | Records failure, continues; that domain's transaction is rolled back | `Failed++`, failure added to `Failures` | Review failures list, fix DB/domain state |
+| Tombstone cannot be written | `domain_tombstones` write refused | That domain is not purged (`tombstone save failed: …`), continues | `Failed++`, failure added to `Failures` | Fix the cause; the next run purges it |
+| No tombstone repository | A process assembled without `SetTombstoneRepo` | Every purge fails with `ErrTombstoneNotConfigured`; nothing is deleted | All `Failed` | A wiring defect: the lifecycle worker and the admin API both set it |
 | Batch cap hit, progress made | >BatchSize purgeable domains | `ContinueAsNew` immediately (max 50 chains) | Next run processes remainder | Automatic self-healing |
 | Batch cap hit, no progress | Poison batch (all failing) | Completes with note — **no hot loop** | `Notes` explains | Investigate failures before next scheduled run |
 | Activity retry after partial completion | Worker crash / timeout mid-batch | Already-purged domains are **skipped** on retry | `Skipped` counts no-ops | None needed — idempotent |
@@ -125,6 +129,7 @@ Runs every hour at the 30-minute mark (offset from the Expiry Loop which runs on
 ### Invariants
 - The reference time is locked once per run and shared by count + list (serialized as `before`).
 - `DropCatch`-flagged domains produce an NNDN record before deletion.
+- Every purged domain leaves exactly one tombstone, keyed by its ROID, committed with the delete and the `domain.purged` event. `TombstoneBackfill` is only for domains purged before this held (it skips a ROID that has a tombstone); no schedule runs it and the loop does not depend on it.
 - Domains in TLDs without an active GA phase are excluded by the repository query.
 
 ### Monitoring
@@ -135,5 +140,5 @@ Runs every hour at the 30-minute mark (offset from the Expiry Loop which runs on
 
 ---
 
-> **Last updated**: 2026-07-16
-> **Updated by**: Agent — query serialization fix, idempotent purge, guarded continue-as-new (see ADR 0004)
+> **Last updated**: 2026-12-24
+> **Updated by**: Agent — the tombstone is written in the purge's transaction; a domain is purged whatever its number of hosts (see ADR 0004)
