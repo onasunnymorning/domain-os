@@ -760,9 +760,11 @@ func (svc *StreamingXMLEscrowService) processHostTag(decoder *xml.Decoder, start
 			svc.csvWriters.hostStatusCounter++
 		}
 
-		// Write host addresses
+		// Write host addresses, in the header's order: the address, then
+		// its version. RDEHostAddr.ID is the address (the element's text)
+		// and RDEHostAddr.IP the version (its ip attribute, "v4" or "v6").
 		for _, addr := range host.Addr {
-			_ = svc.csvWriters.hostAddressWriter.Write([]string{host.Name, addr.IP, addr.ID})
+			_ = svc.csvWriters.hostAddressWriter.Write([]string{host.Name, addr.ID, addr.IP})
 			svc.csvWriters.hostAddressCounter++
 		}
 	}
