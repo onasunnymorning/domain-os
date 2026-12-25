@@ -551,7 +551,7 @@ func delegatedDomainSQL(alias string) string {
 // GetActiveDomainGlue returns the glue of a TLD's zone: the addresses of
 // the hosts that are in the zone's bailiwick, each once, in a stable order.
 //
-// A host's addresses are published when all three hold:
+// A host's addresses are published when all four hold:
 //
 //  1. the host's name is below the TLD (in-bailiwick, RFC 9499 section 7);
 //  2. the name registered in the TLD that it is at or below
@@ -560,7 +560,11 @@ func delegatedDomainSQL(alias string) string {
 //     and is not left behind when its domain leaves the zone (orphan glue,
 //     SAC048);
 //  3. a delegated domain of the TLD has the host as a nameserver, so the
-//     zone refers to it.
+//     zone refers to it;
+//  4. the host is sponsored by the sponsor of that registered name. Host
+//     names are unique per registrar only, and no registrar publishes an
+//     address under another's domain (ADR 0020, the "wide glue" risk).
+//     It also leaves one host per name, so no record comes twice.
 //
 // That is in-domain glue and sibling glue in the terms of RFC 9471, and
 // nothing else. It is decided by name and by the zone as it is now: the
@@ -573,7 +577,7 @@ func (dr *DomainRepository) GetActiveDomainGlue(ctx context.Context, tld string)
 		SELECT h.name AS host, ha.address, ha.version
 		FROM hosts h
 		JOIN host_addresses ha ON ha.host_ro_id = h.ro_id
-		JOIN domains cut ON cut.name = `+glueDomainSQL+`
+		JOIN domains cut ON cut.name = `+glueDomainSQL+` AND cut.cl_id = h.cl_id
 		WHERE reverse(h.name) LIKE reverse('.' || @tld) || '%'
 		AND cut.tld_name = @tld
 		AND `+delegatedDomainSQL("cut")+`

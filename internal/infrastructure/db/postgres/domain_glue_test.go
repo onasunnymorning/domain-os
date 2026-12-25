@@ -26,10 +26,15 @@ func (s *DomainSuite) glueFixture() (*glueFixture, func()) {
 	return &glueFixture{s: s, tx: tx, repo: NewDomainRepository(tx, "APEX")}, func() { tx.Rollback() }
 }
 
-// host creates a host with the given addresses.
+// host creates a host of the suite's registrar with the given addresses.
 func (f *glueFixture) host(name string, addrs ...string) *entities.Host {
+	return f.hostOf("domaintestRar", name, addrs...)
+}
+
+// hostOf creates a host sponsored by clid with the given addresses.
+func (f *glueFixture) hostOf(clid, name string, addrs ...string) *entities.Host {
 	f.n++
-	h, err := entities.NewHost(name, fmt.Sprintf("77%d_HOST-APEX", f.n), "domaintestRar")
+	h, err := entities.NewHost(name, fmt.Sprintf("77%d_HOST-APEX", f.n), clid)
 	f.s.Require().NoError(err)
 	created, err := NewGormHostRepository(f.tx, "APEX").CreateHost(context.Background(), h)
 	f.s.Require().NoError(err)
@@ -47,8 +52,13 @@ func (f *glueFixture) host(name string, addrs ...string) *entities.Host {
 // domain creates a domain with hosts as its nameservers; status, when given,
 // changes it before it is stored.
 func (f *glueFixture) domain(name string, hosts []*entities.Host, status func(*entities.DomainStatus)) {
+	f.domainOf("domaintestRar", name, hosts, status)
+}
+
+// domainOf is domain for a domain sponsored by clid.
+func (f *glueFixture) domainOf(clid, name string, hosts []*entities.Host, status func(*entities.DomainStatus)) {
 	f.n++
-	d, err := entities.NewDomain(fmt.Sprintf("77%d_DOM-APEX", f.n), name, "domaintestRar", "Tr4nsf3r-C0de-Xq9#Lm2!")
+	d, err := entities.NewDomain(fmt.Sprintf("77%d_DOM-APEX", f.n), name, clid, "Tr4nsf3r-C0de-Xq9#Lm2!")
 	f.s.Require().NoError(err)
 	d.RegistrantID, d.AdminID, d.TechID, d.BillingID = "myTestContact007", "myTestContact007", "myTestContact007", "myTestContact007"
 	d.Hosts = hosts
@@ -191,6 +201,25 @@ func (s *DomainSuite) TestGlue_SiblingDomains() {
 		"ns1.a." + glueTLD + ". A 192.0.2.1",
 		"ns1.b." + glueTLD + ". A 192.0.2.2",
 	}, f.glue(glueTLD))
+}
+
+// Host names are unique per registrar only. A host that another registrar
+// holds under a domain it does not sponsor gets no glue there, whether its
+// address differs from the sponsor's host or repeats it.
+func (s *DomainSuite) TestGlue_OnlyTheDomainSponsorsHost() {
+	f, done := s.glueFixture()
+	defer done()
+	other, err := entities.NewRegistrar("gluetestRar2", "glueRar2Name", "email2@gobro.com", 198, getValidRegistrarPostalInfoArr())
+	s.Require().NoError(err)
+	_, err = NewGormRegistrarRepository(f.tx).Create(context.Background(), other)
+	s.Require().NoError(err)
+
+	ns := f.host("ns1.a."+glueTLD, "192.0.2.1")
+	f.domain("a."+glueTLD, []*entities.Host{ns}, nil)
+	theirs := f.hostOf("gluetestRar2", "ns1.a."+glueTLD, "192.0.2.1", "203.0.113.9")
+	f.domainOf("gluetestRar2", "b."+glueTLD, []*entities.Host{theirs}, nil)
+
+	s.Equal([]string{"ns1.a." + glueTLD + ". A 192.0.2.1"}, f.glue(glueTLD))
 }
 
 // The name half of the rule is written twice, in the domain layer and in
