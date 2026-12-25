@@ -84,28 +84,8 @@ type StreamingXMLEscrowService struct {
 	*XMLEscrowService
 	// CSV writers for streaming output
 	csvWriters *StreamingCSVWriters
-	// reader is an optional streaming source for the XML data.
-	// When set, streamXML reads from this instead of opening Deposit.FileName.
+	// reader is the source of the deposit's XML.
 	reader io.Reader
-}
-
-// NewStreamingXMLEscrowService creates a new streaming service wrapper
-func NewStreamingXMLEscrowService(xmlFilename string) (*StreamingXMLEscrowService, error) {
-	baseService, err := NewXMLEscrowService(xmlFilename)
-	if err != nil {
-		return nil, err
-	}
-
-	service := &StreamingXMLEscrowService{
-		XMLEscrowService: baseService,
-	}
-
-	// Initialize CSV writers
-	if err := service.initializeCSVWriters(); err != nil {
-		return nil, err
-	}
-
-	return service, nil
 }
 
 // NewStreamingXMLEscrowServiceFromReader creates a streaming service that reads
@@ -164,26 +144,15 @@ func (svc *StreamingXMLEscrowService) StreamAnalyze(heartbeat HeartbeatFunc) err
 
 // Removed complex handler system in favor of simple direct processing
 
-// streamXML performs the single-pass streaming through the XML data.
-// When svc.reader is set (via NewStreamingXMLEscrowServiceFromReader), the XML
-// is read directly from the stream (e.g. S3 → gzip → here) without touching disk.
-// Otherwise it opens the file at Deposit.FileName (legacy path).
+// streamXML performs the single-pass streaming through the XML data, read
+// directly from svc.reader (e.g. S3 → gzip → here) without touching disk.
 func (svc *StreamingXMLEscrowService) streamXML(heartbeat HeartbeatFunc) error {
-	var xmlReader io.Reader
-	if svc.reader != nil {
-		xmlReader = svc.reader
-		log.Printf("Streaming XML from reader (size hint: %d MB)...", svc.Deposit.FileSize/1024/1024)
-	} else {
-		file, err := os.Open(svc.Deposit.FileName)
-		if err != nil {
-			return err
-		}
-		defer file.Close()
-		xmlReader = file
-		log.Printf("Streaming through %s...", svc.Deposit.FileName)
+	if svc.reader == nil {
+		return errors.New("streaming escrow service has no reader for the deposit")
 	}
+	log.Printf("Streaming XML from reader (size hint: %d MB)...", svc.Deposit.FileSize/1024/1024)
 
-	decoder := xml.NewDecoder(xmlReader)
+	decoder := xml.NewDecoder(svc.reader)
 
 	// Simple counters for each tag type
 	var depositFound, headerFound bool
@@ -662,7 +631,6 @@ func (svc *StreamingXMLEscrowService) processDepositTag(decoder *xml.Decoder, st
 }
 
 func (svc *StreamingXMLEscrowService) processHeaderTag(decoder *xml.Decoder, startElement xml.StartElement) error {
-	// Same logic as original AnalyzeHeaderTag
 	if err := decoder.DecodeElement(&svc.Header, &startElement); err != nil {
 		return errors.Join(ErrDecodingXML, err)
 	}
@@ -803,7 +771,6 @@ func (svc *StreamingXMLEscrowService) processHostTag(decoder *xml.Decoder, start
 }
 
 func (svc *StreamingXMLEscrowService) processRegistrarTag(decoder *xml.Decoder, startElement xml.StartElement) error {
-	// Same logic as original AnalyzeRegistrarTags
 	var registrar entities.RDERegistrar
 	if err := decoder.DecodeElement(&registrar, &startElement); err != nil {
 		return errors.Join(ErrDecodingXML, err)
@@ -825,7 +792,6 @@ func (svc *StreamingXMLEscrowService) processRegistrarTag(decoder *xml.Decoder, 
 }
 
 func (svc *StreamingXMLEscrowService) processIDNTableRefTag(decoder *xml.Decoder, startElement xml.StartElement) error {
-	// Same logic as original AnalyzeIDNTableRefTags
 	var idnTableRef entities.RDEIdnTableReference
 	if err := decoder.DecodeElement(&idnTableRef, &startElement); err != nil {
 		return errors.Join(ErrDecodingXML, err)
@@ -835,7 +801,6 @@ func (svc *StreamingXMLEscrowService) processIDNTableRefTag(decoder *xml.Decoder
 }
 
 func (svc *StreamingXMLEscrowService) processNNDNTag(decoder *xml.Decoder, startElement xml.StartElement) error {
-	// Same logic as original ExtractNNDNS but simplified for single element
 	var nndn entities.RDENNDN
 	if err := decoder.DecodeElement(&nndn, &startElement); err != nil {
 		return errors.Join(ErrDecodingXML, err)
