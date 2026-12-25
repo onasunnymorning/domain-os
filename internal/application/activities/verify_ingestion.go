@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/onasunnymorning/domain-os/internal/application/services"
 	"github.com/onasunnymorning/domain-os/internal/infrastructure/storage"
 	"go.temporal.io/sdk/activity"
 )
@@ -171,6 +172,37 @@ func (a *EscrowImportActivities) VerifyIngestion(ctx context.Context, args Verif
 				Message: fmt.Sprintf("%d hosts staged (cross-TLD, live comparison skipped)", stagedCount),
 			})
 		}
+	}
+
+	// =========================================================================
+	// Check 3b: Hosts, links and addresses of the TLD, staged against stored
+	// =========================================================================
+	if args.TLD != "" && a.ImportPool != nil {
+		var hostChecks []VerificationCheck
+		if err := heartbeatWhile(ctx, "verifying hosts", func() error {
+			release, err := a.ImportPool.Acquire(ctx, func() { activity.RecordHeartbeat(ctx, "waiting for an import connection") })
+			if err != nil {
+				return err
+			}
+			defer release()
+			importer, err := services.NewDirectDBImporterWith(a.RepositoryID, a.ImportPool)
+			if err != nil {
+				return err
+			}
+			v, err := importer.VerifyHostImport(ctx, sqliteDB, args.TLD)
+			if err != nil {
+				return err
+			}
+			hostChecks = hostImportChecks(v)
+			return nil
+		}); err != nil {
+			hostChecks = []VerificationCheck{{
+				Rule: "host_import", Description: "Hosts, links and addresses in the staged DB match the live system",
+				Severity: "error", Passed: false,
+				Message: fmt.Sprintf("Failed to compare hosts: %v", err),
+			}}
+		}
+		checks = append(checks, hostChecks...)
 	}
 
 	// =========================================================================
@@ -375,4 +407,45 @@ func jsonStringField(m map[string]interface{}, keys ...string) string {
 		}
 	}
 	return ""
+}
+
+// hostImportChecks turns a comparison of the staged hosts with the stored
+// ones into verification checks. Hosts are per registrar (ADR 0006): the
+// import stages one host for every registrar that uses a name, so the
+// deposit's own host count says nothing here, and what is compared is what
+// was staged with what the TLD's domains now use.
+func hostImportChecks(v services.HostImportVerification) []VerificationCheck {
+	equal := func(rule, description, severity, what string, staged, stored int64) VerificationCheck {
+		c := VerificationCheck{
+			Rule: rule, Description: description, Severity: severity,
+			Passed: staged == stored, Expected: staged, Actual: stored,
+			Message: fmt.Sprintf("Staged: %d, Live: %d", staged, stored),
+		}
+		if !c.Passed {
+			c.Message = fmt.Sprintf("%s mismatch — Staged: %d, Live: %d, Delta: %d", what, staged, stored, stored-staged)
+		}
+		return c
+	}
+	none := func(rule, description, found string, n int64) VerificationCheck {
+		c := VerificationCheck{
+			Rule: rule, Description: description, Severity: "error",
+			Passed: n == 0, Actual: n, AffectedCount: int(n),
+			Message: "None found",
+		}
+		if !c.Passed {
+			c.Message = fmt.Sprintf("%d %s", n, found)
+		}
+		return c
+	}
+	return []VerificationCheck{
+		equal("host_links", "Every staged domain-host link is stored", "error", "Link count", v.StagedLinks, v.StoredLinks),
+		none("host_links_cross_sponsor", "No domain of the TLD is linked to another registrar's host",
+			"link(s) join a domain to a host of another registrar", v.CrossSponsorLinks),
+		equal("hosts_linked", "Every staged host is stored and used by a domain of the TLD", "error", "Host count", v.StagedHosts, v.LinkedHosts),
+		// A warning: an address the importer cannot parse is left out, and
+		// one written two ways in the deposit is stored once.
+		equal("host_addresses", "The addresses of the TLD's hosts are stored", "warning", "Address count", v.StagedAddresses, v.StoredAddresses),
+		none("host_addresses_under_anothers_domain", "No host under another registrar's domain holds addresses",
+			"host(s) under another registrar's domain hold addresses", v.AddressesUnderAnothersDomain),
+	}
 }

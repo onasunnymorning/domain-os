@@ -1203,71 +1203,11 @@ func (a *EscrowImportActivities) ApplyRegistrarMappings(ctx context.Context, arg
 	// Ensure we start fresh, especially if local storage emulator keeps stale files
 	_ = os.Remove(stagedPath)
 
-	db, err := sql.Open("sqlite", stagedPath)
-	if err != nil {
-		return ApplyRegistrarMappingsResult{}, fmt.Errorf("open staged db failed: %w", err)
+	if err := heartbeatWhile(ctx, "building the staged database", func() error {
+		return buildStagedDatabase(ctx, srcPath, stagedPath, args.TLD, activity.GetLogger(ctx))
+	}); err != nil {
+		return ApplyRegistrarMappingsResult{}, err
 	}
-	defer db.Close()
-
-	// Attach Source DB
-	if _, err := db.Exec(fmt.Sprintf("ATTACH DATABASE '%s' AS src", srcPath)); err != nil {
-		return ApplyRegistrarMappingsResult{}, fmt.Errorf("attach failed: %w", err)
-	}
-
-	// Build a pre-normalized mapping lookup table (once).
-	// This eliminates the TRIM()/COLLATE NOCASE overhead that was defeating index
-	// usage on the PRIMARY KEY. ~500 rows, instant to build.
-	if _, err := db.Exec(`
-		CREATE TEMP TABLE _mapping AS 
-		SELECT TRIM(LOWER(escrow_id)) AS eid, registrar_clid 
-		FROM src.registrar_mapping
-		WHERE registrar_clid IS NOT NULL AND registrar_clid != ''
-	`); err != nil {
-		return ApplyRegistrarMappingsResult{}, fmt.Errorf("build mapping lookup failed: %w", err)
-	}
-	if _, err := db.Exec(`CREATE INDEX _idx_mapping_eid ON _mapping(eid)`); err != nil {
-		return ApplyRegistrarMappingsResult{}, fmt.Errorf("index mapping lookup failed: %w", err)
-	}
-
-	stageTable := func(table string, strictCols []string, nullableCols []string) error {
-		return stageMappedTable(db, activity.GetLogger(ctx), table, strictCols, nullableCols)
-	}
-
-	// Stage entity tables (single indexed-lookup UPDATE each)
-	if err := stageTable("contacts", []string{"clID"}, []string{"crRr", "upRr"}); err != nil {
-		return ApplyRegistrarMappingsResult{}, fmt.Errorf("stage contacts failed: %w", err)
-	}
-	if err := stageTable("hosts", []string{"clID"}, []string{"crRr", "upRr"}); err != nil {
-		return ApplyRegistrarMappingsResult{}, fmt.Errorf("stage hosts failed: %w", err)
-	}
-	if err := stageTable("domains", []string{"clID"}, []string{"crRr", "upRr"}); err != nil {
-		return ApplyRegistrarMappingsResult{}, fmt.Errorf("stage domains failed: %w", err)
-	}
-
-	// The deposit's transfer blocks, when they were staged: both registrars
-	// of each become ClIDs, and one that is not mapped keeps the deposit's ID
-	// so that QA can name it.
-	if err := stageTable(services.StagedDomainTransfersTable, []string{"re_rr", "ac_rr"}, nil); err != nil {
-		return ApplyRegistrarMappingsResult{}, fmt.Errorf("stage domain transfers failed: %w", err)
-	}
-
-	// Copy auxiliary tables without updates
-	knownTables := []string{"host_addresses", "domain_hosts", "domain_statuses", "contact_statuses", "host_statuses", "domain_nameservers", "domain_rgp_statuses", "nndns", "registrars", "registrar_mapping", "registrar_postal_info"}
-	for _, t := range knownTables {
-		if _, err := db.Exec(fmt.Sprintf("CREATE TABLE IF NOT EXISTS %s AS SELECT * FROM src.%s", t, t)); err != nil {
-			if strings.Contains(err.Error(), "no such table") {
-				activity.GetLogger(ctx).Warn("⚠️ ApplyRegistrarMappings: missing aux table in source, skipping", "table", t)
-				continue
-			}
-			return ApplyRegistrarMappingsResult{}, fmt.Errorf("stage aux table %s failed: %w", t, err)
-		}
-	}
-
-	// Detach
-	_, _ = db.Exec("DETACH DATABASE src") // best-effort cleanup of a scratch object
-
-	// Close the DB to ensure WAL is flushed to the main file
-	db.Close()
 
 	// Upload Staged DB
 	if err := s3c.UploadFile(ctx, stagedKey, stagedPath, "application/octet-stream"); err != nil {
@@ -1334,6 +1274,7 @@ func stageMappedTable(db *sql.DB, logger stagingLogger, table string, strictCols
 // IngestContactsArgs parameters
 type IngestContactsArgs struct {
 	StagedDBKey string
+	RunPrefix   string // where the importer report is saved; see importerReportKey
 }
 
 // IngestContactsResult outcome
@@ -1342,6 +1283,16 @@ type IngestContactsResult struct {
 	Inserted int64
 	Updated  int64
 	Skipped  int64 // contacts present in staged DB but excluded (unmapped CLID / RoID failure)
+	// The rows of the deposit's postal info and contact statuses that were
+	// left out of their contact (services.RunReport). The items are in the
+	// importer report.
+	SkippedPostalInfo int64
+	SkippedStatuses   int64
+	// Postal info imported with a required field blank, as the deposit has it.
+	PostalInfoBlankFields int64
+	// Contacts the deposit has in transfer, imported without pendingTransfer.
+	PendingTransfersDropped int64
+	ReportKey               string // the importer report, "" if it could not be saved
 }
 
 // IngestContacts imports contacts from the staged DB into the registry
@@ -1386,12 +1337,18 @@ func (a *EscrowImportActivities) IngestContacts(ctx context.Context, args Ingest
 		activity.RecordHeartbeat(ctx, c)
 	}
 
-	total, inserted, updated, skipped, err := destImporter.ImportContacts(ctx, db, clidMap, cursor, heartbeat)
-	if err != nil {
-		return IngestContactsResult{Total: total, Inserted: inserted, Updated: updated, Skipped: skipped}, err
-	}
-
-	return IngestContactsResult{Total: total, Inserted: inserted, Updated: updated, Skipped: skipped}, nil
+	var res IngestContactsResult
+	reportKey := importerReportKey(args.RunPrefix, args.StagedDBKey, "contacts")
+	res.ReportKey, err = runWithImporterReport(ctx, s3c, reportKey, cursor.LastKey != "", destImporter.Report, activity.GetLogger(ctx).Warn, func() error {
+		var err error
+		res.Total, res.Inserted, res.Updated, res.Skipped, err = destImporter.ImportContacts(ctx, db, clidMap, cursor, heartbeat)
+		return err
+	})
+	res.SkippedPostalInfo = int64(len(destImporter.Report.SkippedContactPostalInfo))
+	res.SkippedStatuses = int64(len(destImporter.Report.SkippedContactStatuses))
+	res.PostalInfoBlankFields = int64(len(destImporter.Report.ContactPostalInfoBlankFields))
+	res.PendingTransfersDropped = int64(len(destImporter.Report.DroppedContactPendingTransfers))
+	return res, err
 }
 
 // ValidateRegistrantRefsArgs parameters
@@ -1865,7 +1822,9 @@ func (a *EscrowImportActivities) LinkDomainHosts(ctx context.Context, args LinkD
 		return LinkDomainHostsResult{}, err
 	}
 
+	cursor := lastKey
 	heartbeat := func(processed string) {
+		cursor = processed
 		activity.RecordHeartbeat(ctx, processed)
 	}
 
@@ -1890,6 +1849,22 @@ func (a *EscrowImportActivities) LinkDomainHosts(ctx context.Context, args LinkD
 	total, linked, err := destImporter.LinkDomainHosts(ctx, db, lastKey, heartbeat)
 	if err != nil {
 		return LinkDomainHostsResult{Total: total, Inserted: linked, Cleaned: cleaned}, err
+	}
+
+	// The links are in: say of every host this TLD's domains use that it is
+	// linked, and whether it is a nameserver of the domain it is under, as
+	// the domain repository does when a domain's nameservers change.
+	if args.TLD != "" {
+		var flagged int64
+		// Heartbeats keep the cursor: a retry links nothing again.
+		if err := heartbeatWhile(ctx, cursor, func() error {
+			var err error
+			flagged, err = destImporter.ReconcileHostFlags(ctx, args.TLD)
+			return err
+		}); err != nil {
+			return LinkDomainHostsResult{Total: total, Inserted: linked, Cleaned: cleaned}, err
+		}
+		activity.GetLogger(ctx).Info("LinkDomainHosts: host flags set from links", "tld", args.TLD, "hosts", flagged)
 	}
 
 	return LinkDomainHostsResult{Total: total, Inserted: linked, Cleaned: cleaned}, nil
@@ -1984,6 +1959,7 @@ type CleanOrphanedContactsResult struct {
 	DeletedContacts    int                `json:"deletedContacts"`
 	ReassignedContacts int                `json:"reassignedContacts"`
 	DeletedStatuses    int                `json:"deletedStatuses"`
+	DeletedPostalInfo  int                `json:"deletedPostalInfo"`
 	CleanedRegistrars  []CleanedRegistrar `json:"cleanedRegistrars,omitempty"`
 	ReportKey          string             `json:"reportKey,omitempty"`
 }
@@ -2094,22 +2070,20 @@ func (a *EscrowImportActivities) CleanOrphanedContacts(ctx context.Context, args
 		}
 	}
 
-	// Clean up contact_statuses for deleted contacts
-	statusRes, err := db.ExecContext(ctx, `
-		DELETE FROM contact_statuses
-		WHERE contactID NOT IN (SELECT id FROM contacts)
-	`)
+	// The statuses and postal info of the contacts deleted above go with them.
+	deletedRows, err := deleteRowsOfMissingContacts(ctx, db)
 	if err != nil {
-		activity.GetLogger(ctx).Warn("Failed to clean orphaned contact_statuses", "error", err)
-	} else if af, _ := statusRes.RowsAffected(); af > 0 {
-		result.DeletedStatuses = int(af)
+		activity.GetLogger(ctx).Warn("Failed to clean the rows of deleted contacts", "error", err)
 	}
+	result.DeletedStatuses = deletedRows[services.StagedContactStatusesTable]
+	result.DeletedPostalInfo = deletedRows[services.StagedContactPostalInfoTable]
 
 	activity.GetLogger(ctx).Info("CleanOrphanedContacts complete",
 		"deadRegistrars", len(deadRegs),
 		"reassigned", result.ReassignedContacts,
 		"deleted", result.DeletedContacts,
 		"statusesDeleted", result.DeletedStatuses,
+		"postalInfoDeleted", result.DeletedPostalInfo,
 	)
 
 	// Upload cleanup report as a separate artifact
@@ -2654,6 +2628,46 @@ func (a *EscrowImportActivities) QAStagedDatabase(ctx context.Context, args QASt
 		}
 		for _, check := range checks {
 			report.AddCheck(check)
+		}
+	}
+
+	// --- Hosts per registrar (ADR 0006) ---
+	{
+		var checks []QACheck
+		if err := heartbeatWhile(ctx, "checking the staged hosts", func() error {
+			var err error
+			checks, err = checkStagedHosts(ctx, db, args.TLD, report.Summary)
+			return err
+		}); err != nil {
+			return QAStagedDatabaseResult{}, err
+		}
+		for _, check := range checks {
+			report.AddCheck(check)
+		}
+	}
+
+	// --- DS records ---
+	{
+		check, err := checkStagedDSRecords(db, report.Summary)
+		if err != nil {
+			return QAStagedDatabaseResult{}, err
+		}
+		report.AddCheck(check)
+	}
+
+	// --- Contact postal info ---
+	{
+		check, err := checkStagedContactPostalInfo(db, report.Summary)
+		if err != nil {
+			return QAStagedDatabaseResult{}, err
+		}
+		report.AddCheck(check)
+		if check.Passed {
+			complete, err := checkStagedContactPostalInfoComplete(db, report.Summary)
+			if err != nil {
+				return QAStagedDatabaseResult{}, err
+			}
+			report.AddCheck(complete)
 		}
 	}
 

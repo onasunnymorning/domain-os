@@ -10,7 +10,7 @@
 
 ## Overview
 
-Scans historical `domain.purged` events and creates tombstone records for domains that were purged before the tombstone system was introduced. The workflow is idempotent — it uses UPSERT semantics on tombstone creation, so it's safe to run multiple times. It processes events in batches with heartbeats and uses continue-as-new if the batch cap is reached, enabling it to backfill arbitrarily large datasets without timing out.
+Scans historical `domain.purged` events and creates tombstone records for domains that were purged without one: before the tombstone system was introduced, or by the purge loop before the tombstone was written in the purge's transaction (until then only the single-domain purge wrote one, best-effort, and the loop wrote none). A purge now always commits its tombstone with the delete and the event, so this workflow is for history only: nothing schedules it and nothing depends on it. An event whose ROID already has a tombstone is skipped, so a domain purged since is never rewritten. The workflow is idempotent — it uses UPSERT semantics on tombstone creation, so it's safe to run multiple times. It processes events in batches with heartbeats and uses continue-as-new if the batch cap is reached, enabling it to backfill arbitrarily large datasets without timing out.
 
 ## Flow Diagram
 
@@ -107,5 +107,4 @@ The workflow is fully idempotent thanks to UPSERT semantics on tombstone creatio
 
 ---
 
-> **Last updated**: 2026-06-30
-> **Updated by**: Domain Archival Phase 4
+> **Last updated**: 2026-12-24

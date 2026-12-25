@@ -35,15 +35,18 @@ import (
 //     grace periods from the losing registrar's transactions end, and it
 //     enters the transfer grace period (RFC 3915 transferPeriod) and a new
 //     transfer lock period. Grandfathered pricing granted until a transfer
-//     is dropped. Host objects are re-linked in the same transaction
-//     (TransferResolution). Contacts stay as they are, still the losing
-//     registrar's: the gaining registrar is told to replace them (ADR 0006,
-//     amended 2026-10-22).
+//     is dropped. In the same transaction the domain's nameservers
+//     become the gaining registrar's host objects (PlanTransferHosts), and
+//     its contacts in the roles the phase makes mandatory become copies the
+//     gaining registrar holds; other roles are cleared
+//     (Domain.PlanTransferContacts; ADR 0006, amended 2026-12-25).
 //  4. Rejection or cancellation clears pendingTransfer and changes nothing
 //     else.
 //
 // Every step queues poll messages (NewTransferPollMessages) for the
-// registrars that did not take it, and the latest transfer of a domain can
+// registrars that did not take it; an approval by the registry tells the
+// losing registrar which of its hosts lost their addresses
+// (AddTransferHostNote), and the latest transfer of a domain can
 // be queried (<transfer op="query">) until another replaces it.
 
 // TransferStatus is a transfer's state, as RFC 5730 §2.9.3.4 names them
@@ -255,31 +258,145 @@ func (d *Domain) EndTransfer() {
 //     if the stored domain is still so (else ErrDomainChanged).
 //   - Transfer, resolved; written only if the stored transfer is still
 //     pending (else ErrDomainChanged).
-//   - Messages, queued.
+//   - Messages, queued. On an approval the write first adds to the losing
+//     registrar's message the hosts it took addresses from
+//     (AddTransferHostNote).
 //
-// For an approval the host objects go with the domain too (RFC 5732 §1.1:
-// a host's sponsor is its superordinate domain's):
-//
-//   - the losing registrar's hosts under the domain (named as the domain, or
-//     below it) are moved to the gaining registrar, unless it already has a
-//     host of that name;
-//   - each of the domain's nameservers named in GainingHosts is re-linked
-//     to the gaining registrar's host of that name, which is created from
-//     the GainingHosts entry, as given, if the gaining registrar has none;
-//   - the domain's other nameservers keep their links: hosts under other
-//     domains of this registry, which belong to those domains' sponsors.
+// For an approval the domain's nameservers become the gaining registrar's
+// host objects, in the same transaction: PlanTransferHosts decides how, name
+// by name, from the hosts as the write finds them. Its contacts in the roles
+// it must have become copies the gaining registrar holds (GainingContacts).
 //
 // GainingHosts is planned from Domain.Hosts as read: if the domain's
 // nameservers are no longer those (a host renamed meanwhile, which does not
-// change the domain's version), the write is ErrDomainChanged, to be planned
-// again. The losing registrar's hosts left behind are left in place: orphan
-// cleanup is a later phase.
+// change the domain's version), or a host the plan creates has no entry
+// here, the write is ErrDomainChanged, to be planned again.
 type TransferResolution struct {
 	Domain   *Domain
 	Transfer *DomainTransfer
 	Messages []*PollMessage
-	// GainingHosts are the hosts the gaining registrar's copy of each
-	// re-linked nameserver is created from, with ROIDs minted, when it has
-	// none: the external hosts, and the hosts under the domain.
+	// GainingHosts are the hosts the gaining registrar's own host of a name
+	// is created from, with ROIDs minted, where PlanTransferHosts creates
+	// one: an entry for each of the domain's nameservers and for each host
+	// the losing registrar holds at or under the domain. An entry the plan
+	// does not create is not used. Addresses are the plan's to give, not
+	// the entry's.
 	GainingHosts []*Host
+	// GainingContacts are the contacts an approval copies to the gaining
+	// registrar (Domain.PlanTransferContacts), which Domain already refers
+	// to. Each is written as Contact.TransferCopy makes it from the source
+	// as the write finds it. A copy whose ID exists is ErrDomainChanged, to
+	// be planned again under another.
+	GainingContacts []TransferContact
+}
+
+// TransferHostState is what an approval finds of one host name: a
+// nameserver of the transferred domain, or a host the losing registrar
+// holds at or under it.
+type TransferHostState struct {
+	Name DomainName
+	// NameserverOf is the sponsor of the host object of this name that the
+	// domain has as a nameserver; empty if it has none.
+	NameserverOf ClIDType
+	// LosingHolds: the losing registrar holds a host of this name. Read
+	// only of a name at or under the domain.
+	LosingHolds bool
+	// UsedElsewhere: a domain other than the transferred one has the losing
+	// registrar's host of this name as a nameserver.
+	UsedElsewhere bool
+	// GainingHolds: the gaining registrar holds a host of this name.
+	GainingHolds bool
+}
+
+// TransferHostSource is how the gaining registrar comes to hold its host of
+// a name on an approved transfer.
+type TransferHostSource string
+
+const (
+	// TransferHostKept: it holds one already, and uses it.
+	TransferHostKept TransferHostSource = "kept"
+	// TransferHostMoved: the losing registrar's host object becomes the
+	// gaining registrar's, with its ROID, addresses and links.
+	TransferHostMoved TransferHostSource = "moved"
+	// TransferHostCreated: a new host object, without addresses unless the
+	// step takes them.
+	TransferHostCreated TransferHostSource = "created"
+)
+
+// TransferHostStep is what an approved transfer does about one host name.
+type TransferHostStep struct {
+	Name   DomainName
+	Source TransferHostSource
+	// TakeAddresses: the gaining registrar's host gets the addresses of the
+	// losing registrar's host of this name in place of any it had, and the
+	// losing registrar's host keeps none.
+	TakeAddresses bool
+	// Relink: the domain's nameserver of this name becomes the gaining
+	// registrar's host.
+	Relink bool
+}
+
+// PlanTransferHosts decides what an approved transfer t does about hosts,
+// one step per state, so that afterwards (ADR 0006, amended 2026-12-24: one
+// host model):
+//
+//   - every nameserver of the domain is a host object of the gaining
+//     registrar;
+//   - no domain the losing registrar keeps is left with a nameserver the
+//     gaining registrar holds;
+//   - the addresses of a host at or under the domain, which are its glue,
+//     are held by the gaining registrar's host of that name and by no host
+//     of the losing registrar.
+//
+// By where the name lies:
+//
+//   - At or under the transferred domain. The losing registrar's host goes
+//     with the domain. If no other domain uses it, and the gaining
+//     registrar has no host of that name, the object itself moves
+//     (TransferHostMoved). Otherwise the losing registrar keeps its object,
+//     for its other domains, without the addresses: they go to the gaining
+//     registrar's host, kept or created. That holds for a host the domain
+//     does not use too. Re-linking the losing registrar's other domains
+//     instead would be unbounded work inside an approval.
+//   - Anywhere else, under another domain of the registry or outside it.
+//     The nameserver becomes the gaining registrar's host of that name,
+//     created without addresses where it has none. No address is copied: a
+//     registrar's host under another registrar's domain holds none, and the
+//     gaining registrar adds its own to a host under a domain it sponsors.
+//     The losing registrar's host stays as it is.
+//
+// A state that is neither a nameserver nor a host the losing registrar
+// holds at or under the domain needs nothing and gets no step. There is no
+// refusal: a transfer is not held up by the hosts it finds.
+func PlanTransferHosts(t *DomainTransfer, states []TransferHostState) []TransferHostStep {
+	steps := make([]TransferHostStep, 0, len(states))
+	for _, s := range states {
+		// The losing registrar's host of a name at or under the domain.
+		glue := s.LosingHolds && t.DomainName.IsAtOrAbove(s.Name)
+		if s.NameserverOf == "" && !glue {
+			continue
+		}
+		step := TransferHostStep{Name: s.Name}
+		switch {
+		case s.GainingHolds:
+			step.Source = TransferHostKept
+		case glue && !s.UsedElsewhere:
+			step.Source = TransferHostMoved
+		default:
+			step.Source = TransferHostCreated
+		}
+		step.TakeAddresses = glue && step.Source != TransferHostMoved
+		// The nameserver is already the gaining registrar's object when it
+		// held it before, or when the object the domain uses is the one
+		// that moves.
+		switch s.NameserverOf {
+		case "", t.RequestingClID:
+		case t.LosingClID:
+			step.Relink = step.Source != TransferHostMoved
+		default:
+			step.Relink = true
+		}
+		steps = append(steps, step)
+	}
+	return steps
 }

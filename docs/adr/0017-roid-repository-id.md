@@ -23,11 +23,11 @@ The tables store only the snowflake, in `ro_id`, as a number, so ROIDs sort by c
 
 3. **Every process that mints or shows ROIDs requires the ID.**
    - It is read once by `config.LoadRepositoryID`, with no default. A process without a valid ID does not start. A default is exactly what would reach production unnoticed.
-   - The processes that need it: the admin API and `seed`, the EPP server, the worker, whois, MCP, askg, and the JISC import.
+   - The processes that need it: the admin API and `seed`, the EPP server, the worker, whois, MCP and askg. (The JISC import CLI, which was on this list, has been removed.)
    - `migrate` and `init-registrars` do not need it.
    - The local configurations supply a value: Docker Compose `LOCAL` (overridable), Tilt the value in Doppler or else `LOCAL`, and CI `CITEST`.
 
-4. **The installation records its ID, and refuses another.** On start, each of those processes (except the JISC import, which writes only numbers) calls `postgres.CheckRepositoryID`:
+4. **The installation records its ID, and refuses another.** On start, each of those processes calls `postgres.CheckRepositoryID`:
    - The first start records the configured ID in `installation_settings`.
    - A later start with a different ID fails with `ErrRepositoryIDChanged`.
 

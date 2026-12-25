@@ -13,7 +13,7 @@ import (
 // identifier, registered with IANA, which every ROID ends in (ADR 0017). Only
 // a ROID's number is stored and the ID is appended when it is read, so every
 // process that mints or shows ROIDs — the admin API and its seed, the EPP
-// server, the worker, whois, MCP, askg and the JISC importer — calls it at
+// server, the worker, whois, MCP and askg — calls it at
 // start and refuses to start on an error. There is no default: one would
 // reach production unnoticed. postgres.CheckRepositoryID then holds every
 // process to the ID the installation recorded on its first start.
@@ -38,7 +38,7 @@ const MaxSnowflakeNodeID = 1023
 // 0 to MaxSnowflakeNodeID, which every ROID it mints carries. Two processes
 // on the same node can mint the same ROID in the same millisecond, so each
 // process that mints into the database — the admin API and its seed, the
-// EPP server, the worker and the JISC importer, every replica of each — is
+// EPP server and the worker, every replica of each — is
 // given a node of its own. The range is shared by all of them, so the
 // registry entry assigns each service a block and each replica its offset
 // in it. Unset is not an error: the generator then derives a node from the

@@ -133,11 +133,11 @@ type csvImportSpec struct {
 	createSQL string
 }
 
-// stagedDSRecordsTable holds the deposit's DS records. It exists only when the
+// StagedDSRecordsTable holds the deposit's DS records. It exists only when the
 // DNSSEC CSV was staged: the streaming analyzer once wrote a placeholder row
 // per signed domain rather than the records, and an empty table built from that
 // would read as "no DS records" and clear them on import.
-const stagedDSRecordsTable = "domain_ds_records"
+const StagedDSRecordsTable = "domain_ds_records"
 
 // StagedDomainTransfersTable holds the deposit's transfer blocks
 // (<rdeDomain:trnData>, RFC 9022 §5.1.1.1), one row per domain that has one.
@@ -235,12 +235,12 @@ func escrowImports() []csvImportSpec {
 		{
 			suffix:    "-DomainDnssec.csv",
 			label:     "domain DS records",
-			insertSQL: `INSERT INTO ` + stagedDSRecordsTable + ` (domain_name, key_tag, algorithm, digest_type, digest) VALUES (?, ?, ?, ?, ?)`,
+			insertSQL: `INSERT INTO ` + StagedDSRecordsTable + ` (domain_name, key_tag, algorithm, digest_type, digest) VALUES (?, ?, ?, ?, ?)`,
 			minFields: 5,
 			// The numbers stay text: the importer validates each record and
 			// reports the bad ones, which it cannot do for a row lost here.
 			createSQL: `
-				CREATE TABLE IF NOT EXISTS ` + stagedDSRecordsTable + ` (
+				CREATE TABLE IF NOT EXISTS ` + StagedDSRecordsTable + ` (
 					id INTEGER PRIMARY KEY AUTOINCREMENT,
 					domain_name TEXT NOT NULL,
 					key_tag TEXT,
@@ -249,7 +249,7 @@ func escrowImports() []csvImportSpec {
 					digest TEXT,
 					FOREIGN KEY (domain_name) REFERENCES domains(name)
 				);
-				CREATE INDEX IF NOT EXISTS idx_domain_ds_records_domain ON ` + stagedDSRecordsTable + `(domain_name);`,
+				CREATE INDEX IF NOT EXISTS idx_domain_ds_records_domain ON ` + StagedDSRecordsTable + `(domain_name);`,
 			bind: func(r []string) []any {
 				return []any{strings.ToLower(r[0]), r[1], r[2], r[3], r[4]}
 			},

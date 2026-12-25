@@ -195,7 +195,10 @@ func (s *EPPHostService) Create(ctx context.Context, scope entities.RegistrarClI
 // added is not; a new name is not one of the registrar's hosts, the host
 // is no other registrar's nameserver, and an internal new name is under a
 // registered domain the registrar sponsors; an external host gets no
-// addresses; and an internal host that is a nameserver keeps one.
+// addresses, and neither does an internal host whose superordinate domain
+// the registrar does not sponsor (entities.ErrEPPHostAddressNotSponsor);
+// and a host under the registrar's own domain that is a nameserver keeps
+// one.
 //
 // The checks and the write are made on one reading of the host. If another
 // command changes the host in between, the write is refused and the update
@@ -264,9 +267,9 @@ func (s *EPPHostService) update(ctx context.Context, scope entities.RegistrarClI
 			return nil, err
 		}
 		host.Name = entities.DomainName(newName)
-		// Whether the host's glue is published (the glue query reads
-		// InBailiwick) follows its name: Domain.AddHost set it for the old
-		// one.
+		// InBailiwick follows the host's name: Domain.AddHost set it for
+		// the old one. The zone's glue does not read it
+		// (DomainRepository.GetActiveDomainGlue decides by name).
 		if host.InBailiwick, err = s.inBailiwick(ctx, host); err != nil {
 			return nil, err
 		}
@@ -287,6 +290,17 @@ func (s *EPPHostService) update(ctx context.Context, scope entities.RegistrarClI
 		// Glue belongs only to a host within this registry's TLDs: one
 		// renamed out of them loses its addresses.
 		host.Addresses = nil
+	case !p.sponsoredBy(scope) && len(add) > 0:
+		// Glue comes only from the host of the superordinate domain's
+		// sponsor (ADR 0006, amended 2026-12-24). A registrar holds a host
+		// under another's domain only because a transfer or an import gave
+		// it one, as a name to delegate to: its addresses would be shown
+		// and never published.
+		return nil, fmt.Errorf("%w: %s, under %s", entities.ErrEPPHostAddressNotSponsor, host.Name, p.superordinate)
+	case !p.sponsoredBy(scope):
+		// Such a host yields no glue, so it is not asked for an address
+		// when it is a nameserver. Addresses it was left with can still be
+		// removed.
 	case links > 0 && len(host.Addresses) == 0:
 		return nil, fmt.Errorf("%w: %s", entities.ErrEPPHostNeedsAddress, host.Name)
 	}
@@ -540,6 +554,13 @@ func (p *placement) admits(scope entities.RegistrarClID, name string) error {
 		return fmt.Errorf("%w: %s, for %s", entities.ErrEPPSuperordinatePendingDelete, p.superordinate, name)
 	}
 	return nil
+}
+
+// sponsoredBy reports whether the registrar sponsors the superordinate
+// domain of an internal host placed here, so that its host is the one whose
+// addresses are glue. False when that domain is not registered.
+func (p *placement) sponsoredBy(scope entities.RegistrarClID) bool {
+	return p.internal && p.domain != nil && p.domain.ClID.String() == scope.String()
 }
 
 // parent is the superordinate domain the repository holds while writing a

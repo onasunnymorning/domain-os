@@ -3,6 +3,7 @@ package services
 import (
 	"context"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -122,6 +123,34 @@ func TestEPPDomainTransferOverPostgres(t *testing.T) {
 		require.NoError(t, err)
 	})
 
+	t.Run("an approval whose contact copy has an ID that exists is refused whole, to be planned again", func(t *testing.T) {
+		dom, err := f.domainRepo.GetDomainByName(ctx, name, true)
+		require.NoError(t, err)
+		pending, err := transfers.LatestTransfer(ctx, dom.RoID)
+		require.NoError(t, err)
+		require.NoError(t, pending.Resolve(entities.TransferStatusClientApproved, entities.ClIDType(rar1), time.Now().UTC()))
+		roid, err := f.roids.GenerateRoid(entities.RoidTypeContact)
+		require.NoError(t, err)
+		// The losing registrar's own contact ID stands in for one a
+		// registrar happened to choose.
+		_, err = transfers.ResolveTransfer(ctx, &entities.TransferResolution{Domain: dom, Transfer: pending,
+			GainingContacts: []entities.TransferContact{{From: entities.ClIDType("c" + rar1), ID: entities.ClIDType("c" + rar1), RoID: roid, AuthInfo: code}}})
+		require.ErrorIs(t, err, entities.ErrDomainChanged)
+		_, err = transfers.ResolveTransfer(ctx, &entities.TransferResolution{Domain: dom, Transfer: pending,
+			GainingContacts: []entities.TransferContact{{From: "no-such-contact", ID: "RY-GONE", RoID: roid, AuthInfo: code}}})
+		require.ErrorIs(t, err, entities.ErrDomainChanged, "a source deleted since the plan was made")
+		sponsors, err := transfers.ContactSponsors(ctx, []entities.ClIDType{entities.ClIDType("c" + rar1), "no-such-contact"})
+		require.NoError(t, err)
+		assert.Equal(t, map[entities.ClIDType]entities.ClIDType{entities.ClIDType("c" + rar1): entities.ClIDType(rar1)}, sponsors,
+			"which the next plan finds gone")
+		after, err := f.domainRepo.GetDomainByName(ctx, name, false)
+		require.NoError(t, err)
+		assert.Equal(t, entities.ClIDType(rar1), after.ClID, "nothing written")
+		latest, err := transfers.LatestTransfer(ctx, dom.RoID)
+		require.NoError(t, err)
+		assert.Equal(t, entities.TransferStatusPending, latest.Status)
+	})
+
 	tr, err = svc.TransferApprove(ctx, scope1, name)
 	require.NoError(t, err)
 	require.Equal(t, entities.TransferStatusClientApproved, tr.Status)
@@ -142,10 +171,10 @@ func TestEPPDomainTransferOverPostgres(t *testing.T) {
 		assert.Equal(t, map[string]entities.ClIDType{
 			"ns1." + name:          entities.ClIDType(rar2), // moved with the domain
 			"ns1." + rar1 + ".net": entities.ClIDType(rar2), // the gaining registrar's own
-			"ns." + other:          entities.ClIDType(rar1), // its domain's sponsor's
+			"ns." + other:          entities.ClIDType(rar2), // the gaining registrar's own, under another's domain
 		}, byName)
 	})
-	t.Run("hosts: moved, created and left as the resolution says", func(t *testing.T) {
+	t.Run("hosts: moved and created as entities.PlanTransferHosts says", func(t *testing.T) {
 		moved := hostRow("ns1."+name, rar2)
 		require.NotNil(t, moved)
 		assert.Nil(t, hostRow("ns1."+name, rar1), "moved, not copied")
@@ -162,13 +191,47 @@ func TestEPPDomainTransferOverPostgres(t *testing.T) {
 		left := hostRow("ns1."+rar1+".net", rar1)
 		require.NotNil(t, left)
 		assert.True(t, left.Linked, "still the nameserver of the losing registrar's other domain")
-		assert.Nil(t, hostRow("ns."+other, rar2), "no copy under another registrar's domain")
+		own := hostRow("ns."+other, rar2)
+		require.NotNil(t, own, "its own host of a name under another registrar's domain")
+		assert.True(t, own.Linked)
+		require.NoError(t, db.Table("host_addresses").Where("host_ro_id = ?", own.RoID).Count(&addrs).Error)
+		assert.Zero(t, addrs, "which holds no addresses")
+		kept := hostRow("ns."+other, rar1)
+		require.NotNil(t, kept, "the losing registrar's host stays")
+		require.NoError(t, db.Table("host_addresses").Where("host_ro_id = ?", kept.RoID).Count(&addrs).Error)
+		assert.Equal(t, int64(1), addrs, "with its address: it is under that registrar's own domain")
+		assert.False(t, kept.Linked, "no domain uses it now")
+		assertOneHostModel(t, db, tld)
+	})
+	t.Run("contacts: one copy for the gaining registrar, the source untouched", func(t *testing.T) {
+		dom, err := f.domainRepo.GetDomainByName(ctx, name, false)
+		require.NoError(t, err)
+		assert.True(t, strings.HasPrefix(dom.RegistrantID.String(), entities.TransferContactIDPrefix), "a registry-minted ID, got %s", dom.RegistrantID)
+		assert.Equal(t, dom.RegistrantID, dom.TechID, "one contact in two mandatory roles is copied once")
+		var source, made postgres.Contact
+		require.NoError(t, db.Where("id = ?", "c"+rar1).First(&source).Error)
+		require.NoError(t, db.Where("id = ?", dom.RegistrantID.String()).First(&made).Error)
+		assert.Equal(t, rar1, source.ClID, "the losing registrar keeps its contact")
+		assert.Equal(t, rar2, made.ClID)
+		assert.Equal(t, source.Email, made.Email)
+		assert.Equal(t, source.NameInt, made.NameInt)
+		assert.NotEqual(t, source.RoID, made.RoID)
+		assert.NotEqual(t, source.AuthInfo, made.AuthInfo, "the copy has an authorization code of its own")
+		assert.True(t, made.OK)
+		var copies int64
+		require.NoError(t, db.Model(&postgres.Contact{}).Where("cl_id = ? AND id LIKE ?", rar2, entities.TransferContactIDPrefix+"%").Count(&copies).Error)
+		assert.Equal(t, int64(1), copies, "an approval refused and planned again leaves no copy behind")
+		kept, err := f.domainRepo.GetDomainByName(ctx, other, false)
+		require.NoError(t, err)
+		assert.Equal(t, entities.ClIDType("c"+rar1), kept.RegistrantID, "the losing registrar's other domain keeps its contact")
 	})
 	t.Run("the gaining registrar is told, and the transfer is billed", func(t *testing.T) {
 		msg, _, err := polls.Request(ctx, scope2)
 		require.NoError(t, err)
 		require.NotNil(t, msg)
-		assert.Contains(t, msg.Message, "replace them with your own")
+		dom, err := f.domainRepo.GetDomainByName(ctx, name, false)
+		require.NoError(t, err)
+		assert.Contains(t, msg.Message, "contacts copied to you: registrant and tech "+dom.RegistrantID.String())
 		assert.Equal(t, entities.TransferStatusClientApproved, msg.Transfer.Status)
 		var types []string
 		require.NoError(t, db.Table("domain_events").Where("subject = ? AND type LIKE ?", name, "domain.transfer%").Pluck("type", &types).Error)
@@ -339,6 +402,133 @@ func TestTransferAutoApprovalOverPostgres(t *testing.T) {
 	})
 }
 
+// The losing registrar is told which of its hosts lost their addresses when
+// the registry approves a transfer (entities.AddTransferHostNote): the note
+// is made inside the write, from the hosts as it found them.
+func TestTransferHostNoteOverPostgres(t *testing.T) {
+	f := newEPPFixture(t)
+	ctx, db, tld, rar1, rar2 := context.Background(), f.db, f.tld, f.rar1, f.rar2
+	scope1, scope2 := entities.RegistrarClID(rar1), entities.RegistrarClID(rar2)
+	transfers := postgres.NewDomainTransferRepository(db, "EPPTEST")
+	f.registry.SetTransferRepo(transfers)
+	svc := NewEPPDomainService(EPPDomainServiceDeps{
+		Domains: f.domainRepo, NNDNs: postgres.NewGormNNDNRepository(db), TLDs: f.tldRepo, Phases: postgres.NewGormPhaseRepository(db),
+		Contacts: postgres.NewContactRepository(db, "EPPTEST"), Hosts: f.hostRepo, Registrars: postgres.NewGormRegistrarRepository(db),
+		Transfers: transfers, Register: f.registry,
+	})
+	hosts := NewEPPHostService(EPPHostServiceDeps{Hosts: f.hostRepo, Domains: f.domainRepo, TLDs: f.tldRepo, Roids: f.roids})
+	polls := NewEPPPollService(transfers)
+	require.NoError(t, NewAccreditationService(postgres.NewAccreditationRepository(db), postgres.NewGormRegistrarRepository(db), f.tldRepo, f.events).
+		CreateAccreditation(ctx, tld, rar2))
+	noLock(t, db, tld)
+
+	const code = "Tr4nsf3r-C0de-Xq9#Lm2!" // #nosec G101 -- a test fixture's authInfo, not a credential
+	// rar1 sponsors moving, plain, own and kept. Under moving: ns1 (used by
+	// moving and kept, with an address: rar1 keeps it, stripped), ns2 (used
+	// by moving alone: it moves), ns3 (used by kept alone, with an address:
+	// stripped) and ns4 (used by kept, without an address: nothing to lose).
+	moving, plain, own, kept := "moving."+tld, "plain."+tld, "own."+tld, "kept."+tld
+	for _, n := range []string{moving, plain, own, kept} {
+		_, err := svc.Create(ctx, scope1, commands.EPPCreateDomainCommand{
+			Name: n, RegistrantID: "c" + rar1, Contacts: []commands.EPPDomainContact{{Type: "tech", ID: "c" + rar1}},
+			HostNames: []string{"ns1." + rar1 + ".net"}, AuthInfo: code,
+		})
+		require.NoError(t, err)
+	}
+	host := func(name string, addrs ...string) {
+		t.Helper()
+		cmd := commands.EPPCreateHostCommand{Name: name}
+		for _, a := range addrs {
+			cmd.Addresses = append(cmd.Addresses, commands.EPPHostAddress{Address: a})
+		}
+		_, err := hosts.Create(ctx, scope1, cmd)
+		require.NoError(t, err)
+	}
+	use := func(name string, hostNames ...string) {
+		t.Helper()
+		_, err := svc.Update(ctx, scope1, commands.EPPUpdateDomainCommand{Name: name, AddHostNames: hostNames})
+		require.NoError(t, err)
+	}
+	host("ns1."+moving, "208.77.190.196")
+	host("ns2."+moving, "208.77.190.197")
+	host("ns3."+moving, "208.77.190.198")
+	host("ns4." + moving)
+	use(moving, "ns1."+moving, "ns2."+moving)
+	use(kept, "ns1."+moving, "ns3."+moving, "ns4."+moving)
+	// own has a host under it that kept uses, with an address: stripped
+	// too, by the approval the losing registrar gives itself.
+	host("ns1."+own, "208.77.190.199")
+	host("ns2."+own, "208.77.190.200")
+	use(own, "ns1."+own)
+	use(kept, "ns2."+own)
+
+	drain := func() {
+		t.Helper()
+		for _, s := range []entities.RegistrarClID{scope1, scope2} {
+			for {
+				m, _, err := polls.Request(ctx, s)
+				require.NoError(t, err)
+				if m == nil {
+					break
+				}
+				_, err = polls.Ack(ctx, s, strconv.FormatInt(m.ID, 10))
+				require.NoError(t, err)
+			}
+		}
+	}
+	next := func(s entities.RegistrarClID) *entities.PollMessage {
+		t.Helper()
+		m, _, err := polls.Request(ctx, s)
+		require.NoError(t, err)
+		if m != nil {
+			_, err = polls.Ack(ctx, s, strconv.FormatInt(m.ID, 10))
+			require.NoError(t, err)
+		}
+		return m
+	}
+	autoApprove := func(name string) {
+		t.Helper()
+		_, err := svc.TransferRequest(ctx, scope2, commands.EPPTransferDomainCommand{Name: name, AuthInfo: ptr(code)})
+		require.NoError(t, err)
+		require.NoError(t, db.Exec("UPDATE domain_transfers SET action_date = ? WHERE domain_name = ?", time.Now().UTC().Add(-time.Hour), name).Error)
+		drain()
+		res := f.registry.BatchApproveDueTransfers(ctx, []string{name}, time.Now().UTC())
+		require.Equal(t, []string{name}, res.Succeeded, "failed: %v", res.Failed)
+	}
+
+	t.Run("the registry approves: the losing registrar's message names the hosts that lost addresses", func(t *testing.T) {
+		autoApprove(moving)
+		losing := next(scope1)
+		require.NotNil(t, losing)
+		assert.Equal(t, entities.PollMsgTransferServerApproved+"; addresses removed from your hosts: ns1."+moving+", ns3."+moving, losing.Message,
+			"not ns2, which moved with the domain, nor ns4, which had no address")
+		assert.Equal(t, entities.TransferStatusServerApproved, losing.Transfer.Status)
+		gaining := next(scope2)
+		require.NotNil(t, gaining)
+		assert.Contains(t, gaining.Message, entities.PollMsgTransferServerApproved)
+		assert.NotContains(t, gaining.Message, "addresses removed", "the gaining registrar's message is about its contacts only")
+		assertOneHostModel(t, db, tld)
+	})
+	t.Run("no host lost an address: the message is the approval alone", func(t *testing.T) {
+		autoApprove(plain)
+		losing := next(scope1)
+		require.NotNil(t, losing)
+		assert.Equal(t, entities.PollMsgTransferServerApproved, losing.Message)
+	})
+	t.Run("the losing registrar approves: it gets no message", func(t *testing.T) {
+		_, err := svc.TransferRequest(ctx, scope2, commands.EPPTransferDomainCommand{Name: own, AuthInfo: ptr(code)})
+		require.NoError(t, err)
+		drain()
+		tr, err := svc.TransferApprove(ctx, scope1, own)
+		require.NoError(t, err)
+		require.Equal(t, entities.TransferStatusClientApproved, tr.Status)
+		assert.Nil(t, next(scope1), "it took the step itself")
+		gaining := next(scope2)
+		require.NotNil(t, gaining)
+		assert.NotContains(t, gaining.Message, "addresses removed")
+	})
+}
+
 func dueNames(due []DueTransfer) []string {
 	out := make([]string, len(due))
 	for i, d := range due {
@@ -357,4 +547,247 @@ func noLock(t *testing.T, db *gorm.DB, tld string) {
 	policy.UpdatedAt = time.Now().UTC()
 	require.NoError(t, postgres.NewLifecyclePolicyRepository(db).SavePolicy(context.Background(), policy, func(*entities.LifecyclePolicy) ([]entities.DomainEvent, error) { return nil, nil }))
 	require.NoError(t, db.Exec("UPDATE phases SET lifecycle_policy_name = ? WHERE tld_name = ?", policy.Name, tld).Error)
+}
+
+// assertOneHostModel asserts what ADR 0006 (amended 2026-12-24) says of the
+// hosts of tld as stored: no domain has a nameserver another registrar
+// holds, and no host under a registered name holds addresses unless that
+// name's sponsor holds it.
+func assertOneHostModel(t *testing.T, db *gorm.DB, tld string) {
+	t.Helper()
+	var cross []string
+	require.NoError(t, db.Raw(`SELECT d.name || ' (' || d.cl_id || ') -> ' || h.name || ' (' || h.cl_id || ')'
+		FROM domain_hosts dh JOIN domains d ON d.ro_id = dh.domain_ro_id JOIN hosts h ON h.ro_id = dh.host_ro_id
+		WHERE d.tld_name = ? AND d.cl_id <> h.cl_id`, tld).Scan(&cross).Error)
+	assert.Empty(t, cross, "a domain's nameservers are its sponsor's host objects")
+	var foreign []string
+	require.NoError(t, db.Raw(`SELECT h.name || ' (' || h.cl_id || ') under ' || d.name || ' (' || d.cl_id || ')'
+		FROM hosts h JOIN domains d ON (h.name = d.name OR reverse(h.name) LIKE reverse('.' || d.name) || '%')
+		WHERE d.tld_name = ? AND d.cl_id <> h.cl_id
+		AND EXISTS (SELECT 1 FROM host_addresses ha WHERE ha.host_ro_id = h.ro_id)`, tld).Scan(&foreign).Error)
+	assert.Empty(t, foreign, "a registrar's host under another registrar's domain holds no addresses")
+}
+
+// TestTransferHostsOverPostgres approves transfers over the Postgres
+// repositories with a host of every kind entities.PlanTransferHosts tells
+// apart, there and back, and checks what is stored against the one host
+// model: links, addresses and the zone's glue.
+func TestTransferHostsOverPostgres(t *testing.T) {
+	f := newEPPFixture(t)
+	ctx, db, tld, rar1, rar2 := context.Background(), f.db, f.tld, f.rar1, f.rar2
+	scope1, scope2 := entities.RegistrarClID(rar1), entities.RegistrarClID(rar2)
+	transfers := postgres.NewDomainTransferRepository(db, "EPPTEST")
+	f.registry.SetTransferRepo(transfers)
+	svc := NewEPPDomainService(EPPDomainServiceDeps{
+		Domains: f.domainRepo, NNDNs: postgres.NewGormNNDNRepository(db), TLDs: f.tldRepo, Phases: postgres.NewGormPhaseRepository(db),
+		Contacts: postgres.NewContactRepository(db, "EPPTEST"), Hosts: f.hostRepo, Registrars: postgres.NewGormRegistrarRepository(db),
+		Transfers: transfers, Register: f.registry,
+	})
+	hosts := NewEPPHostService(EPPHostServiceDeps{Hosts: f.hostRepo, Domains: f.domainRepo, TLDs: f.tldRepo, Roids: f.roids})
+	require.NoError(t, NewAccreditationService(postgres.NewAccreditationRepository(db), postgres.NewGormRegistrarRepository(db), f.tldRepo, f.events).
+		CreateAccreditation(ctx, tld, rar2))
+	noLock(t, db, tld)
+
+	const code = "Tr4nsf3r-C0de-Xq9#Lm2!" // #nosec G101 -- a test fixture's authInfo, not a credential
+	const addr1, addr2, addr3, addr4 = "208.77.190.196", "208.77.190.197", "208.77.190.198", "208.77.190.199"
+	// rar1 sponsors a, b and c; b is the one that moves. Each has rar1's
+	// external ns1.<rar1>.net from its creation; shared is an external name
+	// both registrars hold already.
+	a, b, c := "a."+tld, "b."+tld, "c."+tld
+	shared := "ns.shared" + tld + ".net"
+	domain := func(scope entities.RegistrarClID, name string) {
+		t.Helper()
+		_, err := svc.Create(ctx, scope, commands.EPPCreateDomainCommand{
+			Name: name, RegistrantID: "c" + scope.String(), Contacts: []commands.EPPDomainContact{{Type: "tech", ID: "c" + scope.String()}},
+			HostNames: []string{"ns1." + scope.String() + ".net"}, AuthInfo: code,
+		})
+		require.NoError(t, err)
+	}
+	host := func(scope entities.RegistrarClID, name string, addrs ...string) {
+		t.Helper()
+		cmd := commands.EPPCreateHostCommand{Name: name}
+		for _, a := range addrs {
+			cmd.Addresses = append(cmd.Addresses, commands.EPPHostAddress{Address: a})
+		}
+		_, err := hosts.Create(ctx, scope, cmd)
+		require.NoError(t, err)
+	}
+	use := func(scope entities.RegistrarClID, name string, hostNames ...string) {
+		t.Helper()
+		_, err := svc.Update(ctx, scope, commands.EPPUpdateDomainCommand{Name: name, AddHostNames: hostNames})
+		require.NoError(t, err)
+	}
+	for _, n := range []string{a, b, c} {
+		domain(scope1, n)
+	}
+	host(scope1, "ns1."+b, addr1) // under b, used by b and c: rar1 keeps it for c
+	host(scope1, "ns2."+b, addr2) // under b, used by b alone: it moves
+	host(scope1, "ns3."+b, addr3) // under b, used by c alone
+	host(scope1, "ns1."+a, addr4) // under a, rar1's own domain, used by b and c
+	host(scope1, shared)
+	host(scope2, shared) // the gaining registrar holds this name already
+	// A name stored in a form entities.NewHost would rewrite, as an import
+	// can leave one: the transfer keeps it as stored and is not held up.
+	odd := "NS.Odd" + tld + ".NET"
+	host(scope1, strings.ToLower(odd))
+	use(scope1, b, "ns1."+b, "ns2."+b, "ns1."+a, shared, strings.ToLower(odd))
+	require.NoError(t, db.Exec("UPDATE hosts SET name = ? WHERE name = ? AND cl_id = ?", odd, strings.ToLower(odd), rar1).Error)
+	use(scope1, c, "ns1."+b, "ns3."+b, "ns1."+a)
+
+	row := func(name, clid string) *postgres.Host {
+		t.Helper()
+		var h postgres.Host
+		if err := db.Where("name = ? AND cl_id = ?", name, clid).First(&h).Error; err != nil {
+			return nil
+		}
+		return &h
+	}
+	addresses := func(h *postgres.Host) []string {
+		t.Helper()
+		require.NotNil(t, h)
+		var out []string
+		require.NoError(t, db.Table("host_addresses").Where("host_ro_id = ?", h.RoID).Order("address").Pluck("address", &out).Error)
+		return out
+	}
+	nameservers := func(name string) map[string]string {
+		t.Helper()
+		dom, err := f.domainRepo.GetDomainByName(ctx, name, true)
+		require.NoError(t, err)
+		out := map[string]string{}
+		for _, h := range dom.Hosts {
+			out[h.Name.String()] = h.ClID.String()
+		}
+		return out
+	}
+	glue := func() map[string][]string {
+		t.Helper()
+		rrs, err := f.domainRepo.GetActiveDomainGlue(ctx, tld)
+		require.NoError(t, err)
+		out := map[string][]string{}
+		for _, rr := range rrs {
+			fields := strings.Fields(rr.String())
+			out[strings.TrimSuffix(fields[0], ".")] = append(out[strings.TrimSuffix(fields[0], ".")], fields[len(fields)-1])
+		}
+		return out
+	}
+	transfer := func(name string, from, to entities.RegistrarClID) {
+		t.Helper()
+		_, err := svc.Update(ctx, from, commands.EPPUpdateDomainCommand{Name: name, AuthInfo: ptr(code)})
+		require.NoError(t, err)
+		_, err = svc.TransferRequest(ctx, to, commands.EPPTransferDomainCommand{Name: name, AuthInfo: ptr(code)})
+		require.NoError(t, err)
+		tr, err := svc.TransferApprove(ctx, from, name)
+		require.NoError(t, err)
+		require.Equal(t, entities.TransferStatusClientApproved, tr.Status)
+	}
+
+	before := map[string]int64{}
+	for _, n := range []string{"ns1." + b, "ns2." + b, "ns3." + b, "ns1." + a, shared} {
+		before[n] = row(n, rar1).RoID
+	}
+	sharedOfGaining := row(shared, rar2).RoID
+	glueBefore := glue()
+	require.Equal(t, map[string][]string{"ns1." + b: {addr1}, "ns2." + b: {addr2}, "ns3." + b: {addr3}, "ns1." + a: {addr4}}, glueBefore)
+	assertOneHostModel(t, db, tld)
+
+	transfer(b, scope1, scope2)
+
+	t.Run("every nameserver of the transferred domain is the gaining registrar's host", func(t *testing.T) {
+		assert.Equal(t, map[string]string{"ns1." + rar1 + ".net": rar2, "ns1." + b: rar2, "ns2." + b: rar2, "ns1." + a: rar2, shared: rar2, odd: rar2}, nameservers(b))
+	})
+	t.Run("the losing registrar's other domain keeps its own hosts", func(t *testing.T) {
+		assert.Equal(t, map[string]string{"ns1." + rar1 + ".net": rar1, "ns1." + b: rar1, "ns3." + b: rar1, "ns1." + a: rar1}, nameservers(c))
+	})
+	t.Run("no link crosses sponsors, and no registrar holds addresses under another's domain", func(t *testing.T) {
+		assertOneHostModel(t, db, tld)
+	})
+	t.Run("a host under the domain that only the domain used moves, with its ROID and address", func(t *testing.T) {
+		moved := row("ns2."+b, rar2)
+		require.NotNil(t, moved)
+		assert.Equal(t, before["ns2."+b], moved.RoID)
+		assert.Equal(t, []string{addr2}, addresses(moved))
+		assert.Nil(t, row("ns2."+b, rar1))
+	})
+	t.Run("a host under the domain that another domain uses stays the losing registrar's, without its address; the gaining registrar's own has it", func(t *testing.T) {
+		kept := row("ns1."+b, rar1)
+		require.NotNil(t, kept)
+		assert.Equal(t, before["ns1."+b], kept.RoID)
+		assert.Empty(t, addresses(kept))
+		assert.True(t, kept.Linked, "c still uses it")
+		own := row("ns1."+b, rar2)
+		require.NotNil(t, own)
+		assert.NotEqual(t, kept.RoID, own.RoID)
+		assert.Equal(t, []string{addr1}, addresses(own))
+		assert.True(t, own.Linked)
+		assert.True(t, own.InBailiwick)
+	})
+	t.Run("the same for a host under the domain that only the other domain uses", func(t *testing.T) {
+		assert.Empty(t, addresses(row("ns3."+b, rar1)))
+		own := row("ns3."+b, rar2)
+		require.NotNil(t, own, "the glue of the domain goes with it")
+		assert.Equal(t, []string{addr3}, addresses(own))
+		assert.False(t, own.Linked, "no domain of the gaining registrar uses it")
+	})
+	t.Run("a host under another of the losing registrar's domains: the gaining registrar's own, without addresses", func(t *testing.T) {
+		own := row("ns1."+a, rar2)
+		require.NotNil(t, own)
+		assert.Empty(t, addresses(own))
+		assert.True(t, own.Linked)
+		left := row("ns1."+a, rar1)
+		assert.Equal(t, before["ns1."+a], left.RoID)
+		assert.Equal(t, []string{addr4}, addresses(left), "the losing registrar's is untouched")
+	})
+	t.Run("a name the gaining registrar already holds is used, not created again", func(t *testing.T) {
+		assert.Equal(t, sharedOfGaining, row(shared, rar2).RoID)
+		assert.True(t, row(shared, rar2).Linked)
+		assert.False(t, row(shared, rar1).Linked, "the losing registrar's is left, unused")
+	})
+	t.Run("the zone's glue names each host once, from the sponsor of the name above it", func(t *testing.T) {
+		// ns3.b is no nameserver of a domain of rar2's, so it is no glue
+		// now: c names it, and b's own zone answers for it.
+		assert.Equal(t, map[string][]string{"ns1." + b: {addr1}, "ns2." + b: {addr2}, "ns1." + a: {addr4}}, glue())
+	})
+
+	t.Run("update: the holder of a host under another registrar's domain adds no addresses, and is not asked for one", func(t *testing.T) {
+		// rar1's ns1.b is a nameserver of c and has no addresses.
+		_, err := hosts.Update(ctx, scope1, commands.EPPUpdateHostCommand{Name: "ns1." + b, AddAddresses: []commands.EPPHostAddress{{Address: addr1}}})
+		require.ErrorIs(t, err, entities.ErrEPPHostAddressNotSponsor)
+		_, err = hosts.Update(ctx, scope1, commands.EPPUpdateHostCommand{Name: "ns1." + b, AddStatuses: []string{entities.HostStatusClientUpdateProhibited}})
+		require.NoError(t, err, "a linked host with no addresses under another's domain takes a status")
+		_, err = hosts.Update(ctx, scope1, commands.EPPUpdateHostCommand{Name: "ns1." + b, RemoveStatuses: []string{entities.HostStatusClientUpdateProhibited}})
+		require.NoError(t, err)
+		// rar2's ns1.a, the same the other way round.
+		_, err = hosts.Update(ctx, scope2, commands.EPPUpdateHostCommand{Name: "ns1." + a, AddAddresses: []commands.EPPHostAddress{{Address: addr4}}})
+		require.ErrorIs(t, err, entities.ErrEPPHostAddressNotSponsor)
+		assertOneHostModel(t, db, tld)
+	})
+	t.Run("update: under its own domain a registrar adds addresses, and a nameserver keeps one, as before", func(t *testing.T) {
+		_, err := hosts.Update(ctx, scope2, commands.EPPUpdateHostCommand{Name: "ns1." + b, AddAddresses: []commands.EPPHostAddress{{Address: addr3}},
+			RemoveAddresses: []commands.EPPHostAddress{{Address: addr1}}})
+		require.NoError(t, err)
+		_, err = hosts.Update(ctx, scope2, commands.EPPUpdateHostCommand{Name: "ns1." + b, RemoveAddresses: []commands.EPPHostAddress{{Address: addr3}}})
+		require.ErrorIs(t, err, entities.ErrEPPHostNeedsAddress)
+		_, err = hosts.Update(ctx, scope2, commands.EPPUpdateHostCommand{Name: "ns1." + b, AddAddresses: []commands.EPPHostAddress{{Address: addr1}},
+			RemoveAddresses: []commands.EPPHostAddress{{Address: addr3}}})
+		require.NoError(t, err)
+	})
+
+	// And back: rar1 holds ns1.b and ns3.b already, without addresses, and
+	// rar2's ns1.a, ns2.b and shared host are used by b alone.
+	transfer(b, scope2, scope1)
+
+	t.Run("back: the registrar's own hosts are used again, and take the glue back", func(t *testing.T) {
+		assert.Equal(t, map[string]string{"ns1." + rar1 + ".net": rar1, "ns1." + b: rar1, "ns2." + b: rar1, "ns1." + a: rar1, shared: rar1, odd: rar1}, nameservers(b))
+		assert.Equal(t, before["ns1."+b], row("ns1."+b, rar1).RoID, "the host it kept")
+		assert.Equal(t, []string{addr1}, addresses(row("ns1."+b, rar1)))
+		assert.Equal(t, []string{addr3}, addresses(row("ns3."+b, rar1)))
+		assert.Equal(t, before["ns2."+b], row("ns2."+b, rar1).RoID, "moved back")
+		assert.Equal(t, before["ns1."+a], row("ns1."+a, rar1).RoID)
+		assert.Equal(t, before[shared], row(shared, rar1).RoID)
+		for _, n := range []string{"ns1." + b, "ns3." + b} {
+			assert.Empty(t, addresses(row(n, rar2)), "%s: what the other registrar is left with holds no addresses", n)
+		}
+		assertOneHostModel(t, db, tld)
+		assert.Equal(t, glueBefore, glue(), "the zone is as it was before either transfer")
+	})
 }

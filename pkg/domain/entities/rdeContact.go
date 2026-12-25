@@ -162,7 +162,76 @@ func (p *RDEContactPostalInfo) ToCSV() []string {
 	return append([]string{p.Type, p.Name, p.Org}, addr...)
 }
 
-// ToEntity converts the RDEContactPostalInfo to an ContactPostalInfo entity
+// The fields RFC 5733 requires of postal info, as MissingFields names them.
+const (
+	PostalInfoFieldName        = "name"
+	PostalInfoFieldCity        = "city"
+	PostalInfoFieldCountryCode = "country code"
+)
+
+// MissingFields names the required fields the deposit left blank, in the
+// order name, city, country code.
+func (p *RDEContactPostalInfo) MissingFields() []string {
+	var missing []string
+	if NormalizeString(p.Name) == "" {
+		missing = append(missing, PostalInfoFieldName)
+	}
+	if NormalizeString(p.Address.City) == "" {
+		missing = append(missing, PostalInfoFieldCity)
+	}
+	if NormalizeString(p.Address.CountryCode) == "" {
+		missing = append(missing, PostalInfoFieldCountryCode)
+	}
+	return missing
+}
+
+// ToDepositEntity is the postal info as the deposit has it, for an import
+// that keeps what a deposit holds: a required field the deposit left blank
+// stays blank, and is named in missing. Every field that has a value is
+// held to the same rules as in ToEntity, and so is the move of an int form
+// that is not ASCII to loc.
+//
+// With anything missing the result is not valid postal info (IsValid is
+// false) and no contact rule accepts it: it is for storing only.
+func (p *RDEContactPostalInfo) ToDepositEntity() (pi *ContactPostalInfo, missing []string, err error) {
+	missing = p.MissingFields()
+	if len(missing) == 0 {
+		pi, err = p.ToEntity()
+		return pi, nil, err
+	}
+	// The other fields are checked beside stand-ins for the blank ones,
+	// which are taken out again before anything is returned.
+	checked := *p
+	checked.Address.Street = append([]string(nil), p.Address.Street...)
+	for _, field := range missing {
+		switch field {
+		case PostalInfoFieldName:
+			checked.Name = "x"
+		case PostalInfoFieldCity:
+			checked.Address.City = "x"
+		case PostalInfoFieldCountryCode:
+			checked.Address.CountryCode = "US"
+		}
+	}
+	pi, err = checked.ToEntity()
+	if err != nil {
+		return nil, missing, err
+	}
+	for _, field := range missing {
+		switch field {
+		case PostalInfoFieldName:
+			pi.Name = ""
+		case PostalInfoFieldCity:
+			pi.Address.City = ""
+		case PostalInfoFieldCountryCode:
+			pi.Address.CountryCode = ""
+		}
+	}
+	return pi, missing, nil
+}
+
+// ToEntity converts the RDEContactPostalInfo to an ContactPostalInfo entity.
+// A blank name, city or country code is refused: nothing is made up for it.
 func (p *RDEContactPostalInfo) ToEntity() (*ContactPostalInfo, error) {
 	addr, err := p.Address.ToEntity()
 	if err != nil {
@@ -174,10 +243,6 @@ func (p *RDEContactPostalInfo) ToEntity() (*ContactPostalInfo, error) {
 		p.Type = "loc"
 	}
 
-	// TODO: FIXM: We add "NA" for empty fields to pass validation, this should be removed when we have a proper validation
-	if NormalizeString(p.Name) == "" {
-		p.Name = "NA"
-	}
 	cpi, err := NewContactPostalInfo(p.Type, p.Name, addr)
 	if err != nil {
 		return nil, err

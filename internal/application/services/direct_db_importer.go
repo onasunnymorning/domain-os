@@ -29,6 +29,18 @@ type RunReport struct {
 	SkippedHosts     []SkippedItem  `json:"skipped_hosts"`
 	ModifiedDomains  []ModifiedItem `json:"modified_domains"`
 	SkippedDSRecords []SkippedItem  `json:"skipped_ds_records"`
+	// The rows of the deposit's contact postal info and contact statuses that
+	// ImportContacts left out, each under its contact's ID
+	// (direct_db_importer_contacts.go).
+	SkippedContactPostalInfo []SkippedItem `json:"skipped_contact_postal_info"`
+	SkippedContactStatuses   []SkippedItem `json:"skipped_contact_statuses"`
+	// The postal info imported with a required field (name, city, country
+	// code) blank, because the deposit has it blank. The reason names the
+	// fields. Nothing is made up for them.
+	ContactPostalInfoBlankFields []SkippedItem `json:"contact_postal_info_blank_fields"`
+	// The contacts the deposit has in transfer, imported without their
+	// pendingTransfer status: see applyDepositContactStatus.
+	DroppedContactPendingTransfers []SkippedItem `json:"dropped_contact_pending_transfers"`
 	// The deposit's transfers in progress (direct_db_importer_transfers.go):
 	// how many became a pending transfer, how many pending transfers of
 	// domains the deposit no longer has in transfer were cancelled, the
@@ -60,6 +72,10 @@ func (r *RunReport) Merge(other RunReport) {
 	r.SkippedHosts = append(r.SkippedHosts, other.SkippedHosts...)
 	r.ModifiedDomains = append(r.ModifiedDomains, other.ModifiedDomains...)
 	r.SkippedDSRecords = append(r.SkippedDSRecords, other.SkippedDSRecords...)
+	r.SkippedContactPostalInfo = append(r.SkippedContactPostalInfo, other.SkippedContactPostalInfo...)
+	r.ContactPostalInfoBlankFields = append(r.ContactPostalInfoBlankFields, other.ContactPostalInfoBlankFields...)
+	r.SkippedContactStatuses = append(r.SkippedContactStatuses, other.SkippedContactStatuses...)
+	r.DroppedContactPendingTransfers = append(r.DroppedContactPendingTransfers, other.DroppedContactPendingTransfers...)
 	r.ImportedTransfers += other.ImportedTransfers
 	r.CancelledTransfers += other.CancelledTransfers
 	r.DroppedPendingTransfers = append(r.DroppedPendingTransfers, other.DroppedPendingTransfers...)
@@ -232,7 +248,7 @@ func (s *DirectDBImporter) SaveReport(path string) error {
 	return os.WriteFile(path, data, 0600)
 }
 
-func parseJiscTime(s string) (time.Time, error) {
+func parseDepositTime(s string) (time.Time, error) {
 	if s == "" {
 		return time.Time{}, fmt.Errorf("empty string")
 	}
@@ -240,7 +256,7 @@ func parseJiscTime(s string) (time.Time, error) {
 	if t, err := time.Parse(time.RFC3339, s); err == nil {
 		return t, nil
 	}
-	// Try SQL format seen in JISC export (YYYY-MM-DD HH:MM:SS)
+	// Try the SQL format some exports use (YYYY-MM-DD HH:MM:SS)
 	if t, err := time.Parse("2006-01-02 15:04:05", s); err == nil {
 		// Assume UTC if generic
 		return t.UTC(), nil
@@ -255,6 +271,17 @@ func parseJiscTime(s string) (time.Time, error) {
 // skipped counts contacts that were present in the staged DB but excluded due to
 // unmapped CLIDs or RoID generation failures — these will NOT be in Postgres, so
 // any domain referencing them as registrant/admin/tech/billing will fail the FK gate.
+//
+// A contact is imported with the postal info and the statuses the staged DB
+// holds for it, and a re-import makes both what the deposit has: replaced,
+// and cleared where it has none. A staged DB without the postal info table
+// (StagedContactPostalInfoTable) or the statuses table was built before they
+// were staged, or by a caller that has none: it says nothing about them, so
+// the postal info or statuses already stored are left as they are, and a new
+// contact gets no postal info, or the ok status. Rows that are left out are in
+// the report (SkippedContactPostalInfo, SkippedContactStatuses), and so are
+// the contacts imported without their pendingTransfer status
+// (DroppedContactPendingTransfers): this registry has no contact transfers.
 //
 // It starts after from (the zero cursor for a fresh run) with from's counts,
 // and reports a cursor to heartbeat after every committed batch.
@@ -276,6 +303,26 @@ func (s *DirectDBImporter) ImportContacts(ctx context.Context, sqliteDB *sql.DB,
 		log.Printf("IngestContacts: Failed to count total rows: %v", err)
 	}
 
+	postalStaged, err := stagedTableExists(sqliteDB, StagedContactPostalInfoTable)
+	if err != nil {
+		return total, inserted, updated, skipped, fmt.Errorf("IngestContacts: check for staged postal info: %w", err)
+	}
+	if !postalStaged {
+		log.Printf("IngestContacts: the staging database holds no contact postal info; postal info already stored is left as it is")
+	}
+	statusesStaged, err := stagedTableExists(sqliteDB, StagedContactStatusesTable)
+	if err != nil {
+		return total, inserted, updated, skipped, fmt.Errorf("IngestContacts: check for staged contact statuses: %w", err)
+	}
+	if !statusesStaged {
+		log.Printf("IngestContacts: the staging database holds no contact statuses; statuses already stored are left as they are")
+	}
+	upsertSet := contactUpsertSet(postalStaged, statusesStaged)
+
+	type rawContact struct {
+		id, voice, fax, email, clid, crrr, crdate, uprr, upDate sql.NullString
+	}
+
 	for {
 		rows, err := sqliteDB.Query(`SELECT id, roid, voice, fax, email, clid, crrr, crdate, uprr, "update" FROM contacts WHERE id > ? ORDER BY id LIMIT ?`, lastKey, batchSize)
 		if err != nil {
@@ -283,19 +330,45 @@ func (s *DirectDBImporter) ImportContacts(ctx context.Context, sqliteDB *sql.DB,
 			return total, inserted, updated, skipped, err
 		}
 
-		var batch []*dbModels.Contact
-		currentBatchMaxKey := ""
-
-		rowCount := 0
+		var rawContacts []rawContact
 		for rows.Next() {
-			rowCount++
-			var id, roid, voice, fax, email, clid, crrr, crdate, uprr, upDate sql.NullString
-			if err := rows.Scan(&id, &roid, &voice, &fax, &email, &clid, &crrr, &crdate, &uprr, &upDate); err != nil {
+			var r rawContact
+			var roid sql.NullString // the deposit's ROID is not kept: see below
+			if err := rows.Scan(&r.id, &roid, &r.voice, &r.fax, &r.email, &r.clid, &r.crrr, &r.crdate, &r.uprr, &r.upDate); err != nil {
 				rows.Close()
 				log.Printf("IngestContacts: Scan failed: %v", err)
 				return total, inserted, updated, skipped, err
 			}
-			currentBatchMaxKey = id.String
+			rawContacts = append(rawContacts, r)
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return total, inserted, updated, skipped, fmt.Errorf("IngestContacts: read staged contacts: %w", err)
+		}
+
+		if len(rawContacts) == 0 {
+			break
+		}
+		first := rawContacts[0].id.String
+		currentBatchMaxKey := rawContacts[len(rawContacts)-1].id.String
+
+		var batchReport RunReport
+		var postalInfo map[string][2]*entities.ContactPostalInfo
+		if postalStaged {
+			if postalInfo, batchReport.SkippedContactPostalInfo, batchReport.ContactPostalInfoBlankFields, err = readStagedContactPostalInfo(sqliteDB, first, currentBatchMaxKey); err != nil {
+				return total, inserted, updated, skipped, err
+			}
+		}
+		var statuses map[string]entities.ContactStatus
+		if statusesStaged {
+			if statuses, batchReport.SkippedContactStatuses, err = readStagedContactStatuses(sqliteDB, first, currentBatchMaxKey); err != nil {
+				return total, inserted, updated, skipped, err
+			}
+		}
+
+		var batch []*dbModels.Contact
+		for _, r := range rawContacts {
+			id, voice, fax, email, clid, crrr, crdate, uprr, upDate := r.id, r.voice, r.fax, r.email, r.clid, r.crrr, r.crdate, r.uprr, r.upDate
 
 			// Strict Mapping Logic
 			mapClid := func(r string) (string, bool) {
@@ -325,28 +398,28 @@ func (s *DirectDBImporter) ImportContacts(ctx context.Context, sqliteDB *sql.DB,
 			// auth_info on conflict, so re-running a batch cannot replace one already stored.
 			authInfo, aerr := entities.GenerateAuthInfo()
 			if aerr != nil {
-				rows.Close()
 				return total, inserted, updated, skipped, fmt.Errorf("generate authInfo for contact import: %w", aerr)
 			}
 
 			c := &entities.Contact{
-				ID:        entities.ClIDType(id.String),
-				RoID:      entities.RoidType(roid.String),
-				Email:     email.String,
-				ClID:      entities.ClIDType(mappedClID),
-				AuthInfo:  authInfo,
-				CreatedAt: time.Now().UTC(),
-				UpdatedAt: time.Now().UTC(),
+				ID:         entities.ClIDType(id.String),
+				Email:      email.String,
+				ClID:       entities.ClIDType(mappedClID),
+				AuthInfo:   authInfo,
+				CreatedAt:  time.Now().UTC(),
+				UpdatedAt:  time.Now().UTC(),
+				PostalInfo: postalInfo[id.String],
 			}
+			applyDepositContactStatus(c, statuses[id.String], &batchReport)
 
 			// Parse dates
 			if crdate.Valid {
-				if t, err := parseJiscTime(crdate.String); err == nil {
+				if t, err := parseDepositTime(crdate.String); err == nil {
 					c.CreatedAt = t
 				}
 			}
 			if upDate.Valid {
-				if t, err := parseJiscTime(upDate.String); err == nil {
+				if t, err := parseDepositTime(upDate.String); err == nil {
 					c.UpdatedAt = t
 				}
 			}
@@ -368,7 +441,7 @@ func (s *DirectDBImporter) ImportContacts(ctx context.Context, sqliteDB *sql.DB,
 				c.Fax = entities.E164Type(fax.String)
 			}
 
-			// Generate valid RoID for persistence
+			// Every imported contact gets a new ROID of this registry's (ADR 0017).
 			newID := s.IDGen.GenerateID()
 			if r, err := entities.NewRoidType(newID, entities.RoidTypeContact, s.Repository); err == nil {
 				c.RoID = r
@@ -379,13 +452,6 @@ func (s *DirectDBImporter) ImportContacts(ctx context.Context, sqliteDB *sql.DB,
 			}
 
 			batch = append(batch, dbModels.ToDBContact(c))
-		}
-		rows.Close()
-
-		if len(batch) == 0 {
-			if currentBatchMaxKey == "" {
-				break
-			}
 		}
 
 		if len(batch) > 0 {
@@ -398,7 +464,7 @@ func (s *DirectDBImporter) ImportContacts(ctx context.Context, sqliteDB *sql.DB,
 				res, err = tx.Model(&batch).
 					ExcludeColumn("doms_where_registrant", "doms_where_admin", "doms_where_tech", "doms_where_billing").
 					OnConflict("(id) DO UPDATE").
-					Set("voice = EXCLUDED.voice, fax = EXCLUDED.fax, email = EXCLUDED.email, cl_id = EXCLUDED.cl_id, cr_rr = EXCLUDED.cr_rr, up_rr = EXCLUDED.up_rr, updated_at = EXCLUDED.updated_at").
+					Set(upsertSet).
 					Insert()
 				return err
 			})
@@ -413,19 +479,20 @@ func (s *DirectDBImporter) ImportContacts(ctx context.Context, sqliteDB *sql.DB,
 			}
 			total += batchLen
 		}
+		// Merged once the batch is committed, so one that fails and is run
+		// again is not reported twice.
+		s.Report.Merge(batchReport)
 
 		if (total)%10000 == 0 {
 			log.Printf("IngestContacts: Processed %d / %d records (Inserted: %d, Updated: %d, Skipped: %d)", total, totalRows, inserted, updated, skipped)
 		}
 
 		lastKey = currentBatchMaxKey
-		if lastKey == "" && len(batch) > 0 {
-			lastKey = batch[len(batch)-1].ID
-		}
 
 		heartbeat(ImportCursor{Version: ImportCursorVersion, LastKey: lastKey, Processed: total, Total: totalRows, Skipped: skipped})
 	}
-	log.Printf("IngestContacts: Finished. Total: %d, Inserted: %d, Updated: %d, Skipped: %d", total, inserted, updated, skipped)
+	log.Printf("IngestContacts: Finished. Total: %d, Inserted: %d, Updated: %d, Skipped: %d, postal info rows left out: %d, statuses left out: %d",
+		total, inserted, updated, skipped, len(s.Report.SkippedContactPostalInfo), len(s.Report.SkippedContactStatuses))
 	return total, inserted, updated, skipped, nil
 }
 
@@ -452,6 +519,13 @@ func (s *DirectDBImporter) ImportHosts(ctx context.Context, sqliteDB *sql.DB, cl
 	if err := sqliteDB.QueryRow("SELECT COUNT(*) FROM hosts").Scan(&totalRows); err != nil {
 		log.Printf("IngestHosts: Failed to count total rows: %v", err)
 	}
+
+	// Whether the staged database names hosts to import without addresses.
+	var withoutAddrsTables int
+	if err := sqliteDB.QueryRowContext(ctx, `SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = ?`, StagedHostsWithoutAddressesTable).Scan(&withoutAddrsTables); err != nil {
+		return total, inserted, updated, fmt.Errorf("IngestHosts: look for hosts staged without addresses: %w", err)
+	}
+	hasWithoutAddrs := withoutAddrsTables > 0
 
 	for {
 		rows, err := sqliteDB.Query(`SELECT name, clid, crrr, uprr FROM hosts WHERE (name, clid) > (?, ?) ORDER BY name, clid LIMIT ?`, lastKey, lastClID, batchSize)
@@ -495,6 +569,29 @@ func (s *DirectDBImporter) ImportHosts(ctx context.Context, sqliteDB *sql.DB, cl
 				}
 			}
 			aRows.Close()
+		}
+
+		// Hosts imported without the addresses staged under their name,
+		// keyed as name|clid. A staged database without the table has none;
+		// one that has it and cannot be read is not imported as if it had
+		// none.
+		withoutAddrs := make(map[string]bool)
+		if hasWithoutAddrs {
+			xRows, err := sqliteDB.QueryContext(ctx, `SELECT name, clid FROM `+StagedHostsWithoutAddressesTable+` WHERE name >= ? AND name <= ?`, first, last)
+			if err != nil {
+				return total, inserted, updated, fmt.Errorf("IngestHosts: read hosts staged without addresses: %w", err)
+			}
+			for xRows.Next() {
+				var hn, hc sql.NullString
+				if err := xRows.Scan(&hn, &hc); err != nil {
+					xRows.Close()
+					return total, inserted, updated, fmt.Errorf("IngestHosts: read hosts staged without addresses: %w", err)
+				}
+				withoutAddrs[hn.String+"|"+strings.TrimSpace(hc.String)] = true
+			}
+			if err := xRows.Close(); err != nil {
+				return total, inserted, updated, fmt.Errorf("IngestHosts: read hosts staged without addresses: %w", err)
+			}
 		}
 
 		statusMap := make(map[string]entities.HostStatus)
@@ -570,6 +667,9 @@ func (s *DirectDBImporter) ImportHosts(ctx context.Context, sqliteDB *sql.DB, cl
 			}
 
 			addrs := addrMap[r.Name]
+			if withoutAddrs[r.Name+"|"+strings.TrimSpace(r.ClID)] {
+				addrs = nil
+			}
 			for _, ip := range addrs {
 				if parsed, err := netip.ParseAddr(ip); err == nil {
 					h.Addresses = append(h.Addresses, parsed)
@@ -582,7 +682,6 @@ func (s *DirectDBImporter) ImportHosts(ctx context.Context, sqliteDB *sql.DB, cl
 
 		if len(entitiesBatch) > 0 {
 			var dbHosts []*dbModels.Host
-			var dbAddrs []*dbModels.HostAddress
 
 			// Deduplicate by (name, cl_id) within the batch to prevent
 			// PG error 21000: "ON CONFLICT DO UPDATE cannot affect row a second time".
@@ -598,20 +697,30 @@ func (s *DirectDBImporter) ImportHosts(ctx context.Context, sqliteDB *sql.DB, cl
 					seen[key] = len(dbHosts)
 					dbHosts = append(dbHosts, dbH)
 				}
-				for _, a := range dbH.Addresses {
-					val := a
-					dbAddrs = append(dbAddrs, &val)
-				}
 			}
 			batchLen := int64(len(dbHosts))
 
 			// Upsert inside a transaction — batches WAL writes.
 			txErr := s.PG.RunInTransaction(ctx, func(tx *pg.Tx) error {
+				// A host imported before keeps the ROID it has: the upsert
+				// leaves ro_id alone and returns the stored one, which
+				// replaces the one minted above. Its addresses go under
+				// that ROID; under the minted one they would refer to no
+				// host, and a second import of the deposit would fail.
 				if _, err := tx.Model(&dbHosts).ExcludeColumn("addresses").
 					OnConflict("(name, cl_id) DO UPDATE").
 					Set("cr_rr = EXCLUDED.cr_rr, up_rr = EXCLUDED.up_rr, updated_at = EXCLUDED.updated_at, ok = EXCLUDED.ok, linked = EXCLUDED.linked, pending_create = EXCLUDED.pending_create, pending_delete = EXCLUDED.pending_delete, pending_update = EXCLUDED.pending_update, pending_transfer = EXCLUDED.pending_transfer, client_delete_prohibited = EXCLUDED.client_delete_prohibited, client_update_prohibited = EXCLUDED.client_update_prohibited, server_delete_prohibited = EXCLUDED.server_delete_prohibited, server_update_prohibited = EXCLUDED.server_update_prohibited").
+					Returning("ro_id").
 					Insert(); err != nil {
 					return fmt.Errorf("bulk upsert hosts: %w", err)
+				}
+				var dbAddrs []*dbModels.HostAddress
+				for _, dbH := range dbHosts {
+					for _, a := range dbH.Addresses {
+						val := a
+						val.HostRoID = dbH.RoID
+						dbAddrs = append(dbAddrs, &val)
+					}
 				}
 				if len(dbAddrs) > 0 {
 					if _, err := tx.Model(&dbAddrs).OnConflict("DO NOTHING").Insert(); err != nil {
@@ -685,7 +794,7 @@ func (s *DirectDBImporter) ImportDomains(ctx context.Context, sqliteDB *sql.DB, 
 		log.Printf("IngestDomains: Failed to count total rows: %v", err)
 	}
 
-	dsStaged, err := stagedTableExists(sqliteDB, stagedDSRecordsTable)
+	dsStaged, err := stagedTableExists(sqliteDB, StagedDSRecordsTable)
 	if err != nil {
 		return total, inserted, updated, fmt.Errorf("IngestDomains: check for staged DS records: %w", err)
 	}
@@ -886,12 +995,12 @@ func (s *DirectDBImporter) ImportDomains(ctx context.Context, sqliteDB *sql.DB, 
 			d.ApplyDepositEndOfLife(rgpMap[r.Name], policy, importedAt)
 			d.DSRecords = dsMap[r.Name]
 
-			if t, err := parseJiscTime(r.CrDate); err == nil {
+			if t, err := parseDepositTime(r.CrDate); err == nil {
 				d.CreatedAt = t
 			} else {
 				d.CreatedAt = time.Now().UTC()
 			}
-			if t, err := parseJiscTime(r.ExDate); err == nil && !t.IsZero() {
+			if t, err := parseDepositTime(r.ExDate); err == nil && !t.IsZero() {
 				d.ExpiryDate = t
 			} else {
 				// Fallback to avoid not-null constraint failure
@@ -1034,7 +1143,7 @@ func stagedTableExists(sqliteDB *sql.DB, table string) (bool, error) {
 // for the report rather than failing the batch, as RDEDomain.ToEntity does on
 // the other path.
 func readStagedDSRecords(sqliteDB *sql.DB, first, last string) (map[string][]entities.DSRecord, []SkippedItem, error) {
-	rows, err := sqliteDB.Query(`SELECT domain_name, key_tag, algorithm, digest_type, digest FROM `+stagedDSRecordsTable+` WHERE domain_name >= ? AND domain_name <= ? ORDER BY domain_name, id`, first, last)
+	rows, err := sqliteDB.Query(`SELECT domain_name, key_tag, algorithm, digest_type, digest FROM `+StagedDSRecordsTable+` WHERE domain_name >= ? AND domain_name <= ? ORDER BY domain_name, id`, first, last)
 	if err != nil {
 		return nil, nil, fmt.Errorf("IngestDomains: read staged DS records: %w", err)
 	}
@@ -1130,6 +1239,71 @@ func replaceDSRecords(tx *pg.Tx, batch []*entities.Domain) (int64, error) {
 
 // --- Link Domain Hosts ---
 
+// StagedHostsWithoutAddressesTable is the staged table that names, by
+// (name, clid), the hosts ImportHosts imports without addresses. Addresses
+// are staged by host name alone, and hosts are per registrar (ADR 0006): a
+// registrar's host under another registrar's domain shares its name with
+// the host that yields glue, and holds no addresses itself. The escrow
+// staging fills it; a staged database without it has no such host.
+const StagedHostsWithoutAddressesTable = "staged_hosts_without_addresses"
+
+// ReconcileHostFlags sets, from the links as they now are, the linked and
+// in-bailiwick flags of every host a domain of tld uses, as the domain
+// repository does when a domain's nameservers change over EPP
+// (recomputeHostLinks). The deposit's own linked status is by host name and
+// says nothing of a registrar's host, and nothing else sets in-bailiwick on
+// import. The zone's glue is decided by name and sponsor
+// (DomainRepository.GetActiveDomainGlue) and does not read the flag; the
+// flags are kept true to the links for what does read them.
+//
+// Which hosts are looked at is decided by tld; what a host's flag becomes is
+// decided by all of its links. A registrar's host is not a TLD's: one that a
+// domain of tld uses can be in-bailiwick for a domain of another TLD here, and
+// must stay so. A host without addresses is never in-bailiwick:
+// Domain.AddHost refuses that. updated_at is advanced with the flags, as
+// recomputeHostLinks does, so a host update that read the host before cannot
+// write the old flags back. Returns the number of hosts changed.
+func (s *DirectDBImporter) ReconcileHostFlags(ctx context.Context, tld string) (int64, error) {
+	res, err := s.PG.ExecContext(ctx, `
+		UPDATE hosts h SET linked = true, in_bailiwick = f.in_bailiwick, updated_at = now()
+		FROM (
+			SELECT ho.ro_id,
+				EXISTS (SELECT 1 FROM host_addresses ha WHERE ha.host_ro_id = ho.ro_id)
+				AND EXISTS (
+					SELECT 1 FROM domains p
+					JOIN domain_hosts pl ON pl.domain_ro_id = p.ro_id AND pl.host_ro_id = ho.ro_id
+					WHERE p.name = substring(ho.name from position('.' in ho.name) + 1)
+				) AS in_bailiwick
+			FROM hosts ho
+			WHERE ho.ro_id IN (
+				SELECT dh.host_ro_id FROM domain_hosts dh
+				JOIN domains d ON d.ro_id = dh.domain_ro_id
+				WHERE d.tld_name = ?)
+		) f
+		WHERE h.ro_id = f.ro_id
+		  AND (h.linked IS DISTINCT FROM true OR h.in_bailiwick IS DISTINCT FROM f.in_bailiwick)`, tld)
+	if err != nil {
+		return 0, fmt.Errorf("ReconcileHostFlags: %w", err)
+	}
+	return int64(res.RowsAffected()), nil
+}
+
+// LinkDomainHosts links every domain of the staged database to its
+// nameservers' host objects, paging on (domain, nameserver) after lastKey.
+// Returns (links read, links inserted, error).
+//
+// Hosts are per registrar (ADR 0006), so a name can have several host
+// objects, and which one a domain links to is decided here:
+//
+//  1. the host the staged database decides on: the one of the domain's own
+//     sponsor, which the escrow import stages for every nameserver a
+//     registrar's domains use, else the host the staged database holds
+//     under that name. The second is for a staged database that has one
+//     host a name; the escrow import's gate refuses such a one;
+//  2. else the host of the domain's own sponsor;
+//  3. else the oldest host of that name. A source whose registrar IDs are
+//     mapped only on import (JISC) has one host a name and ends at 2 or
+//     here.
 func (s *DirectDBImporter) LinkDomainHosts(ctx context.Context, sqliteDB *sql.DB, lastKey string, heartbeat func(processed string)) (int64, int64, error) {
 	// Links are small rows, so the linker's own default batch is larger than
 	// the importer's; a batch size set on the importer (tests) applies here too.
@@ -1148,31 +1322,35 @@ func (s *DirectDBImporter) LinkDomainHosts(ctx context.Context, sqliteDB *sql.DB
 		}
 	}
 
-	// The dedup table below is a TEMP table, which lives in one session: every
-	// statement that touches it, from its creation through each batch to the
-	// drop, must run on the same connection. Hold one from the pool for the
-	// whole operation; the pool is shared, and another linking activity on
-	// another connection cannot see or drop this session's table.
+	// Every batch looks each link's domain and nameserver up among the staged
+	// domains and hosts by name. A staged table is a copy and may carry no
+	// index; the escrow staging creates these two under the same names.
+	for _, stmt := range []string{
+		`CREATE INDEX IF NOT EXISTS idx_staged_hosts_name_clid ON hosts(name, clid)`,
+		`CREATE INDEX IF NOT EXISTS idx_staged_domains_name ON domains(name)`,
+	} {
+		if _, err := sqliteDB.ExecContext(ctx, stmt); err != nil {
+			return 0, 0, fmt.Errorf("LinkDomainHosts: index staged database: %w", err)
+		}
+	}
+
+	// One connection of the shared pool for the whole linking, so that a
+	// linking with many batches does not take a connection per batch from
+	// the other importers.
 	conn := s.PG.Conn()
 	defer conn.Close()
 
-	// Pre-materialize a host dedup lookup table (once, before the loop).
-	// When multiple hosts share the same name (from cross-TLD imports with
-	// different cl_id), we pick one deterministically. This avoids a costly
-	// DISTINCT ON + ORDER BY sort in every batch INSERT.
-	if _, err := conn.ExecContext(ctx, `
-		CREATE TEMP TABLE IF NOT EXISTS _host_dedup AS
-		SELECT DISTINCT ON (name) name, ro_id FROM hosts ORDER BY name, ro_id
-	`); err != nil {
-		return 0, 0, fmt.Errorf("LinkDomainHosts: failed to build host dedup table: %w", err)
-	}
-	if _, err := conn.ExecContext(ctx, `CREATE INDEX IF NOT EXISTS _idx_host_dedup_name ON _host_dedup(name)`); err != nil {
-		log.Printf("LinkDomainHosts: index on _host_dedup failed (non-fatal): %v", err)
-	}
-	defer func() { _, _ = conn.Exec("DROP TABLE IF EXISTS _host_dedup") }() // best-effort cleanup of a scratch object, on the session that owns it
-
 	for {
-		rows, err := sqliteDB.Query(`SELECT domain_name, nameserver FROM domain_nameservers WHERE (domain_name > ?) OR (domain_name = ? AND nameserver > ?) ORDER BY domain_name, nameserver LIMIT ?`, lastDomain, lastDomain, lastNS, batchSize)
+		rows, err := sqliteDB.QueryContext(ctx, `
+			SELECT dn.domain_name, dn.nameserver,
+				COALESCE(
+					(SELECT TRIM(h.clid) FROM hosts h WHERE h.name = dn.nameserver AND h.clid = d.clid),
+					(SELECT MIN(TRIM(h.clid)) FROM hosts h WHERE h.name = dn.nameserver),
+					'')
+			FROM domain_nameservers dn
+			LEFT JOIN domains d ON d.name = dn.domain_name
+			WHERE (dn.domain_name > ?) OR (dn.domain_name = ? AND dn.nameserver > ?)
+			ORDER BY dn.domain_name, dn.nameserver LIMIT ?`, lastDomain, lastDomain, lastNS, batchSize)
 		if err != nil {
 			return total, inserted, err
 		}
@@ -1180,22 +1358,27 @@ func (s *DirectDBImporter) LinkDomainHosts(ctx context.Context, sqliteDB *sql.DB
 		type link struct {
 			DomainName string
 			HostName   string
+			// StagedClID is the sponsor of the staged host the link ends at:
+			// the domain's own sponsor's, else the staged host of that name.
+			StagedClID string
 		}
 		var links []link
 
 		for rows.Next() {
-			var d, n sql.NullString
-			if err := rows.Scan(&d, &n); err != nil {
+			var d, n, c sql.NullString
+			if err := rows.Scan(&d, &n, &c); err != nil {
 				rows.Close()
 				return total, inserted, err
 			}
 			if d.Valid && n.Valid {
-				links = append(links, link{d.String, n.String})
+				links = append(links, link{d.String, n.String, c.String})
 				lastDomain = d.String
 				lastNS = n.String
 			}
 		}
-		rows.Close()
+		if err := rows.Close(); err != nil {
+			return total, inserted, err
+		}
 
 		if len(links) == 0 {
 			break
@@ -1204,18 +1387,27 @@ func (s *DirectDBImporter) LinkDomainHosts(ctx context.Context, sqliteDB *sql.DB
 		var valueStrings []string
 		var args []interface{}
 		for _, l := range links {
-			valueStrings = append(valueStrings, "(?, ?)")
-			args = append(args, l.DomainName, l.HostName)
+			valueStrings = append(valueStrings, "(?, ?, ?)")
+			args = append(args, l.DomainName, l.HostName, l.StagedClID)
 		}
 
-		// Simple JOIN against pre-deduped host lookup — no DISTINCT ON or
-		// ORDER BY needed per batch. Transaction batches WAL writes.
+		// Each choice is one probe of the unique index on (name, cl_id), and
+		// a later one is evaluated only when the earlier found nothing: a
+		// popular nameserver has a host object per registrar, and reading
+		// them all for every link would not do. Transaction batches WAL writes.
 		q := fmt.Sprintf(`
 			INSERT INTO domain_hosts (domain_ro_id, host_ro_id)
 			SELECT d.ro_id, h.ro_id
-			FROM (VALUES %s) AS v(dn, hn)
+			FROM (VALUES %s) AS v(dn, hn, hc)
 			JOIN domains d ON d.name = v.dn
-			JOIN _host_dedup h ON h.name = v.hn
+			CROSS JOIN LATERAL (
+				SELECT COALESCE(
+					(SELECT c.ro_id FROM hosts c WHERE c.name = v.hn AND c.cl_id = v.hc),
+					(SELECT c.ro_id FROM hosts c WHERE c.name = v.hn AND c.cl_id = d.cl_id),
+					(SELECT c.ro_id FROM hosts c WHERE c.name = v.hn ORDER BY c.ro_id LIMIT 1)
+				) AS ro_id
+			) h
+			WHERE h.ro_id IS NOT NULL
 			ON CONFLICT DO NOTHING
 		`, strings.Join(valueStrings, ","))
 
@@ -1312,7 +1504,7 @@ func (s *DirectDBImporter) ImportNNDNs(ctx context.Context, sqliteDB *sql.DB, tl
 
 		for _, r := range rawNNDNs {
 			createdAt := time.Now().UTC()
-			if t, err := parseJiscTime(r.CrDate); err == nil && !t.IsZero() {
+			if t, err := parseDepositTime(r.CrDate); err == nil && !t.IsZero() {
 				createdAt = t
 			}
 
