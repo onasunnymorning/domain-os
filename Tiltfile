@@ -112,6 +112,14 @@ else:
         deps=['./internal', './pkg', './cmd/api/ry-admin'],
         labels=['app'],
         resource_deps=['db'],
+        # Ready once it answers, which is after `go run` has compiled and the
+        # API has migrated the database. Without a probe a served command is
+        # ready the moment it is started, and admin-init, which waits for this
+        # resource, ran against a database with no tables on a fresh stack.
+        readiness_probe=probe(
+            period_secs=2,
+            http_get=http_get_action(port=8080, path='/ping'),
+        ),
     )
 
     local_resource(
