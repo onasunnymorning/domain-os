@@ -1,5 +1,5 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { tldsApi, CreateTLDRequest, ListQueryParams } from '../api/tlds';
+import { tldsApi, CreateTLDRequest, ListQueryParams, type TLD } from '../api/tlds';
 import { toast } from 'sonner';
 import { useWorkflowStore, type WorkflowRun } from '@/lib/stores/useWorkflowStore';
 
@@ -34,6 +34,29 @@ export function useAllTLDNames(enabled: boolean = true) {
         if (!cursor) break;
       }
       return names.sort();
+    },
+    staleTime: 30_000,
+  });
+}
+
+/**
+ * Every TLD with its counts, for a page that totals them by operator: the
+ * cursor is followed to the last page, so a total is never of a first page.
+ * `complete` is false only if there were more pages than it follows.
+ */
+export function useAllTLDs() {
+  return useQuery({
+    queryKey: ['tlds', 'all'],
+    queryFn: async () => {
+      const tlds: TLD[] = [];
+      let cursor: string | undefined;
+      for (let page = 0; page < ALL_TLD_PAGES; page++) {
+        const res = await tldsApi.list({ pagesize: 1000, cursor });
+        tlds.push(...(res.Data ?? []));
+        cursor = res.Meta?.PageCursor || undefined;
+        if (!cursor) break;
+      }
+      return { tlds, complete: !cursor };
     },
     staleTime: 30_000,
   });
