@@ -36,9 +36,10 @@ import (
 //     enters the transfer grace period (RFC 3915 transferPeriod) and a new
 //     transfer lock period. Grandfathered pricing granted until a transfer
 //     is dropped. In the same transaction the domain's nameservers
-//     become the gaining registrar's host objects (PlanTransferHosts). Contacts stay as they are, still the losing
-//     registrar's: the gaining registrar is told to replace them (ADR 0006,
-//     amended 2026-10-22).
+//     become the gaining registrar's host objects (PlanTransferHosts), and
+//     its contacts in the roles the phase makes mandatory become copies the
+//     gaining registrar holds; other roles are cleared
+//     (Domain.PlanTransferContacts; ADR 0006, amended 2026-12-25).
 //  4. Rejection or cancellation clears pendingTransfer and changes nothing
 //     else.
 //
@@ -259,7 +260,8 @@ func (d *Domain) EndTransfer() {
 //
 // For an approval the domain's nameservers become the gaining registrar's
 // host objects, in the same transaction: PlanTransferHosts decides how, name
-// by name, from the hosts as the write finds them.
+// by name, from the hosts as the write finds them. Its contacts in the roles
+// it must have become copies the gaining registrar holds (GainingContacts).
 //
 // GainingHosts is planned from Domain.Hosts as read: if the domain's
 // nameservers are no longer those (a host renamed meanwhile, which does not
@@ -276,6 +278,12 @@ type TransferResolution struct {
 	// does not create is not used. Addresses are the plan's to give, not
 	// the entry's.
 	GainingHosts []*Host
+	// GainingContacts are the contacts an approval copies to the gaining
+	// registrar (Domain.PlanTransferContacts), which Domain already refers
+	// to. Each is written as Contact.TransferCopy makes it from the source
+	// as the write finds it. A copy whose ID exists is ErrDomainChanged, to
+	// be planned again under another.
+	GainingContacts []TransferContact
 }
 
 // TransferHostState is what an approval finds of one host name: a

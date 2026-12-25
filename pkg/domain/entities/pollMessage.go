@@ -43,17 +43,16 @@ const (
 	PollMsgTransferCancelled       = "Transfer cancelled"
 	PollMsgTransferServerApproved  = "Transfer approved by the registry"
 	PollMsgTransferServerCancelled = "Transfer cancelled by the registry"
-	// pollMsgReplaceContacts is added to the gaining registrar's message on
-	// approval: the domain keeps the losing registrar's contacts (ADR 0006,
-	// amended 2026-10-22).
-	pollMsgReplaceContacts = "; the domain's contacts are still the losing registrar's: replace them with your own"
 )
 
 // NewTransferPollMessages returns the messages a step of transfer t queues:
 // one for each of its two registrars that did not take the step. actor is
 // the registrar that did, or empty when the registry did, in which case
-// both are told. t is copied as it stands.
-func NewTransferPollMessages(t *DomainTransfer, actor ClIDType, now time.Time) []*PollMessage {
+// both are told. t is copied as it stands. contacts is what an approval did
+// about the domain's contacts, nil otherwise: the gaining registrar's
+// message says which contacts it now holds and which roles were cleared
+// (TransferContactPlan.PollNote; ADR 0006, amended 2026-12-25).
+func NewTransferPollMessages(t *DomainTransfer, actor ClIDType, now time.Time, contacts *TransferContactPlan) []*PollMessage {
 	var text string
 	switch t.Status {
 	case TransferStatusPending:
@@ -76,7 +75,7 @@ func NewTransferPollMessages(t *DomainTransfer, actor ClIDType, now time.Time) [
 		}
 		msg := text
 		if to == t.RequestingClID && t.Status.IsApproved() {
-			msg += pollMsgReplaceContacts
+			msg += contacts.PollNote()
 		}
 		snapshot := *t
 		out = append(out, &PollMessage{ClID: to, CreatedAt: now, Message: msg, Transfer: &snapshot})

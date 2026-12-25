@@ -123,6 +123,34 @@ func TestEPPDomainTransferOverPostgres(t *testing.T) {
 		require.NoError(t, err)
 	})
 
+	t.Run("an approval whose contact copy has an ID that exists is refused whole, to be planned again", func(t *testing.T) {
+		dom, err := f.domainRepo.GetDomainByName(ctx, name, true)
+		require.NoError(t, err)
+		pending, err := transfers.LatestTransfer(ctx, dom.RoID)
+		require.NoError(t, err)
+		require.NoError(t, pending.Resolve(entities.TransferStatusClientApproved, entities.ClIDType(rar1), time.Now().UTC()))
+		roid, err := f.roids.GenerateRoid(entities.RoidTypeContact)
+		require.NoError(t, err)
+		// The losing registrar's own contact ID stands in for one a
+		// registrar happened to choose.
+		_, err = transfers.ResolveTransfer(ctx, &entities.TransferResolution{Domain: dom, Transfer: pending,
+			GainingContacts: []entities.TransferContact{{From: entities.ClIDType("c" + rar1), ID: entities.ClIDType("c" + rar1), RoID: roid, AuthInfo: code}}})
+		require.ErrorIs(t, err, entities.ErrDomainChanged)
+		_, err = transfers.ResolveTransfer(ctx, &entities.TransferResolution{Domain: dom, Transfer: pending,
+			GainingContacts: []entities.TransferContact{{From: "no-such-contact", ID: "RY-GONE", RoID: roid, AuthInfo: code}}})
+		require.ErrorIs(t, err, entities.ErrDomainChanged, "a source deleted since the plan was made")
+		sponsors, err := transfers.ContactSponsors(ctx, []entities.ClIDType{entities.ClIDType("c" + rar1), "no-such-contact"})
+		require.NoError(t, err)
+		assert.Equal(t, map[entities.ClIDType]entities.ClIDType{entities.ClIDType("c" + rar1): entities.ClIDType(rar1)}, sponsors,
+			"which the next plan finds gone")
+		after, err := f.domainRepo.GetDomainByName(ctx, name, false)
+		require.NoError(t, err)
+		assert.Equal(t, entities.ClIDType(rar1), after.ClID, "nothing written")
+		latest, err := transfers.LatestTransfer(ctx, dom.RoID)
+		require.NoError(t, err)
+		assert.Equal(t, entities.TransferStatusPending, latest.Status)
+	})
+
 	tr, err = svc.TransferApprove(ctx, scope1, name)
 	require.NoError(t, err)
 	require.Equal(t, entities.TransferStatusClientApproved, tr.Status)
@@ -175,11 +203,35 @@ func TestEPPDomainTransferOverPostgres(t *testing.T) {
 		assert.False(t, kept.Linked, "no domain uses it now")
 		assertOneHostModel(t, db, tld)
 	})
+	t.Run("contacts: one copy for the gaining registrar, the source untouched", func(t *testing.T) {
+		dom, err := f.domainRepo.GetDomainByName(ctx, name, false)
+		require.NoError(t, err)
+		assert.True(t, strings.HasPrefix(dom.RegistrantID.String(), entities.TransferContactIDPrefix), "a registry-minted ID, got %s", dom.RegistrantID)
+		assert.Equal(t, dom.RegistrantID, dom.TechID, "one contact in two mandatory roles is copied once")
+		var source, made postgres.Contact
+		require.NoError(t, db.Where("id = ?", "c"+rar1).First(&source).Error)
+		require.NoError(t, db.Where("id = ?", dom.RegistrantID.String()).First(&made).Error)
+		assert.Equal(t, rar1, source.ClID, "the losing registrar keeps its contact")
+		assert.Equal(t, rar2, made.ClID)
+		assert.Equal(t, source.Email, made.Email)
+		assert.Equal(t, source.NameInt, made.NameInt)
+		assert.NotEqual(t, source.RoID, made.RoID)
+		assert.NotEqual(t, source.AuthInfo, made.AuthInfo, "the copy has an authorization code of its own")
+		assert.True(t, made.OK)
+		var copies int64
+		require.NoError(t, db.Model(&postgres.Contact{}).Where("cl_id = ? AND id LIKE ?", rar2, entities.TransferContactIDPrefix+"%").Count(&copies).Error)
+		assert.Equal(t, int64(1), copies, "an approval refused and planned again leaves no copy behind")
+		kept, err := f.domainRepo.GetDomainByName(ctx, other, false)
+		require.NoError(t, err)
+		assert.Equal(t, entities.ClIDType("c"+rar1), kept.RegistrantID, "the losing registrar's other domain keeps its contact")
+	})
 	t.Run("the gaining registrar is told, and the transfer is billed", func(t *testing.T) {
 		msg, _, err := polls.Request(ctx, scope2)
 		require.NoError(t, err)
 		require.NotNil(t, msg)
-		assert.Contains(t, msg.Message, "replace them with your own")
+		dom, err := f.domainRepo.GetDomainByName(ctx, name, false)
+		require.NoError(t, err)
+		assert.Contains(t, msg.Message, "contacts copied to you: registrant and tech "+dom.RegistrantID.String())
 		assert.Equal(t, entities.TransferStatusClientApproved, msg.Transfer.Status)
 		var types []string
 		require.NoError(t, db.Table("domain_events").Where("subject = ? AND type LIKE ?", name, "domain.transfer%").Pluck("type", &types).Error)

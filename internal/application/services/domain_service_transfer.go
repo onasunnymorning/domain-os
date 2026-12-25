@@ -64,7 +64,7 @@ func (s *DomainService) RequestTransferAsRead(ctx context.Context, dom *entities
 	if _, err := s.transferQuote(ctx, dom, gaining, tr.Years, phase); err != nil {
 		return nil, nil, err
 	}
-	stored, err := s.transferRepo.RequestTransfer(ctx, dom, tr, entities.NewTransferPollMessages(tr, gaining, now))
+	stored, err := s.transferRepo.RequestTransfer(ctx, dom, tr, entities.NewTransferPollMessages(tr, gaining, now, nil))
 	if err != nil {
 		return nil, nil, err
 	}
@@ -82,7 +82,9 @@ func (s *DomainService) RequestTransferAsRead(ctx context.Context, dom *entities
 // caller has read, with status as actor did (empty when the registry did).
 // An approval completes the transfer (entities.Domain.CompleteTransfer) in
 // the TLD's current GA phase, makes dom's nameservers the gaining
-// registrar's host objects (entities.PlanTransferHosts), and is
+// registrar's host objects (entities.PlanTransferHosts), copies its contacts
+// in mandatory roles to the gaining registrar and clears the other roles
+// (entities.Domain.PlanTransferContacts), and is
 // recorded as a billable domain.transferred event with the gaining
 // registrar's transfer quote. A rejection or cancellation clears
 // pendingTransfer. Every outcome queues poll messages for the registrars
@@ -101,6 +103,7 @@ func (s *DomainService) ResolveTransferAsRead(ctx context.Context, dom *entities
 	}
 	res := &entities.TransferResolution{Domain: dom, Transfer: tr}
 	var quote *entities.Quote
+	var contacts *entities.TransferContactPlan
 	if status.IsApproved() {
 		phase, err := s.currentGAPhase(ctx, dom)
 		if err != nil {
@@ -116,6 +119,14 @@ func (s *DomainService) ResolveTransferAsRead(ctx context.Context, dom *entities
 		if err := dom.CompleteTransfer(tr, phase, now); err != nil {
 			return nil, nil, err
 		}
+		sponsors, err := s.transferRepo.ContactSponsors(ctx, dom.ContactIDs())
+		if err != nil {
+			return nil, nil, fmt.Errorf("contacts of %s: %w", dom.Name, err)
+		}
+		if contacts, err = dom.PlanTransferContacts(phase.Policy.ContactDataPolicy, tr.RequestingClID, sponsors, s.mintTransferContact); err != nil {
+			return nil, nil, err
+		}
+		res.GainingContacts = contacts.Copies
 		for _, name := range names {
 			roid, err := s.roidService.GenerateRoid("host")
 			if err != nil {
@@ -133,7 +144,7 @@ func (s *DomainService) ResolveTransferAsRead(ctx context.Context, dom *entities
 	} else {
 		dom.EndTransfer()
 	}
-	res.Messages = entities.NewTransferPollMessages(tr, actor, now)
+	res.Messages = entities.NewTransferPollMessages(tr, actor, now, contacts)
 	stored, err := s.transferRepo.ResolveTransfer(ctx, res)
 	if err != nil {
 		return nil, nil, err
@@ -240,6 +251,21 @@ func (s *DomainService) approveIfDue(ctx context.Context, name string, dueBy tim
 			return false, err
 		}
 	}
+}
+
+// mintTransferContact is the identity of a contact an approval copies to
+// the gaining registrar: a ROID, which its ID is made from, and an
+// authorization code of its own.
+func (s *DomainService) mintTransferContact() (entities.TransferContactIdentity, error) {
+	roid, err := s.roidService.GenerateRoid(entities.RoidTypeContact)
+	if err != nil {
+		return entities.TransferContactIdentity{}, err
+	}
+	authInfo, err := entities.GenerateAuthInfo()
+	if err != nil {
+		return entities.TransferContactIdentity{}, err
+	}
+	return entities.TransferContactIdentity{RoID: roid, AuthInfo: authInfo}, nil
 }
 
 // transferNow is the time a transfer step happens at, to the microsecond
