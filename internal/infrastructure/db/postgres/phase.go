@@ -36,6 +36,12 @@ type Phase struct {
 	LaunchAcceptSignedMarks bool   `gorm:"not null;default:false"`
 	LaunchAcceptCodeMarks   bool   `gorm:"not null;default:false"`
 	LaunchRetainMarks       bool   `gorm:"not null;default:false"`
+	// The renewal pricing (ADR 0030): whether a registration in the phase
+	// locks its renewal price, and what ends the lock. Typed columns (ADR
+	// 0018); a phase from before them reads as current.
+	RenewalPricingMode string `gorm:"size:16;not null;default:'current'"`
+	RenewalLockEnds    string `gorm:"size:16;not null;default:''"`
+	RenewalLockYears   int    `gorm:"not null;default:0"`
 }
 
 // TableName returns the table name for the Phase model
@@ -64,6 +70,14 @@ func (p *Phase) ToEntity() *entities.Phase {
 			AcceptCodeMarks:   p.LaunchAcceptCodeMarks,
 			RetainMarks:       p.LaunchRetainMarks,
 		},
+		RenewalPricing: entities.RenewalPricing{
+			Mode:      entities.RenewalPricingMode(p.RenewalPricingMode),
+			LockEnds:  p.RenewalLockEnds,
+			LockYears: p.RenewalLockYears,
+		},
+	}
+	if phase.RenewalPricing.Mode == "" {
+		phase.RenewalPricing.Mode = entities.RenewalPricingCurrent
 	}
 	if p.LifecyclePolicy != nil {
 		phase.LifecyclePolicy = p.LifecyclePolicy.toEntity()
@@ -114,6 +128,12 @@ func (p *Phase) FromEntity(phase *entities.Phase) {
 	p.LaunchAcceptSignedMarks = phase.Launch.AcceptSignedMarks
 	p.LaunchAcceptCodeMarks = phase.Launch.AcceptCodeMarks
 	p.LaunchRetainMarks = phase.Launch.RetainMarks
+	p.RenewalPricingMode = string(phase.RenewalPricing.Mode)
+	if p.RenewalPricingMode == "" {
+		p.RenewalPricingMode = string(entities.RenewalPricingCurrent)
+	}
+	p.RenewalLockEnds = phase.RenewalPricing.LockEnds
+	p.RenewalLockYears = phase.RenewalPricing.LockYears
 
 	if phase.PremiumListName != nil {
 		p.PremiumListName = phase.PremiumListName

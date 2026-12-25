@@ -317,7 +317,7 @@ func TestEPPDomainCreateInLaunchPhase(t *testing.T) {
 
 	res, err = svc.Create(context.Background(), rar1, validCreate("ab.test"))
 	require.NoError(t, err)
-	assert.Empty(t, res.Domain.RegistrationPhaseName, "a GA registration names no phase")
+	assert.Equal(t, entities.ClIDType("GA-test"), res.Domain.RegistrationPhaseName, "a GA registration records its phase too (ADR 0030)")
 	assert.Equal(t, []string{"rushed.test", "ab.test"}, reg.Registered)
 }
 

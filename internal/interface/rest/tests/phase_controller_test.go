@@ -241,6 +241,35 @@ var _ = Describe("PhaseController", Ordered, func() {
 		Expect(resp.Code).To(Equal(http.StatusBadRequest), resp.Body.String())
 	})
 
+	It("should set a phase's renewal pricing and keep it", func() {
+		url := fmt.Sprintf("/tlds/%s/phases/%s/renewal-pricing", tldName, gaName)
+		Expect(createdGAPhase.RenewalPricing.Mode).To(Equal(entities.RenewalPricingCurrent), "a new phase renews at the current price")
+
+		resp := api.PUT(url, &commands.SetRenewalPricingCommand{RenewalPricing: entities.RenewalPricing{
+			Mode: entities.RenewalPricingLocked, LockEnds: entities.GFConditionDate, LockYears: 3}})
+		Expect(resp.Code).To(Equal(http.StatusOK), resp.Body.String())
+
+		// Read back: the three columns round-trip.
+		resp = api.GET(fmt.Sprintf("/tlds/%s/phases/%s", tldName, gaName))
+		Expect(resp.Code).To(Equal(http.StatusOK), resp.Body.String())
+		var phase entities.Phase
+		Expect(DecodeJSON(resp, &phase)).To(Succeed())
+		Expect(phase.RenewalPricing).To(Equal(entities.RenewalPricing{Mode: entities.RenewalPricingLocked, LockEnds: entities.GFConditionDate, LockYears: 3}))
+
+		// Pricing that does not hold together is refused and changes nothing.
+		resp = api.PUT(url, &commands.SetRenewalPricingCommand{RenewalPricing: entities.RenewalPricing{Mode: entities.RenewalPricingLocked}})
+		Expect(resp.Code).To(Equal(http.StatusBadRequest), resp.Body.String())
+		resp = api.PUT(fmt.Sprintf("/tlds/%s/phases/%s/renewal-pricing", tldName, "PhsNope"), &commands.SetRenewalPricingCommand{})
+		Expect(resp.Code).To(Equal(http.StatusNotFound), resp.Body.String())
+
+		// Back to current, so the phase is as the later specs expect it.
+		resp = api.PUT(url, &commands.SetRenewalPricingCommand{RenewalPricing: entities.RenewalPricing{Mode: entities.RenewalPricingCurrent}})
+		Expect(resp.Code).To(Equal(http.StatusOK), resp.Body.String())
+		var reset entities.Phase // a fresh value: the lock fields are omitted when empty
+		Expect(DecodeJSON(resp, &reset)).To(Succeed())
+		Expect(reset.RenewalPricing).To(Equal(entities.RenewalPricing{Mode: entities.RenewalPricingCurrent}))
+	})
+
 	It("should fail to create an overlapping GA phase", func() {
 		cmd := &commands.CreatePhaseCommand{
 			Name:   "PhsGA2",

@@ -75,7 +75,7 @@ func (s *DomainService) retryRestore(ctx context.Context, domainName string, ste
 func (s *DomainService) RequestRestoreAsRead(ctx context.Context, dom *entities.Domain, actor entities.ClIDType) (_ *entities.Domain, err error) {
 	ctx, done := s.begin(ctx)
 	defer done(&err)
-	phase, err := s.currentGAPhase(ctx, dom)
+	phase, err := s.governingPhase(ctx, dom)
 	if err != nil {
 		return nil, err
 	}
@@ -109,7 +109,7 @@ func (s *DomainService) RequestRestoreAsRead(ctx context.Context, dom *entities.
 // report, and domain.renewed with the renewal for the years added. Written
 // only if dom is still as read (else entities.ErrDomainChanged).
 func (s *DomainService) CompleteRestoreAsRead(ctx context.Context, dom *entities.Domain, report entities.RestoreReport, actor entities.ClIDType) (*entities.Domain, error) {
-	phase, err := s.currentGAPhase(ctx, dom)
+	phase, err := s.governingPhase(ctx, dom)
 	if err != nil {
 		return nil, err
 	}
@@ -185,14 +185,14 @@ func yearsToRestore(dom *entities.Domain, now time.Time) int {
 // currency: the restore fee, and the renewal for years.
 func (s *DomainService) restoreQuotes(ctx context.Context, dom *entities.Domain, years int, phase *entities.Phase) (*entities.Quote, *entities.Quote, error) {
 	quote := func(t entities.TransactionType, years int) (*entities.Quote, error) {
-		return s.GetQuote(ctx, &queries.QuoteRequest{
+		return s.quoteIn(ctx, &queries.QuoteRequest{
 			DomainName:      dom.Name.String(),
 			ClID:            dom.ClID.String(),
 			TransactionType: t,
 			Currency:        phase.Policy.BaseCurrency,
 			Years:           years,
 			PhaseName:       phase.Name.String(),
-		})
+		}, phase, dom)
 	}
 	restore, err := quote(entities.TransactionTypeRestore, 1)
 	if err != nil {

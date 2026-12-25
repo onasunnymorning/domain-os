@@ -21,9 +21,9 @@ type Domain struct {
 	UpRr         *string
 	TLDName      string `gorm:"not null;foreignKey"`
 	TLD          TLD
-	// RegistrationPhaseName is the launch phase the domain was registered
-	// in (ADR 0024); NULL for a GA registration and for every domain from
-	// before launch phases governed registrations.
+	// RegistrationPhaseName is the phase the domain was registered in,
+	// launch or GA (ADR 0024, ADR 0030); NULL for an import and for a GA
+	// registration from before GA phases were recorded.
 	RegistrationPhaseName *string   `gorm:"size:16;index"`
 	ExpiryDate            time.Time `gorm:"not null;index"`
 	DropCatch             bool

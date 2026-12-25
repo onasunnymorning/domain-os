@@ -29,6 +29,12 @@ type SetLaunchSettingsCommand struct {
 	PhaseName string `json:"-"`
 }
 
+// SetRenewalPricingCommand replaces a phase's renewal pricing
+// (PUT /tlds/{tld}/phases/{phase}/renewal-pricing, ADR 0030).
+type SetRenewalPricingCommand struct {
+	entities.RenewalPricing
+}
+
 // UpdatePhasePolicyCommand is a command for updating a phase
 type UpdatePhasePolicyCommand struct {
 	Policy *entities.PhasePolicy

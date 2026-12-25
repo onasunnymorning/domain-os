@@ -7,6 +7,7 @@ import (
 
 	"github.com/onasunnymorning/domain-os/internal/application/commands"
 	"github.com/onasunnymorning/domain-os/pkg/domain/entities"
+	"github.com/onasunnymorning/domain-os/pkg/domain/queries"
 	"github.com/onasunnymorning/domain-os/pkg/domain/repositories"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
@@ -151,7 +152,7 @@ func TestRegisterDomainInLaunchPhase(t *testing.T) {
 		Name: "plain.com", ClID: "rar-on", Years: 1, RegistrantID: "reg-1", AdminID: "adm-1", TechID: "tec-1"})
 	require.NoError(t, err)
 	require.Len(t, written, 2)
-	require.Empty(t, written[1].RegistrationPhaseName)
+	require.Equal(t, entities.ClIDType("GA-phase"), written[1].RegistrationPhaseName, "a GA registration records its phase too (ADR 0030)")
 }
 
 // Availability follows the same rule as registration: the phase named must
@@ -182,4 +183,67 @@ func TestCheckDomainAvailabilityResolvesThePhaseAsRegistrationDoes(t *testing.T)
 
 	_, err = svc.CheckDomainAvailability(context.Background(), "free.com", "GA-phase")
 	require.ErrorIs(t, err, entities.ErrPhaseNotLaunch)
+}
+
+// A registration in a phase that locks its renewal price is written with
+// that price as its grandfathering (ADR 0030): the phase's renewal price,
+// not what the registration cost. A phase that does not lock writes none.
+func TestRegisterDomainLocksTheRenewalPrice(t *testing.T) {
+	svc, tld, domRepo := registerTestService(t)
+	nndn := svc.nndnRepo.(*mockNNDNRepository)
+	nndn.On("GetNNDN", mock.Anything, mock.Anything).Return(nil, entities.ErrNNDNNotFound)
+	domRepo.On("GetDomainByName", mock.Anything, mock.Anything, false).Return((*entities.Domain)(nil), entities.ErrDomainNotFound)
+	var written []*entities.Domain
+	domRepo.On("Create", mock.Anything, mock.Anything).Run(func(args mock.Arguments) {
+		written = append(written, args.Get(1).(*entities.Domain))
+	}).Return(newTestDomain("x.com", "rar-on", "6003_DOM-TEST", tld.Phases[0].Starts.AddDate(1, 0, 0)), nil)
+
+	landrush, err := tld.FindPhaseByName("landrush")
+	require.NoError(t, err)
+	require.NoError(t, landrush.SetRenewalPricing(entities.RenewalPricing{Mode: entities.RenewalPricingLocked, LockEnds: entities.GFConditionDate, LockYears: 5}, time.Now().UTC()))
+
+	_, err = svc.RegisterDomain(context.Background(), &commands.RegisterDomainCommand{
+		Name: "rush.com", ClID: "rar-on", Years: 1, PhaseName: "landrush", RegistrantID: "reg-1", AdminID: "adm-1", TechID: "tec-1"})
+	require.NoError(t, err)
+	require.Len(t, written, 1)
+	gf := written[0].GrandFathering
+	require.Equal(t, uint64(1000), gf.GFAmount, "the landrush renewal price, not the 50.00 the registration cost")
+	require.Equal(t, "USD", gf.GFCurrency)
+	require.Equal(t, entities.GFConditionDate, gf.GFExpiryCondition)
+	require.NotNil(t, gf.GFVoidDate)
+	require.Equal(t, written[0].CreatedAt.AddDate(5, 0, 0), *gf.GFVoidDate)
+
+	_, err = svc.RegisterDomain(context.Background(), &commands.RegisterDomainCommand{
+		Name: "plain.com", ClID: "rar-on", Years: 1, RegistrantID: "reg-1", AdminID: "adm-1", TechID: "tec-1"})
+	require.NoError(t, err)
+	require.Len(t, written, 2)
+	require.Equal(t, entities.DomainGrandFathering{}, written[1].GrandFathering, "the GA phase does not lock")
+}
+
+// A quote names a phase only for a registration, and never one that has
+// ended; a registered domain is priced by the phase that governs it
+// (entities.TLD.QuotePhaseAt, ADR 0030).
+func TestGetQuotePhaseRule(t *testing.T) {
+	svc, tld, domRepo := registerTestService(t)
+	registered := newTestDomain("held.com", "rar-on", "6004_DOM-TEST", tld.Phases[0].Starts.AddDate(1, 0, 0))
+	registered.RegistrationPhaseName = "landrush"
+	domRepo.On("GetDomainByName", mock.Anything, "held.com", false).Return(registered, nil)
+	domRepo.On("GetDomainByName", mock.Anything, "free.com", false).Return((*entities.Domain)(nil), entities.ErrDomainNotFound)
+	quote := func(name, phase string, tx entities.TransactionType) (*entities.Quote, error) {
+		return svc.GetQuote(context.Background(), &queries.QuoteRequest{DomainName: name, ClID: "rar-on", TransactionType: tx, Currency: "USD", Years: 1, PhaseName: phase})
+	}
+
+	_, err := quote("held.com", "landrush", entities.TransactionTypeRenewal)
+	require.ErrorIs(t, err, entities.ErrQuotePhaseNotApplicable, "a renewal is never priced by a phase the caller picks")
+
+	q, err := quote("held.com", "", entities.TransactionTypeRenewal)
+	require.NoError(t, err)
+	require.Equal(t, entities.ClIDType("GA-phase"), q.Phase.Name, "the GA phase in force governs the renewal")
+
+	_, err = quote("free.com", "sunrise", entities.TransactionTypeRegistration)
+	require.ErrorIs(t, err, entities.ErrQuotePhaseEnded)
+
+	q, err = quote("free.com", "landrush", entities.TransactionTypeRegistration)
+	require.NoError(t, err)
+	require.Equal(t, int64(5000), q.Price.Amount())
 }

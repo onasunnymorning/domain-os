@@ -32,6 +32,7 @@ func NewPhaseController(e *gin.Engine, phaseService interfaces.PhaseService, han
 		phaseGroup.PUT(":phaseName/policy", ctrl.UpdatePhasePolicy)
 		phaseGroup.PUT(":phaseName/lifecycle-policy", ctrl.SetLifecyclePolicy)
 		phaseGroup.PUT(":phaseName/launch", ctrl.SetLaunchSettings)
+		phaseGroup.PUT(":phaseName/renewal-pricing", ctrl.SetRenewalPricing)
 		phaseGroup.DELETE(":phaseName", ctrl.DeletePhase)
 		phaseGroup.PUT(":phaseName/end", ctrl.EndPhase)
 		phaseGroup.POST(":phaseName/premium-list/:premiumListName", ctrl.SetPremiumList)
@@ -457,6 +458,50 @@ func (ctrl *PhaseController) SetLaunchSettings(ctx *gin.Context) {
 		errors.Is(err, entities.ErrLaunchModeFrozen), errors.Is(err, entities.ErrLaunchModelFrozen),
 		errors.Is(err, entities.ErrUpdateHistoricPhase), errors.Is(err, entities.ErrClaimsNotAPhase),
 		errors.Is(err, entities.ErrSunriseMarksFrozen), errors.Is(err, entities.ErrLaunchPlanRefused):
+		ctx.JSON(400, gin.H{"error": err.Error()})
+	default:
+		ctx.JSON(500, gin.H{"error": err.Error()})
+	}
+}
+
+// SetRenewalPricing godoc
+// @Summary Set what the domains registered in a phase renew at
+// @Description Replaces the phase's renewal pricing (ADR 0030). Mode "current" (the default) renews a domain at what the phase that governs it charges at the time. Mode "locked" has every registration made in the phase from now on keep the phase's renewal price for the name, the premium list's if the name is on it: lockEnds says until when ("transfer", "delete" for as long as the domain exists, or "date" with lockYears, 1 to 100, counted from registration). Domains already registered are not touched. Refused on a phase that has ended.
+// @Tags TLDs
+// @Accept json
+// @Produce json
+// @Param tldName path string true "TLD name"
+// @Param phaseName path string true "Phase name"
+// @Param pricing body commands.SetRenewalPricingCommand true "The renewal pricing"
+// @Success 200 {object} entities.Phase
+// @Failure 400
+// @Failure 404
+// @Failure 500
+// @Router /tlds/{tldName}/phases/{phaseName}/renewal-pricing [put]
+func (ctrl *PhaseController) SetRenewalPricing(ctx *gin.Context) {
+	var cmd commands.SetRenewalPricingCommand
+	if err := ctx.ShouldBindJSON(&cmd); err != nil {
+		if err.Error() == "EOF" {
+			ctx.JSON(400, gin.H{"error": "missing request body"})
+			return
+		}
+		ctx.JSON(400, gin.H{"error": err.Error()})
+		return
+	}
+
+	// The phase decides whether its renewal pricing may change now. Read,
+	// decided and saved as one write.
+	var refused error
+	updatedPhase, err := ctrl.phaseService.ChangePhase(ctx.Request.Context(), ctx.Param("tldName"), ctx.Param("phaseName"), func(phase *entities.Phase) error {
+		refused = phase.SetRenewalPricing(cmd.RenewalPricing, time.Now().UTC())
+		return refused
+	})
+	switch {
+	case err == nil:
+		ctx.JSON(200, updatedPhase)
+	case errors.Is(err, entities.ErrPhaseNotFound):
+		ctx.JSON(404, gin.H{"error": err.Error()})
+	case refused != nil:
 		ctx.JSON(400, gin.H{"error": err.Error()})
 	default:
 		ctx.JSON(500, gin.H{"error": err.Error()})

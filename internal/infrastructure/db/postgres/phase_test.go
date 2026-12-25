@@ -30,6 +30,8 @@ func TestPhase_ToEntity(t *testing.T) {
 		UpdatedAt: phase.UpdatedAt,
 		TLDName:   entities.DomainName("tld.com"),
 		Policy:    entities.NewPhasePolicy(),
+		// A phase from before renewal pricing reads as current.
+		RenewalPricing: entities.RenewalPricing{Mode: entities.RenewalPricingCurrent},
 	}
 	actual := phase.ToEntity()
 	assert.Equal(t, expected, actual)
@@ -58,8 +60,10 @@ func TestPhase_ToEntityWithFeeAndPrice(t *testing.T) {
 		UpdatedAt: phase.UpdatedAt,
 		TLDName:   entities.DomainName("tld.com"),
 		Policy:    entities.NewPhasePolicy(),
-		Fees:      []entities.Fee{{Name: "TestFee", Amount: 100}},
-		Prices:    []entities.Price{{Currency: "PEN", RegistrationAmount: 100}},
+		// A phase from before renewal pricing reads as current.
+		RenewalPricing: entities.RenewalPricing{Mode: entities.RenewalPricingCurrent},
+		Fees:           []entities.Fee{{Name: "TestFee", Amount: 100}},
+		Prices:         []entities.Price{{Currency: "PEN", RegistrationAmount: 100}},
 	}
 	actual := phase.ToEntity()
 	assert.Equal(t, expected, actual)

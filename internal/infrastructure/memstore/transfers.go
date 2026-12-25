@@ -14,7 +14,7 @@ import (
 // domain, the transfer and its poll messages together, as the Postgres
 // repository does. Pricing and events belong to DomainService.
 func (r *Registry) RequestTransferAsRead(_ context.Context, dom *entities.Domain, gaining entities.ClIDType, authInfo string, years int) (*entities.Domain, *entities.DomainTransfer, error) {
-	phase, err := r.currentPhase(dom.Name.ParentDomain())
+	phase, err := r.governingPhase(dom)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -39,7 +39,7 @@ func (r *Registry) RequestTransferAsRead(_ context.Context, dom *entities.Domain
 // ResolveTransferAsRead stands in for DomainService.ResolveTransferAsRead,
 // moving and re-linking hosts as entities.PlanTransferHosts decides.
 func (r *Registry) ResolveTransferAsRead(_ context.Context, dom *entities.Domain, tr *entities.DomainTransfer, status entities.TransferStatus, actor entities.ClIDType) (*entities.Domain, *entities.DomainTransfer, error) {
-	phase, err := r.currentPhase(dom.Name.ParentDomain())
+	phase, err := r.governingPhase(dom)
 	if err != nil {
 		return nil, nil, err
 	}

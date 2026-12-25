@@ -103,7 +103,7 @@ func TestLaunchCreateInFirstComePhase(t *testing.T) {
 		// registrar sends with a notice. With no name it is the GA phase,
 		// with a name the launch phase named.
 		requireCode(t, c.roundTrip(createXML("ga-claims.test", createOpts{ext: launchCreateXML("claims", "", "", "")})), "1000")
-		assert.Empty(t, creds.domains.registry.Domain("ga-claims.test").RegistrationPhaseName, "a GA registration names no phase")
+		assert.Equal(t, entities.ClIDType("GA-test"), creds.domains.registry.Domain("ga-claims.test").RegistrationPhaseName, "a GA registration records its phase too (ADR 0030)")
 		requireCode(t, c.roundTrip(createXML("launch-claims.test", createOpts{ext: launchCreateXML("claims", "open-a", "", "")})), "1000")
 		assert.Equal(t, entities.ClIDType("open-a"), creds.domains.registry.Domain("launch-claims.test").RegistrationPhaseName)
 	})
@@ -112,7 +112,7 @@ func TestLaunchCreateInFirstComePhase(t *testing.T) {
 		requireCode(t, resp, "2306")
 		assert.Contains(t, msg(resp), "phase")
 		requireCode(t, c.roundTrip(createXML("ab.test", createOpts{})), "1000") // the GA phase allows short labels
-		assert.Empty(t, creds.domains.registry.Domain("ab.test").RegistrationPhaseName, "a GA registration names no phase")
+		assert.Equal(t, entities.ClIDType("GA-test"), creds.domains.registry.Domain("ab.test").RegistrationPhaseName, "a GA registration records its phase too (ADR 0030)")
 	})
 }
 
@@ -541,7 +541,7 @@ func TestLaunchCreateInSunrise(t *testing.T) {
 		// settles before anything else is registered is the launch
 		// plan's rule (ADR 0026 decision 4), not this command's.
 		requireCode(t, c.roundTrip(createXML("plain.test", createOpts{})), "1000")
-		assert.Empty(t, reg.Domain("plain.test").RegistrationPhaseName)
+		assert.Equal(t, entities.ClIDType("GA-test"), reg.Domain("plain.test").RegistrationPhaseName, "a GA registration records its phase too (ADR 0030)")
 		assert.Len(t, reg.TrademarkRecords, 1, "and it leaves no trademark record")
 	})
 }

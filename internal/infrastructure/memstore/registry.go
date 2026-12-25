@@ -499,7 +499,7 @@ func (r *Registry) SaveDomainUpdate(_ context.Context, _, after *entities.Domain
 // RenewDomainAsRead stands in for DomainService.RenewDomainAsRead: it renews
 // dom in its TLD's current GA phase. Pricing belongs to DomainService.
 func (r *Registry) RenewDomainAsRead(_ context.Context, dom *entities.Domain, years int) (*entities.Domain, error) {
-	phase, err := r.currentPhase(dom.Name.ParentDomain())
+	phase, err := r.governingPhase(dom)
 	if err != nil {
 		return nil, err
 	}
@@ -512,7 +512,7 @@ func (r *Registry) RenewDomainAsRead(_ context.Context, dom *entities.Domain, ye
 // MarkDomainForDeletionAsRead stands in for
 // DomainService.MarkDomainForDeletionAsRead.
 func (r *Registry) MarkDomainForDeletionAsRead(_ context.Context, dom *entities.Domain) (*entities.Domain, error) {
-	phase, err := r.currentPhase(dom.Name.ParentDomain())
+	phase, err := r.governingPhase(dom)
 	if err != nil {
 		return nil, err
 	}
@@ -527,7 +527,7 @@ func (r *Registry) MarkDomainForDeletionAsRead(_ context.Context, dom *entities.
 // at once if the phase requires no report. Pricing and events belong to
 // DomainService.
 func (r *Registry) RequestRestoreAsRead(_ context.Context, dom *entities.Domain, actor entities.ClIDType) (*entities.Domain, error) {
-	phase, err := r.currentPhase(dom.Name.ParentDomain())
+	phase, err := r.governingPhase(dom)
 	if err != nil {
 		return nil, err
 	}
@@ -546,7 +546,7 @@ func (r *Registry) RequestRestoreAsRead(_ context.Context, dom *entities.Domain,
 
 // CompleteRestoreAsRead stands in for DomainService.CompleteRestoreAsRead.
 func (r *Registry) CompleteRestoreAsRead(_ context.Context, dom *entities.Domain, report entities.RestoreReport, actor entities.ClIDType) (*entities.Domain, error) {
-	phase, err := r.currentPhase(dom.Name.ParentDomain())
+	phase, err := r.governingPhase(dom)
 	if err != nil {
 		return nil, err
 	}
@@ -557,14 +557,16 @@ func (r *Registry) CompleteRestoreAsRead(_ context.Context, dom *entities.Domain
 	return r.writeDomainAsRead(dom)
 }
 
-func (r *Registry) currentPhase(tld string) (*entities.Phase, error) {
+// governingPhase stands in for DomainService.governingPhase: the phase
+// that governs dom now (entities.TLD.GoverningPhaseAt).
+func (r *Registry) governingPhase(dom *entities.Domain) (*entities.Phase, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	t := entities.TLD{}
-	for _, p := range r.phases[tld] {
+	for _, p := range r.phases[dom.Name.ParentDomain()] {
 		t.Phases = append(t.Phases, *p)
 	}
-	return t.GetCurrentGAPhase()
+	return t.GoverningPhaseAt(dom, r.now().UTC())
 }
 
 // writeDomainAsRead stores d if the stored domain still has its version

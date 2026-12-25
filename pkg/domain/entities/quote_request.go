@@ -20,7 +20,7 @@ type QuoteRequest struct {
 	Currency        string          `json:"Currency" binding:"required"`
 	Years           int             `json:"Years" binding:"required"`
 	ClID            string          `json:"ClID" binding:"required"`
-	PhaseName       string          `json:"PhaseName"` // Phase name - if empty the current GA phase is assumed
+	PhaseName       string          `json:"PhaseName"` // Phase name: only for a registration; empty means the phase that governs the domain (TLD.QuotePhaseAt)
 }
 
 // Validate validates the QuoteRequest.

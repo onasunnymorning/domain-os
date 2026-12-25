@@ -46,7 +46,7 @@ func (s *DomainService) RequestTransferAsRead(ctx context.Context, dom *entities
 	if s.transferRepo == nil {
 		return nil, nil, ErrTransfersNotConfigured
 	}
-	phase, err := s.currentGAPhase(ctx, dom)
+	phase, err := s.governingPhase(ctx, dom)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -105,7 +105,7 @@ func (s *DomainService) ResolveTransferAsRead(ctx context.Context, dom *entities
 	var quote *entities.Quote
 	var contacts *entities.TransferContactPlan
 	if status.IsApproved() {
-		phase, err := s.currentGAPhase(ctx, dom)
+		phase, err := s.governingPhase(ctx, dom)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -273,27 +273,28 @@ func (s *DomainService) mintTransferContact() (entities.TransferContactIdentity,
 // reads back.
 func transferNow() time.Time { return time.Now().UTC().Truncate(time.Microsecond) }
 
-// currentGAPhase is the current GA phase of dom's TLD, whose policy every
-// transaction on an existing domain follows.
-func (s *DomainService) currentGAPhase(ctx context.Context, dom *entities.Domain) (*entities.Phase, error) {
+// governingPhase is the phase that governs dom now
+// (entities.TLD.GoverningPhaseAt), whose policy every transaction on an
+// existing domain follows.
+func (s *DomainService) governingPhase(ctx context.Context, dom *entities.Domain) (*entities.Phase, error) {
 	tld, err := s.tldRepo.GetByName(ctx, dom.Name.ParentDomain(), true)
 	if err != nil {
 		return nil, err
 	}
-	return tld.GetCurrentGAPhase()
+	return tld.GoverningPhaseAt(dom, time.Now().UTC())
 }
 
 // transferQuote prices a transfer of dom to clid for years, in the phase's
 // base currency.
 func (s *DomainService) transferQuote(ctx context.Context, dom *entities.Domain, clid entities.ClIDType, years int, phase *entities.Phase) (*entities.Quote, error) {
-	return s.GetQuote(ctx, &queries.QuoteRequest{
+	return s.quoteIn(ctx, &queries.QuoteRequest{
 		DomainName:      dom.Name.String(),
 		ClID:            clid.String(),
 		TransactionType: entities.TransactionTypeTransfer,
 		Currency:        phase.Policy.BaseCurrency,
 		Years:           years,
 		PhaseName:       phase.Name.String(),
-	})
+	}, phase, dom)
 }
 
 // transferHostNames names the hosts the gaining registrar may need a host
