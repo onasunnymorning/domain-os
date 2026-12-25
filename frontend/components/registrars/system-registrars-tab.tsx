@@ -13,8 +13,10 @@ import { ChevronLeft, ChevronRight, Download, X } from "lucide-react";
 import {
   DataRefusal,
   EditorialTable,
+  FilterBar,
   InlineSearch,
   InlineSelect,
+  Pinned,
   type EditorialColumn,
   type InlineOption,
 } from "@/components/editorial";
@@ -327,15 +329,17 @@ export function SystemRegistrarsTab() {
   const total = countData?.Count;
 
   return (
-    <div className="flex flex-col gap-8">
-      <div className="flex flex-wrap items-center gap-x-6 gap-y-3 text-sm">
+    <div className="flex flex-col gap-4">
+      <Pinned order={1}>
+      <FilterBar label="Filter registrars">
         <div ref={searchRef}>
           <InlineSearch
             label="registrars"
             value={searchQuery}
             onChange={setSearchQuery}
             shortcut="/"
-            className="w-52"
+            inset
+            className="w-64"
           />
         </div>
         <label className="inline-flex items-center gap-1.5 border-b border-transparent pb-0.5 text-muted-foreground/70 transition-colors duration-(--duration-state-change) focus-within:border-primary">
@@ -378,7 +382,8 @@ export function SystemRegistrarsTab() {
             {exporting ? "Exporting…" : "Export CSV"}
           </button>
         </span>
-      </div>
+      </FilterBar>
+      </Pinned>
 
       {error ? (
         <DataRefusal what="The registrar list" reason={error.message} onRetry={() => void refetch()} />
@@ -386,6 +391,7 @@ export function SystemRegistrarsTab() {
         <div aria-busy={turning} className={cn("transition-opacity duration-(--duration-state-change)", turning && "opacity-60")}>
         <EditorialTable
           caption="System registrars"
+          pinnedHeader
           columns={columns}
           rows={rows}
           rowKey={(r) => r.ClID}

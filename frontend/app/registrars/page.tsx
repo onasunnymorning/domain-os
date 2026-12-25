@@ -8,7 +8,7 @@
 import { Suspense } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { DashboardLayout } from "@/components/layout/DashboardLayout";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Tabs, TabsContent } from "@/components/ui/tabs";
 import { IANARegistrarsTab } from "@/components/registrars/iana-registrars-tab";
 import { SystemRegistrarsTab } from "@/components/registrars/system-registrars-tab";
 import { FamiliesTab } from "@/components/registrars/families/FamiliesTab";
@@ -19,21 +19,10 @@ import { useRegistrarCount, useIANARegistrarCount, useTerminationCases } from "@
 import { Plus } from "lucide-react";
 import { WorkflowShortcuts } from "@/components/shared/WorkflowShortcuts";
 import Link from "next/link";
-import { PageBar } from "@/components/editorial";
+import { PageBar, Pinned, PinnedRegion, SegmentedTabsList, SegmentedTabsTrigger } from "@/components/editorial";
 import { formatCompactNumber } from "@/lib/utils/numberUtils";
 
 const TABS = ["system", "iana", "families", "terminations"] as const;
-
-// The lists as a line of text with a rule under the one shown, in place of
-// the boxed tab bar: each class below undoes one piece of that box.
-const TAB_LIST =
-  "h-auto w-full justify-start gap-x-8 overflow-x-auto rounded-none border-b border-border/60 bg-transparent p-0";
-// The selected tab is read from aria-selected: each trigger is also a tooltip's
-// trigger, and the tooltip writes its own open/closed over data-state.
-const TAB =
-  "-mb-px h-auto flex-none items-baseline gap-2 rounded-none border-x-0 border-t-0 border-b-2 px-0 py-3 text-[15px] font-normal " +
-  "text-muted-foreground hover:text-primary dark:text-muted-foreground " +
-  "aria-selected:border-primary aria-selected:font-semibold aria-selected:text-foreground dark:aria-selected:text-foreground";
 
 /** How many a list holds, beside its name; nothing until it is known. */
 function TabCount({ n }: { n?: number }) {
@@ -78,14 +67,18 @@ function RegistrarsPageInner() {
         }
       />
 
-      <Tabs value={tab} onValueChange={onTabChange} className="w-full gap-8">
-        <TabsList className={TAB_LIST}>
+      {/* The lists and, in a tab that has them, its filters and column
+          headers stay in view while the list scrolls. */}
+      <PinnedRegion>
+      <Tabs value={tab} onValueChange={onTabChange} className="w-full gap-4">
+        <Pinned order={0}>
+        <SegmentedTabsList aria-label="Registrar lists">
           <TooltipProvider delayDuration={400}>
             <Tooltip>
               <TooltipTrigger asChild>
-                <TabsTrigger value="system" className={TAB}>
+                <SegmentedTabsTrigger value="system">
                   System <TabCount n={systemCount?.Count} />
-                </TabsTrigger>
+                </SegmentedTabsTrigger>
               </TooltipTrigger>
               <TooltipContent className="max-w-[300px]" side="bottom" sideOffset={8}>
                 <p>System registrars are the registrar accounts to transact on the system.</p>
@@ -95,9 +88,9 @@ function RegistrarsPageInner() {
 
             <Tooltip>
               <TooltipTrigger asChild>
-                <TabsTrigger value="iana" className={TAB}>
+                <SegmentedTabsTrigger value="iana">
                   IANA directory <TabCount n={ianaCount?.Count} />
-                </TabsTrigger>
+                </SegmentedTabsTrigger>
               </TooltipTrigger>
               <TooltipContent className="max-w-[350px]" side="bottom" sideOffset={8}>
                 <p>Data taken from ICANN accredited registrars as they appear in the <a href="https://www.iana.org/assignments/registrar-ids/registrar-ids.xhtml" target="_blank" rel="noopener noreferrer" className="text-info hover:underline">IANA Registrar ID repository</a>. Their only purpose is to keep the accreditation status synced with the ICANN/IANA repo.</p>
@@ -107,9 +100,9 @@ function RegistrarsPageInner() {
 
             <Tooltip>
               <TooltipTrigger asChild>
-                <TabsTrigger value="families" className={TAB}>
+                <SegmentedTabsTrigger value="families">
                   Families <TabCount n={families?.length} />
-                </TabsTrigger>
+                </SegmentedTabsTrigger>
               </TooltipTrigger>
               <TooltipContent className="max-w-[300px]" side="bottom" sideOffset={8}>
                 <p>A family groups the registrars one company holds, so they can be seen and reported on together.</p>
@@ -118,16 +111,17 @@ function RegistrarsPageInner() {
 
             <Tooltip>
               <TooltipTrigger asChild>
-                <TabsTrigger value="terminations" className={TAB}>
+                <SegmentedTabsTrigger value="terminations">
                   Terminations <TabCount n={openTerminations?.length} />
-                </TabsTrigger>
+                </SegmentedTabsTrigger>
               </TooltipTrigger>
               <TooltipContent className="max-w-[300px]" side="bottom" sideOffset={8}>
                 <p>Registrars whose accreditation IANA lists as terminated, and where their gTLD domains are to land. The count is the open cases.</p>
               </TooltipContent>
             </Tooltip>
           </TooltipProvider>
-        </TabsList>
+        </SegmentedTabsList>
+        </Pinned>
 
         <TabsContent value="system">
           <SystemRegistrarsTab />
@@ -145,6 +139,7 @@ function RegistrarsPageInner() {
           <TerminationCasesTab />
         </TabsContent>
       </Tabs>
+      </PinnedRegion>
     </div>
   );
 }
