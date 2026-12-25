@@ -114,6 +114,14 @@ func (d *DomainName) GlueDomainIn(tld DomainName) (DomainName, bool) {
 	return DomainName(label + suffix), true
 }
 
+// IsAtOrAbove reports whether host is d itself or a name below it: a host of
+// d in RFC 5732 section 1.1's sense, at any depth. Comparison is
+// case-insensitive.
+func (d *DomainName) IsAtOrAbove(host DomainName) bool {
+	name, h := strings.ToLower(d.String()), strings.ToLower(host.String())
+	return name != "" && (h == name || strings.HasSuffix(h, "."+name))
+}
+
 // Returns the first label of the domain name
 func (d *DomainName) Label() string {
 	labels := strings.Split(string(*d), ".")

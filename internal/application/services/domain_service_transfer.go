@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strings"
 	"time"
 
 	"github.com/onasunnymorning/domain-os/pkg/domain/entities"
@@ -82,8 +81,8 @@ func (s *DomainService) RequestTransferAsRead(ctx context.Context, dom *entities
 // ResolveTransferAsRead ends tr, the pending transfer of dom, a domain the
 // caller has read, with status as actor did (empty when the registry did).
 // An approval completes the transfer (entities.Domain.CompleteTransfer) in
-// the TLD's current GA phase, re-links dom's nameservers as
-// nameserversToRelink plans from them (entities.TransferResolution), and is
+// the TLD's current GA phase, makes dom's nameservers the gaining
+// registrar's host objects (entities.PlanTransferHosts), and is
 // recorded as a billable domain.transferred event with the gaining
 // registrar's transfer quote. A rejection or cancellation clears
 // pendingTransfer. Every outcome queues poll messages for the registrars
@@ -110,23 +109,26 @@ func (s *DomainService) ResolveTransferAsRead(ctx context.Context, dom *entities
 		if quote, err = s.transferQuote(ctx, dom, tr.RequestingClID, tr.Years, phase); err != nil {
 			return nil, nil, err
 		}
-		relink, err := s.nameserversToRelink(ctx, dom)
+		names, err := s.transferHostNames(ctx, dom, tr.LosingClID)
 		if err != nil {
 			return nil, nil, err
 		}
 		if err := dom.CompleteTransfer(tr, phase, now); err != nil {
 			return nil, nil, err
 		}
-		for _, name := range relink {
+		for _, name := range names {
 			roid, err := s.roidService.GenerateRoid("host")
 			if err != nil {
 				return nil, nil, err
 			}
-			h, err := entities.NewHost(name, roid.String(), tr.RequestingClID.String())
-			if err != nil {
-				return nil, nil, err
-			}
-			res.GainingHosts = append(res.GainingHosts, h)
+			// The name is one the registry already stores, kept as stored:
+			// the write finds its entry by it, and a transfer is not held up
+			// by a name entities.NewHost would rewrite or refuse today.
+			res.GainingHosts = append(res.GainingHosts, &entities.Host{
+				Name: entities.DomainName(name), RoID: roid,
+				ClID: tr.RequestingClID, CrRr: tr.RequestingClID,
+				Status: entities.HostStatus{OK: true},
+			})
 		}
 	} else {
 		dom.EndTransfer()
@@ -268,54 +270,31 @@ func (s *DomainService) transferQuote(ctx context.Context, dom *entities.Domain,
 	})
 }
 
-// nameserversToRelink names the nameservers of dom that the gaining
-// registrar is to have its own host objects for (entities.TransferResolution):
-// the hosts under dom (named dom or below it), which go with it, and the
-// external hosts. A host
-// under another domain of this registry belongs to that domain's sponsor
-// and keeps its link: the gaining registrar cannot hold one of its own
-// (RST epp-25 to epp-27), and a copy would publish a second set of glue.
-func (s *DomainService) nameserversToRelink(ctx context.Context, dom *entities.Domain) ([]string, error) {
-	served := map[string]bool{}
-	var out []string
+// transferHostNames names the hosts the gaining registrar may need a host
+// object of its own for when dom is transferred from losing
+// (entities.PlanTransferHosts decides which, as the approval is written):
+// dom's nameservers, and the hosts losing holds at or under dom, which go
+// with it whether dom uses them or not. Each name once, nameservers first.
+func (s *DomainService) transferHostNames(ctx context.Context, dom *entities.Domain, losing entities.ClIDType) ([]string, error) {
+	under, err := s.hostRepository.ListHostNamesUnder(ctx, losing.String(), dom.Name.String())
+	if err != nil {
+		return nil, fmt.Errorf("list hosts under %s: %w", dom.Name, err)
+	}
+	seen := map[string]bool{}
+	out := make([]string, 0, len(dom.Hosts)+len(under)+1)
+	add := func(name string) {
+		if !seen[name] {
+			seen[name] = true
+			out = append(out, name)
+		}
+	}
 	for _, h := range dom.Hosts {
-		name := h.Name.String()
-		if name == dom.Name.String() || strings.HasSuffix(name, "."+dom.Name.String()) {
-			out = append(out, name)
-			continue
-		}
-		internal, err := s.underServedTLD(ctx, name, served)
-		if err != nil {
-			return nil, err
-		}
-		if !internal {
-			out = append(out, name)
-		}
+		add(h.Name.String())
+	}
+	// A host named as the domain itself is not below it, and is not listed.
+	add(dom.Name.String())
+	for _, name := range under {
+		add(name)
 	}
 	return out, nil
-}
-
-// underServedTLD reports whether host name is under a TLD this registry
-// serves (RFC 5732 §1.1: an internal host). served caches the answers.
-func (s *DomainService) underServedTLD(ctx context.Context, name string, served map[string]bool) (bool, error) {
-	labels := strings.Split(name, ".")
-	for i := 1; i < len(labels); i++ {
-		tld := strings.Join(labels[i:], ".")
-		ok, seen := served[tld]
-		if !seen {
-			_, err := s.tldRepo.GetByName(ctx, tld, false)
-			switch {
-			case err == nil:
-				ok = true
-			case errors.Is(err, entities.ErrTLDNotFound):
-			default:
-				return false, fmt.Errorf("look up TLD %s: %w", tld, err)
-			}
-			served[tld] = ok
-		}
-		if ok {
-			return true, nil
-		}
-	}
-	return false, nil
 }

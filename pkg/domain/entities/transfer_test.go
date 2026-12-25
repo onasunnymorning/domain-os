@@ -210,3 +210,123 @@ func TestNewTransferPollMessages(t *testing.T) {
 	tr.Status = TransferStatusClientRejected
 	assert.Equal(t, TransferStatusClientApproved, snapshot.Status, "a message keeps the transfer as it stood")
 }
+
+func TestPlanTransferHosts(t *testing.T) {
+	// b.example moves from losing to gaining.
+	tr := &DomainTransfer{DomainName: "b.example", LosingClID: "losing", RequestingClID: "gaining"}
+	plan := func(s TransferHostState) []TransferHostStep { return PlanTransferHosts(tr, []TransferHostState{s}) }
+	one := func(t *testing.T, s TransferHostState) TransferHostStep {
+		t.Helper()
+		steps := plan(s)
+		require.Len(t, steps, 1)
+		return steps[0]
+	}
+
+	t.Run("a host under the transferred domain that nothing else uses moves, addresses and all", func(t *testing.T) {
+		got := one(t, TransferHostState{Name: "ns1.b.example", NameserverOf: "losing", LosingHolds: true})
+		assert.Equal(t, TransferHostStep{Name: "ns1.b.example", Source: TransferHostMoved}, got,
+			"the object moves: nothing to re-link, and its addresses stay on it")
+	})
+	t.Run("a host named as the domain itself is under it", func(t *testing.T) {
+		got := one(t, TransferHostState{Name: "b.example", NameserverOf: "losing", LosingHolds: true})
+		assert.Equal(t, TransferHostMoved, got.Source)
+	})
+	t.Run("a host under the domain that the domain does not use moves too", func(t *testing.T) {
+		got := one(t, TransferHostState{Name: "ns9.b.example", LosingHolds: true})
+		assert.Equal(t, TransferHostStep{Name: "ns9.b.example", Source: TransferHostMoved}, got)
+	})
+	t.Run("a host under the domain that the losing registrar's other domains use: it keeps the object without addresses, the gaining registrar gets its own with them", func(t *testing.T) {
+		got := one(t, TransferHostState{Name: "ns1.b.example", NameserverOf: "losing", LosingHolds: true, UsedElsewhere: true})
+		assert.Equal(t, TransferHostStep{Name: "ns1.b.example", Source: TransferHostCreated, TakeAddresses: true, Relink: true}, got)
+	})
+	t.Run("the same for a host under the domain that only the other domains use", func(t *testing.T) {
+		got := one(t, TransferHostState{Name: "ns9.b.example", LosingHolds: true, UsedElsewhere: true})
+		assert.Equal(t, TransferHostStep{Name: "ns9.b.example", Source: TransferHostCreated, TakeAddresses: true}, got,
+			"the glue goes with the domain; there is no link of the domain's to move")
+	})
+	t.Run("the gaining registrar already holds the name under the domain: its host takes the addresses", func(t *testing.T) {
+		got := one(t, TransferHostState{Name: "ns1.b.example", NameserverOf: "losing", LosingHolds: true, GainingHolds: true})
+		assert.Equal(t, TransferHostStep{Name: "ns1.b.example", Source: TransferHostKept, TakeAddresses: true, Relink: true}, got)
+	})
+	t.Run("a host under another domain of the registry: the gaining registrar's own, created without addresses", func(t *testing.T) {
+		got := one(t, TransferHostState{Name: "ns1.a.example", NameserverOf: "losing", LosingHolds: true, UsedElsewhere: true})
+		assert.Equal(t, TransferHostStep{Name: "ns1.a.example", Source: TransferHostCreated, Relink: true}, got,
+			"no address is copied, and the losing registrar's host is left alone")
+	})
+	t.Run("an external host: the gaining registrar's own, created", func(t *testing.T) {
+		got := one(t, TransferHostState{Name: "ns1.dns.net", NameserverOf: "losing"})
+		assert.Equal(t, TransferHostStep{Name: "ns1.dns.net", Source: TransferHostCreated, Relink: true}, got)
+	})
+	t.Run("the gaining registrar already holds the name outside the domain: used as it is", func(t *testing.T) {
+		for _, name := range []DomainName{"ns1.a.example", "ns1.dns.net"} {
+			got := one(t, TransferHostState{Name: name, NameserverOf: "losing", GainingHolds: true})
+			assert.Equal(t, TransferHostStep{Name: name, Source: TransferHostKept, Relink: true}, got)
+		}
+	})
+	t.Run("a name that only resembles the domain's is not under it", func(t *testing.T) {
+		got := one(t, TransferHostState{Name: "ns1.ab.example", NameserverOf: "losing", LosingHolds: true})
+		assert.Equal(t, TransferHostStep{Name: "ns1.ab.example", Source: TransferHostCreated, Relink: true}, got)
+	})
+	t.Run("a nameserver that is already the gaining registrar's host keeps its link", func(t *testing.T) {
+		got := one(t, TransferHostState{Name: "ns1.dns.net", NameserverOf: "gaining", GainingHolds: true})
+		assert.Equal(t, TransferHostStep{Name: "ns1.dns.net", Source: TransferHostKept}, got)
+	})
+	t.Run("a nameserver that is a third registrar's host is re-linked like any other", func(t *testing.T) {
+		got := one(t, TransferHostState{Name: "ns1.dns.net", NameserverOf: "third"})
+		assert.Equal(t, TransferHostStep{Name: "ns1.dns.net", Source: TransferHostCreated, Relink: true}, got)
+		// Under the domain, with the losing registrar's own object unused:
+		// that object moves, and the link goes to it.
+		got = one(t, TransferHostState{Name: "ns1.b.example", NameserverOf: "third", LosingHolds: true})
+		assert.Equal(t, TransferHostStep{Name: "ns1.b.example", Source: TransferHostMoved, Relink: true}, got)
+	})
+	t.Run("a name that is neither a nameserver nor the losing registrar's host under the domain gets no step", func(t *testing.T) {
+		assert.Empty(t, plan(TransferHostState{Name: "ns1.b.example", GainingHolds: true}))
+		assert.Empty(t, plan(TransferHostState{Name: "ns1.a.example", LosingHolds: true, UsedElsewhere: true}))
+	})
+
+	t.Run("the rule holds for every state: the domain's nameservers end the gaining registrar's, and glue leaves the losing registrar", func(t *testing.T) {
+		for _, name := range []DomainName{"b.example", "ns1.b.example", "ns1.a.example", "ns1.dns.net"} {
+			for _, ns := range []ClIDType{"", "losing", "gaining", "third"} {
+				for bits := 0; bits < 8; bits++ {
+					s := TransferHostState{Name: name, NameserverOf: ns, LosingHolds: bits&1 != 0, UsedElsewhere: bits&2 != 0, GainingHolds: bits&4 != 0}
+					if (ns == "losing" && !s.LosingHolds) || (ns == "gaining" && !s.GainingHolds) || (s.UsedElsewhere && !s.LosingHolds) {
+						continue // not a state a store can be in
+					}
+					steps := plan(s)
+					under := tr.DomainName.IsAtOrAbove(name)
+					if ns == "" && (!s.LosingHolds || !under) {
+						require.Empty(t, steps, "%+v", s)
+						continue
+					}
+					require.Len(t, steps, 1, "%+v", s)
+					step := steps[0]
+					// Whose object the domain's nameserver is afterwards.
+					movedIsNameserver := step.Source == TransferHostMoved && ns == "losing"
+					if ns != "" {
+						assert.True(t, step.Relink || ns == "gaining" || movedIsNameserver, "the nameserver is the gaining registrar's: %+v", s)
+					}
+					assert.False(t, step.Relink && ns == "", "nothing to re-link: %+v", s)
+					assert.Equal(t, !s.GainingHolds, step.Source != TransferHostKept, "kept only when held: %+v", s)
+					if step.Source == TransferHostMoved {
+						assert.True(t, under && s.LosingHolds && !s.UsedElsewhere, "an object moves only from under the domain, and only when no other domain uses it: %+v", s)
+					}
+					// Glue: the losing registrar's host under the domain
+					// either moves or gives its addresses up.
+					assert.Equal(t, under && s.LosingHolds, step.Source == TransferHostMoved || step.TakeAddresses, "%+v", s)
+				}
+			}
+		}
+	})
+}
+
+func TestDomainName_IsAtOrAbove(t *testing.T) {
+	d := DomainName("b.example")
+	for host, want := range map[DomainName]bool{
+		"b.example": true, "ns1.b.example": true, "a.ns1.B.Example": true,
+		"ab.example": false, "example": false, "ns1.a.example": false, "": false,
+	} {
+		assert.Equal(t, want, d.IsAtOrAbove(host), host)
+	}
+	empty := DomainName("")
+	assert.False(t, empty.IsAtOrAbove("ns1.b.example"))
+}

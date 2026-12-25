@@ -134,6 +134,7 @@ var refusals = []struct {
 	{entities.ErrEPPSuperordinateDomainNotFound, epplib.StatusObjectDoesNotExist},
 	{entities.ErrEPPHostAddressNotPublic, epplib.StatusParameterPolicyError},
 	{entities.ErrEPPExternalHostAddress, epplib.StatusParameterPolicyError},
+	{entities.ErrEPPHostAddressNotSponsor, epplib.StatusParameterPolicyError},
 	{entities.ErrDuplicateHostAddress, epplib.StatusParameterPolicyError},
 	{entities.ErrMaxAddressesPerHostExceeded, epplib.StatusParameterPolicyError},
 	{entities.ErrEPPHostAddressNotSet, epplib.StatusParameterPolicyError},
