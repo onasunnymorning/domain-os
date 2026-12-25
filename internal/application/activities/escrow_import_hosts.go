@@ -5,6 +5,9 @@ import (
 	"database/sql"
 	"fmt"
 	"strings"
+	"time"
+
+	"go.temporal.io/sdk/activity"
 
 	"github.com/onasunnymorning/domain-os/internal/application/dataqa"
 )
@@ -58,6 +61,31 @@ type hostConformance struct {
 	Created int64
 	// After is the number of host objects afterwards.
 	After int64
+}
+
+// hostStepHeartbeat is how often heartbeatWhile reports while fn runs.
+const hostStepHeartbeat = 30 * time.Second
+
+// heartbeatWhile runs fn, recording an activity heartbeat every
+// hostStepHeartbeat until it returns. The host statements run over every
+// link of the deposit and build indexes, and none of them reports anything
+// while it runs.
+func heartbeatWhile(ctx context.Context, what string, fn func() error) error {
+	done := make(chan struct{})
+	defer close(done)
+	go func() {
+		ticker := time.NewTicker(hostStepHeartbeat)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-done:
+				return
+			case <-ticker.C:
+				activity.RecordHeartbeat(ctx, what)
+			}
+		}
+	}()
+	return fn()
 }
 
 // sqliteRunner is the one connection or transaction the host statements run

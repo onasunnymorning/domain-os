@@ -30,19 +30,20 @@ func linkImportDB(t *testing.T) *gorm.DB {
 // hosts.
 func stagedLinks(t *testing.T, links [][2]string) *sql.DB {
 	t.Helper()
-	return stagedLinksAndHosts(t, links, nil)
+	return stagedLinksAndHosts(t, links, nil, nil)
 }
 
-// stagedLinksAndHosts is a staging database holding domain_nameservers rows
-// and hosts, each host a (name, clid).
-func stagedLinksAndHosts(t *testing.T, links, hosts [][2]string) *sql.DB {
+// stagedLinksAndHosts is a staging database holding domain_nameservers rows,
+// hosts and domains, each host and domain a (name, clid).
+func stagedLinksAndHosts(t *testing.T, links, hosts, domains [][2]string) *sql.DB {
 	t.Helper()
 	db, err := sql.Open("sqlite", t.TempDir()+"/staged.db")
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = db.Close() })
 	_, err = db.Exec(`
 		CREATE TABLE domain_nameservers (id INTEGER PRIMARY KEY AUTOINCREMENT, domain_name TEXT NOT NULL, nameserver TEXT NOT NULL);
-		CREATE TABLE hosts (name TEXT, clid TEXT)`)
+		CREATE TABLE hosts (name TEXT, clid TEXT);
+		CREATE TABLE domains (name TEXT, clid TEXT)`)
 	require.NoError(t, err)
 	for _, l := range links {
 		_, err = db.Exec(`INSERT INTO domain_nameservers (domain_name, nameserver) VALUES (?, ?)`, l[0], l[1])
@@ -52,6 +53,10 @@ func stagedLinksAndHosts(t *testing.T, links, hosts [][2]string) *sql.DB {
 		_, err = db.Exec(`INSERT INTO hosts (name, clid) VALUES (?, ?)`, h[0], h[1])
 		require.NoError(t, err)
 	}
+	for _, d := range domains {
+		_, err = db.Exec(`INSERT INTO domains (name, clid) VALUES (?, ?)`, d[0], d[1])
+		require.NoError(t, err)
+	}
 	return db
 }
 
@@ -59,12 +64,14 @@ func stagedLinksAndHosts(t *testing.T, links, hosts [][2]string) *sql.DB {
 // and a domain links to its own sponsor's. A host under another registrar's
 // domain is one object that other registrars' domains link to. Hosts left by
 // an import made before hosts were per registrar (here the catch-all's, with
-// the lowest ROIDs) are not linked to again.
+// the lowest ROIDs) are not linked to again, not even by the catch-all's own
+// domain when the staged database holds that name under another registrar.
 func TestLinkDomainHosts_LinksEachDomainToItsSponsorsHost(t *testing.T) {
 	db := linkImportDB(t)
 	ctx := context.Background()
 
-	for i, d := range [][2]string{{"a.paco", "rar-one"}, {"b.paco", "rar-two"}, {"c.paco", "rar-three"}} {
+	domains := [][2]string{{"a.paco", "rar-one"}, {"b.paco", "rar-two"}, {"c.paco", "rar-three"}, {"d.paco", "catchall"}}
+	for i, d := range domains {
 		require.NoError(t, db.Exec(`INSERT INTO domains (ro_id, name, tld_name, cl_id, auth_info, expiry_date, created_at, updated_at)
 			VALUES (?, ?, 'paco', ?, 'x', now(), now(), now())`, 700000+i, d[0], d[1]).Error)
 	}
@@ -83,13 +90,15 @@ func TestLinkDomainHosts_LinksEachDomainToItsSponsorsHost(t *testing.T) {
 			{"a.paco", "ns.shared.test"}, {"a.paco", "ns1.a.paco"},
 			{"b.paco", "ns.shared.test"}, {"b.paco", "ns1.a.paco"},
 			{"c.paco", "ns.shared.test"}, {"c.paco", "ns.nowhere.test"},
+			{"d.paco", "ns.shared.test"}, {"d.paco", "ns1.a.paco"},
 		},
 		// The staged hosts: the catch-all keeps its external host, and the
 		// host under a.paco is a.paco's sponsor's only.
 		[][2]string{
 			{"ns.shared.test", "catchall"}, {"ns.shared.test", "rar-one"}, {"ns.shared.test", "rar-two"}, {"ns.shared.test", "rar-three"},
 			{"ns1.a.paco", "rar-one"},
-		})
+		},
+		domains)
 
 	imp, err := services.NewDirectDBImporterWith("TEST", testImportPool(t))
 	require.NoError(t, err)
@@ -100,8 +109,8 @@ func TestLinkDomainHosts_LinksEachDomainToItsSponsorsHost(t *testing.T) {
 		return total, inserted
 	}
 	total, inserted := link()
-	require.Equal(t, int64(6), total)
-	require.Equal(t, int64(5), inserted, "a nameserver with no host object is not linked")
+	require.Equal(t, int64(8), total)
+	require.Equal(t, int64(7), inserted, "a nameserver with no host object is not linked")
 
 	type linked struct{ Domain, Host, HostClID string }
 	var got []linked
@@ -117,6 +126,10 @@ func TestLinkDomainHosts_LinksEachDomainToItsSponsorsHost(t *testing.T) {
 		{"b.paco", "ns.shared.test", "rar-two"},
 		{"b.paco", "ns1.a.paco", "rar-one"}, // under another registrar's domain: that registrar's host
 		{"c.paco", "ns.shared.test", "rar-three"},
+		{"d.paco", "ns.shared.test", "catchall"},
+		// The catch-all's own host of that name, left by the earlier import,
+		// is not what the staged database holds: the staged one wins.
+		{"d.paco", "ns1.a.paco", "rar-one"},
 	}, got)
 
 	// Linking again adds nothing.

@@ -1203,7 +1203,9 @@ func (a *EscrowImportActivities) ApplyRegistrarMappings(ctx context.Context, arg
 	// Ensure we start fresh, especially if local storage emulator keeps stale files
 	_ = os.Remove(stagedPath)
 
-	if err := buildStagedDatabase(ctx, srcPath, stagedPath, args.TLD, activity.GetLogger(ctx)); err != nil {
+	if err := heartbeatWhile(ctx, "building the staged database", func() error {
+		return buildStagedDatabase(ctx, srcPath, stagedPath, args.TLD, activity.GetLogger(ctx))
+	}); err != nil {
 		return ApplyRegistrarMappingsResult{}, err
 	}
 
@@ -2597,8 +2599,12 @@ func (a *EscrowImportActivities) QAStagedDatabase(ctx context.Context, args QASt
 
 	// --- Hosts per registrar (ADR 0006) ---
 	{
-		checks, err := checkStagedHosts(ctx, db, args.TLD, report.Summary)
-		if err != nil {
+		var checks []QACheck
+		if err := heartbeatWhile(ctx, "checking the staged hosts", func() error {
+			var err error
+			checks, err = checkStagedHosts(ctx, db, args.TLD, report.Summary)
+			return err
+		}); err != nil {
 			return QAStagedDatabaseResult{}, err
 		}
 		for _, check := range checks {

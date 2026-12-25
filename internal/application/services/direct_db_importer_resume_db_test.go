@@ -267,3 +267,38 @@ func TestDirectDBImporter_ImportNNDNs_ResumesFromCursor(t *testing.T) {
 	})
 	require.Equal(t, services.ImportCursor{Version: services.ImportCursorVersion, LastKey: "n2.resume", Processed: 2, Total: 5}, cursors[0])
 }
+
+// A deposit can be imported twice. The second time every host is already
+// stored and keeps its ROID, and its addresses go under that ROID: under the
+// one minted for the staged row they referred to no host and the import
+// failed on the foreign key.
+func TestDirectDBImporter_ImportHosts_TwiceKeepsHostsAndAddresses(t *testing.T) {
+	db := authInfoTestDB(t)
+	dropForeignKeys(t, db, "hosts")
+
+	staged, err := sql.Open("sqlite", t.TempDir()+"/staged.db")
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = staged.Close() })
+	_, err = staged.Exec(`
+		CREATE TABLE hosts (name TEXT, clid TEXT, crrr TEXT, uprr TEXT);
+		CREATE TABLE host_addresses (host_name TEXT, ip_address TEXT);
+		CREATE TABLE host_statuses (host_name TEXT, status TEXT);
+		INSERT INTO hosts (name, clid) VALUES ('ns.shared.test', 'rar1'), ('ns.shared.test', 'rar2'), ('ns.bare.test', 'rar1');
+		INSERT INTO host_addresses VALUES ('ns.shared.test', '192.0.2.1'), ('ns.shared.test', '2001:db8::1');`)
+	require.NoError(t, err)
+
+	stored := func() []string {
+		return storedKeys(t, db, `
+			SELECT h.ro_id || '|' || h.name || '|' || h.cl_id || '|' || COALESCE(a.address, '')
+			FROM hosts h LEFT JOIN host_addresses a ON a.host_ro_id = h.ro_id`)
+	}
+	run := func() {
+		_, _, _, err := newImporter(t).ImportHosts(context.Background(), staged, nil, services.ImportCursor{}, func(services.ImportCursor) {})
+		require.NoError(t, err)
+	}
+	run()
+	first := stored()
+	require.Len(t, first, 5, "two hosts with two addresses each, one with none")
+	run()
+	require.Equal(t, first, stored())
+}
