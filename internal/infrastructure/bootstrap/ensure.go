@@ -47,7 +47,9 @@ type Options struct {
 }
 
 // desiredSchedules returns the canonical list of schedules that must exist.
-// This is the single source of truth — add or remove schedules here.
+// This is the single source of truth — add schedules here. A schedule taken off
+// this list is not deleted from Temporal by its absence: add its ID to
+// retiredSchedules in the same change, or it keeps firing.
 func desiredSchedules(opts Options) []scheduleSpec {
 	sweep := opts.EscrowIntakeSweepInterval
 	return []scheduleSpec{
@@ -185,6 +187,37 @@ func desiredSchedules(opts Options) []scheduleSpec {
 	}
 }
 
+// retiredSchedule names a schedule that an earlier release created and that
+// must no longer exist.
+type retiredSchedule struct {
+	ID string // The schedule ID as it was created
+	// TerminateRuns ends the runs the schedule left behind. Set it when the
+	// workflow type is no longer registered on any worker: such a run can never
+	// make progress and retries its first workflow task until it is terminated.
+	// Leave it unset when the type still exists, so a run in flight completes.
+	TerminateRuns bool
+	Reason        string // Why it was retired; recorded on a terminated run
+}
+
+// retiredSchedules returns the schedules that earlier releases created and that
+// are deleted on startup wherever they still exist. Temporal keeps a schedule
+// until it is deleted, so dropping one from desiredSchedules is not enough.
+// Entries stay here for good: an environment that skipped releases still has to
+// be cleaned, and an ID on this list must never be reused for a new schedule
+// (Test_retiredSchedules_NotDesired).
+func retiredSchedules() []retiredSchedule {
+	const renamed = "renamed when the dominos- prefix was dropped from schedule IDs"
+	const syncGone = "the SyncRegistrars workflow was replaced by reconcile-registrars (ADR 0028)"
+	return []retiredSchedule{
+		{ID: "sync-registrars", TerminateRuns: true, Reason: syncGone},
+		{ID: "dominos-sync-registrars", TerminateRuns: true, Reason: syncGone},
+		{ID: "dominos-expiry-loop", Reason: renamed},
+		{ID: "dominos-purge-loop", Reason: renamed},
+		{ID: "dominos-restore-workflow", Reason: renamed},
+		{ID: "dominos-update-fx", Reason: renamed},
+	}
+}
+
 // EnsureTemporalInfrastructure is a self-healing startup routine that ensures
 // all required Temporal schedules exist with the correct configuration. It is
 // idempotent — safe to call on every deploy.
@@ -194,6 +227,8 @@ func desiredSchedules(opts Options) []scheduleSpec {
 //   - If a schedule exists but its configuration has drifted from the desired
 //     state, it is updated to match.
 //   - If a schedule already matches, it is silently skipped.
+//   - If a schedule on the retired list still exists, it is deleted, and the
+//     runs it left behind are terminated when their workflow type is gone.
 //
 // Call this once at worker startup, after the Temporal client is connected.
 func EnsureTemporalInfrastructure(c client.Client, opts Options) {
@@ -219,8 +254,63 @@ func EnsureTemporalInfrastructure(c client.Client, opts Options) {
 		}
 	}
 
-	log.Printf("[infra] Schedule reconciliation complete: %d created, %d updated, %d up-to-date (total: %d)",
-		created, updated, upToDate, len(schedules))
+	retired := 0
+	for _, r := range retiredSchedules() {
+		deleted, err := retireSchedule(ctx, c, r)
+		if err != nil {
+			log.Printf("[infra] WARNING: failed to retire schedule %q: %v", r.ID, err)
+			continue
+		}
+		if deleted {
+			retired++
+		}
+	}
+
+	log.Printf("[infra] Schedule reconciliation complete: %d created, %d updated, %d up-to-date (total: %d), %d retired",
+		created, updated, upToDate, len(schedules), retired)
+}
+
+// retireSchedule deletes a retired schedule if it still exists and reports
+// whether it did. A schedule that is already gone is the expected case and is
+// not an error.
+//
+// Runs are terminated before the schedule is deleted: the schedule is the only
+// record of which runs it started, so if a termination fails the schedule is
+// left in place and the next startup tries again.
+func retireSchedule(ctx context.Context, c client.Client, r retiredSchedule) (bool, error) {
+	handle := c.ScheduleClient().GetHandle(ctx, r.ID)
+	desc, err := handle.Describe(ctx)
+	if isNotFound(err) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("describe retired schedule %q: %w", r.ID, err)
+	}
+
+	if r.TerminateRuns {
+		for _, run := range desc.Info.RunningWorkflows {
+			// No run ID: terminate whatever run of this workflow ID is current.
+			err := c.TerminateWorkflow(ctx, run.WorkflowID, "", "schedule "+r.ID+" retired: "+r.Reason)
+			if err != nil && !isNotFound(err) {
+				return false, fmt.Errorf("terminate run %q of retired schedule %q: %w", run.WorkflowID, r.ID, err)
+			}
+			if err == nil {
+				log.Printf("[infra] Terminated run %q of retired schedule %q", run.WorkflowID, r.ID)
+			}
+		}
+	}
+
+	if err := handle.Delete(ctx); err != nil && !isNotFound(err) {
+		return false, fmt.Errorf("delete retired schedule %q: %w", r.ID, err)
+	}
+	log.Printf("[infra] Schedule %q deleted (retired: %s)", r.ID, r.Reason)
+	return true, nil
+}
+
+// isNotFound reports whether err is Temporal's NotFound.
+func isNotFound(err error) bool {
+	var notFound *serviceerror.NotFound
+	return errors.As(err, &notFound)
 }
 
 type scheduleAction int

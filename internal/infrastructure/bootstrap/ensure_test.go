@@ -1,6 +1,8 @@
 package bootstrap
 
 import (
+	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -9,6 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	enumspb "go.temporal.io/api/enums/v1"
+	"go.temporal.io/api/serviceerror"
 	"go.temporal.io/sdk/client"
 )
 
@@ -371,4 +374,157 @@ func Test_scheduleDrifted_WorkflowType(t *testing.T) {
 	fnSpec := spec
 	fnSpec.Workflow = workflows.ExpiryLoop
 	assert.False(t, scheduleDrifted(desc("ExpiryLoop"), fnSpec))
+}
+
+// fakeTemporal is the part of the Temporal client retireSchedule uses. The
+// embedded interfaces are nil: any other call panics, which is the point.
+type fakeTemporal struct {
+	client.Client
+
+	schedules    map[string][]string // schedule ID -> workflow IDs of its running runs
+	describeErr  error
+	terminateErr error
+	deleteErr    error
+
+	calls []string // "terminate <workflow id>" and "delete <schedule id>", in order
+}
+
+func (f *fakeTemporal) ScheduleClient() client.ScheduleClient { return &fakeScheduleClient{f: f} }
+
+type fakeScheduleClient struct {
+	client.ScheduleClient
+	f *fakeTemporal
+}
+
+func (c *fakeScheduleClient) GetHandle(_ context.Context, id string) client.ScheduleHandle {
+	return &fakeScheduleHandle{f: c.f, id: id}
+}
+
+func (f *fakeTemporal) TerminateWorkflow(_ context.Context, workflowID, runID, _ string, _ ...interface{}) error {
+	f.calls = append(f.calls, "terminate "+workflowID+" run="+runID)
+	return f.terminateErr
+}
+
+type fakeScheduleHandle struct {
+	client.ScheduleHandle
+	f  *fakeTemporal
+	id string
+}
+
+func (h *fakeScheduleHandle) Describe(context.Context) (*client.ScheduleDescription, error) {
+	if h.f.describeErr != nil {
+		return nil, h.f.describeErr
+	}
+	running, ok := h.f.schedules[h.id]
+	if !ok {
+		return nil, serviceerror.NewNotFound("schedule not found")
+	}
+	desc := &client.ScheduleDescription{}
+	for _, id := range running {
+		desc.Info.RunningWorkflows = append(desc.Info.RunningWorkflows,
+			client.ScheduleWorkflowExecution{WorkflowID: id, FirstExecutionRunID: "first-run"})
+	}
+	return desc, nil
+}
+
+func (h *fakeScheduleHandle) Delete(context.Context) error {
+	h.f.calls = append(h.f.calls, "delete "+h.id)
+	if h.f.deleteErr != nil {
+		return h.f.deleteErr
+	}
+	delete(h.f.schedules, h.id)
+	return nil
+}
+
+func Test_retiredSchedules_NotDesired(t *testing.T) {
+	desired := make(map[string]bool)
+	for _, s := range desiredSchedules(testOptions) {
+		desired[s.ID] = true
+	}
+	seen := make(map[string]bool)
+	for _, r := range retiredSchedules() {
+		assert.False(t, desired[r.ID], "schedule %s is both desired and retired: startup would create it and then delete it", r.ID)
+		assert.False(t, seen[r.ID], "duplicate retired schedule ID: %s", r.ID)
+		seen[r.ID] = true
+		assert.NotEmpty(t, r.Reason, "retired schedule %s needs a reason", r.ID)
+	}
+	// The schedule whose workflow type no longer exists: its runs cannot
+	// complete, so they must be terminated with it.
+	var sync retiredSchedule
+	for _, r := range retiredSchedules() {
+		if r.ID == "sync-registrars" {
+			sync = r
+		}
+	}
+	require.Equal(t, "sync-registrars", sync.ID, "sync-registrars must stay on the retired list (ADR 0028)")
+	assert.True(t, sync.TerminateRuns)
+}
+
+func Test_retireSchedule(t *testing.T) {
+	ctx := context.Background()
+	gone := retiredSchedule{ID: "sync-registrars", TerminateRuns: true, Reason: "type removed"}
+	renamed := retiredSchedule{ID: "dominos-expiry-loop", Reason: "renamed"}
+	const run = "sync-registrars-run-2026-12-25T02:00:00Z"
+
+	t.Run("absent schedule is left alone", func(t *testing.T) {
+		f := &fakeTemporal{schedules: map[string][]string{}}
+		deleted, err := retireSchedule(ctx, f, gone)
+		require.NoError(t, err)
+		assert.False(t, deleted)
+		assert.Empty(t, f.calls)
+	})
+
+	t.Run("terminates the stuck run, then deletes", func(t *testing.T) {
+		f := &fakeTemporal{schedules: map[string][]string{"sync-registrars": {run}}}
+		deleted, err := retireSchedule(ctx, f, gone)
+		require.NoError(t, err)
+		assert.True(t, deleted)
+		// Empty run ID: the current run, whichever it is.
+		assert.Equal(t, []string{"terminate " + run + " run=", "delete sync-registrars"}, f.calls)
+		assert.NotContains(t, f.schedules, "sync-registrars")
+	})
+
+	t.Run("a runnable type keeps its run in flight", func(t *testing.T) {
+		f := &fakeTemporal{schedules: map[string][]string{"dominos-expiry-loop": {"dominos-expiry-loop-run-x"}}}
+		deleted, err := retireSchedule(ctx, f, renamed)
+		require.NoError(t, err)
+		assert.True(t, deleted)
+		assert.Equal(t, []string{"delete dominos-expiry-loop"}, f.calls)
+	})
+
+	t.Run("a run that already ended does not block the delete", func(t *testing.T) {
+		f := &fakeTemporal{
+			schedules:    map[string][]string{"sync-registrars": {run}},
+			terminateErr: serviceerror.NewNotFound("workflow execution already completed"),
+		}
+		deleted, err := retireSchedule(ctx, f, gone)
+		require.NoError(t, err)
+		assert.True(t, deleted)
+		assert.Contains(t, f.calls, "delete sync-registrars")
+	})
+
+	t.Run("a failed termination keeps the schedule for the next startup", func(t *testing.T) {
+		f := &fakeTemporal{
+			schedules:    map[string][]string{"sync-registrars": {run}},
+			terminateErr: errors.New("unavailable"),
+		}
+		deleted, err := retireSchedule(ctx, f, gone)
+		require.Error(t, err)
+		assert.False(t, deleted)
+		assert.NotContains(t, f.calls, "delete sync-registrars")
+		assert.Contains(t, f.schedules, "sync-registrars")
+	})
+
+	t.Run("describe and delete failures are reported", func(t *testing.T) {
+		f := &fakeTemporal{schedules: map[string][]string{"sync-registrars": nil}, describeErr: errors.New("unavailable")}
+		deleted, err := retireSchedule(ctx, f, gone)
+		require.Error(t, err)
+		assert.False(t, deleted)
+		assert.Empty(t, f.calls)
+
+		f = &fakeTemporal{schedules: map[string][]string{"sync-registrars": nil}, deleteErr: errors.New("unavailable")}
+		deleted, err = retireSchedule(ctx, f, gone)
+		require.Error(t, err)
+		assert.False(t, deleted)
+	})
 }
