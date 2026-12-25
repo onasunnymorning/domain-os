@@ -45,6 +45,5 @@ prometheus/
 # Local coverage and temp db/json files
 /coverage.out
 /api-coverage.out
-/jisc_analysis.db
 /analysis_debug.json
 /test_input.json

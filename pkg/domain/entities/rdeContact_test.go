@@ -61,16 +61,8 @@ func TestRDEContactPostalInfo_ToEntity(t *testing.T) {
 					CountryCode: "US",
 				},
 			},
-			expected: &ContactPostalInfo{
-				Type: "int",
-				Name: "NA",
-				Org:  "myOrganization",
-				Address: &Address{
-					City:        "New York",
-					CountryCode: "US",
-				},
-			},
-			err: nil,
+			expected: nil,
+			err:      ErrInvalidContactPostalInfo,
 		},
 		{
 			name: "Missing City",
@@ -82,16 +74,8 @@ func TestRDEContactPostalInfo_ToEntity(t *testing.T) {
 					CountryCode: "US",
 				},
 			},
-			expected: &ContactPostalInfo{
-				Type: "int",
-				Name: "myName",
-				Org:  "myOrganization",
-				Address: &Address{
-					City:        "NA",
-					CountryCode: "US",
-				},
-			},
-			err: nil,
+			expected: nil,
+			err:      ErrInvalidPostalLineType,
 		},
 		{
 			name: "Missing CountryCode",
@@ -103,16 +87,8 @@ func TestRDEContactPostalInfo_ToEntity(t *testing.T) {
 					City: "New York",
 				},
 			},
-			expected: &ContactPostalInfo{
-				Type: "int",
-				Name: "myName",
-				Org:  "myOrganization",
-				Address: &Address{
-					City:        "New York",
-					CountryCode: "NA",
-				},
-			},
-			err: nil,
+			expected: nil,
+			err:      ErrInvalidCountryCode,
 		},
 		{
 			name: "Valid type",
@@ -165,6 +141,69 @@ func TestRDEContactPostalInfo_ToEntity(t *testing.T) {
 			}
 		})
 	}
+}
+
+// A deposit that leaves a required field blank keeps it blank: nothing is
+// made up, and the fields that are there are still checked.
+func TestRDEContactPostalInfo_ToDepositEntity(t *testing.T) {
+	whole := func() *RDEContactPostalInfo {
+		return &RDEContactPostalInfo{Type: "int", Name: "A Registrant", Org: "An Organisation",
+			Address: RDEAddress{Street: []string{"1 Example Street"}, City: "Exampleville", PostalCode: "0000", CountryCode: "US"}}
+	}
+
+	t.Run("nothing missing is the same as ToEntity", func(t *testing.T) {
+		want, err := whole().ToEntity()
+		require.NoError(t, err)
+		got, missing, err := whole().ToDepositEntity()
+		require.NoError(t, err)
+		require.Empty(t, missing)
+		require.Equal(t, want, got)
+		require.True(t, got.IsValid())
+	})
+
+	t.Run("blank fields stay blank and are named", func(t *testing.T) {
+		p := whole()
+		p.Name, p.Address.City, p.Address.CountryCode = " ", "", ""
+		got, missing, err := p.ToDepositEntity()
+		require.NoError(t, err)
+		require.Equal(t, []string{PostalInfoFieldName, PostalInfoFieldCity, PostalInfoFieldCountryCode}, missing)
+		require.Empty(t, got.Name.String())
+		require.Empty(t, got.Address.City.String())
+		require.Empty(t, got.Address.CountryCode.String())
+		require.Equal(t, "An Organisation", got.Org.String())
+		require.Equal(t, "1 Example Street", got.Address.Street1.String())
+		require.Equal(t, "0000", got.Address.PostalCode.String())
+		require.False(t, got.IsValid(), "it is for storing: no contact rule accepts it")
+		require.Equal(t, " ", p.Name, "the deposit's row is not changed")
+	})
+
+	t.Run("only the country code missing", func(t *testing.T) {
+		p := whole()
+		p.Address.CountryCode = ""
+		got, missing, err := p.ToDepositEntity()
+		require.NoError(t, err)
+		require.Equal(t, []string{PostalInfoFieldCountryCode}, missing)
+		require.Equal(t, "Exampleville", got.Address.City.String())
+		require.Empty(t, got.Address.CountryCode.String())
+	})
+
+	t.Run("a field that is there is still checked", func(t *testing.T) {
+		p := whole()
+		p.Address.City = ""
+		p.Address.PostalCode = "this postal code is far too long"
+		_, missing, err := p.ToDepositEntity()
+		require.ErrorIs(t, err, ErrInvalidPCType)
+		require.Equal(t, []string{PostalInfoFieldCity}, missing)
+	})
+
+	t.Run("an int form that is not ASCII becomes loc", func(t *testing.T) {
+		p := whole()
+		p.Org = "Organisatiön"
+		p.Address.CountryCode = ""
+		got, _, err := p.ToDepositEntity()
+		require.NoError(t, err)
+		require.Equal(t, PostalInfoEnumType("loc"), got.Type)
+	})
 }
 
 func TestRDEContact_ToEntity(t *testing.T) {

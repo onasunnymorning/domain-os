@@ -21,7 +21,7 @@ Durations use Go syntax (`30s`, `10m`, `24h`). Every value is checked at start. 
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `ROID_REPOSITORY_ID` | *(required)* | The registry's EPP repository ID from IANA's [EPP Repository Identifiers](https://www.iana.org/assignments/epp-repository-ids) registry: 1 to 8 ASCII letters or digits. Every ROID ends in it (`123_DOM-XYZ`). Read by every process that mints or shows ROIDs (admin API, EPP server, worker, whois, MCP, askg, JISC import), which will not start without it. Docker Compose and Tilt set `LOCAL`, CI sets `CITEST` ([ADR 0017](../adr/0017-roid-repository-id.md)) |
+| `ROID_REPOSITORY_ID` | *(required)* | The registry's EPP repository ID from IANA's [EPP Repository Identifiers](https://www.iana.org/assignments/epp-repository-ids) registry: 1 to 8 ASCII letters or digits. Every ROID ends in it (`123_DOM-XYZ`). Read by every process that mints or shows ROIDs (admin API, EPP server, worker, whois, MCP, askg), which will not start without it. Docker Compose and Tilt set `LOCAL`, CI sets `CITEST` ([ADR 0017](../adr/0017-roid-repository-id.md)) |
 
 How it behaves:
 - **One ID for the installation.** Contacts and hosts belong to no TLD, so a per-TLD ID would have no answer for them.

@@ -32,7 +32,7 @@ func TestQAReport_OnlyAnErrorSeverityFailureClosesTheGate(t *testing.T) {
 // The field names are a project-wide contract (data-pipeline-qa, schema v1.0) that alerting and the
 // escrow import's own report already depend on.
 func TestQAReport_SerialisesTheV1Schema(t *testing.T) {
-	r := NewQAReport("jisc-direct-import", "/tmp/in.json", map[string]string{"tld": "ac.uk"})
+	r := NewQAReport("escrow-import", "/tmp/in.json", map[string]string{"tld": "example"})
 	r.Summary["domains"] = 3
 	r.AddCheck(QACheck{Rule: "r", Description: "d", Severity: SeverityError, Passed: false, AffectedCount: 2, Message: "m", SampledItems: []string{"x"}})
 

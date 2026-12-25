@@ -17,9 +17,7 @@ import (
 // notStaged are the tables of the base database that buildStagedDatabase
 // leaves behind on purpose, each with the reason. Anything else the base
 // database holds has to reach the staged one.
-var notStaged = map[string]string{
-	"contact_postal_info": "no ingest step or QA check reads it: IngestContacts imports no postal info",
-}
+var notStaged = map[string]string{}
 
 // baseDatabaseForStaging builds a base database (ryde.db) the way
 // BuildStagingDatabase does, from made-up CSVs, and returns its path. The
@@ -121,6 +119,36 @@ func TestBuildStagedDatabase_StagesDSRecords(t *testing.T) {
 	assert.Positive(t, indexed, "the staged DS records are indexed by domain name")
 }
 
+// IngestContacts reads a contact's postal info and statuses from the staged
+// database. The postal info was loaded into the base database and never
+// copied, so every contact was imported without a name or an address.
+func TestBuildStagedDatabase_StagesContactPostalInfo(t *testing.T) {
+	dir := t.TempDir()
+	srcPath := baseDatabaseForStaging(t, dir, false)
+	stagedPath := filepath.Join(dir, "staged-ryde.db")
+	require.NoError(t, buildStagedDatabase(context.Background(), srcPath, stagedPath, "example", discardLogger{}))
+
+	db, err := sql.Open("sqlite", stagedPath)
+	require.NoError(t, err)
+	defer db.Close()
+	require.Equal(t, "contact_postal_info", services.StagedContactPostalInfoTable)
+	var got [11]sql.NullString
+	require.NoError(t, db.QueryRow(`SELECT contact_id, type, name, org, street1, street2, street3, city, state_province, postal_code, country_code FROM contact_postal_info`).
+		Scan(&got[0], &got[1], &got[2], &got[3], &got[4], &got[5], &got[6], &got[7], &got[8], &got[9], &got[10]), "the staged database has the contact's postal info")
+	var row [11]string
+	for i, v := range got {
+		row[i] = v.String
+	}
+	assert.Equal(t, [11]string{"c1", "int", "A Name", "", "1 Some Street", "", "", "Somewhere", "", "1000", "BE"}, row)
+
+	// The importer reads both a batch of contacts at a time, by contact ID.
+	for _, table := range []string{services.StagedContactPostalInfoTable, services.StagedContactStatusesTable} {
+		var indexed int
+		require.NoError(t, db.QueryRow(`SELECT COUNT(*) FROM pragma_index_list(?) l JOIN pragma_index_info(l.name) i WHERE i.name = 'contact_id'`, table).Scan(&indexed))
+		assert.Positive(t, indexed, "%s is indexed by contact ID", table)
+	}
+}
+
 // A table the base database has and the staged one lacks is data that no
 // ingest step will see. Each one is either staged or named in notStaged.
 func TestBuildStagedDatabase_StagesEveryTable(t *testing.T) {
@@ -202,4 +230,112 @@ func TestCheckStagedDSRecords(t *testing.T) {
 		assert.Contains(t, check.Message, "holds no DNSSEC data")
 		assert.Empty(t, summary)
 	})
+}
+
+func TestCheckStagedContactPostalInfo(t *testing.T) {
+	staged := func(t *testing.T) *sql.DB {
+		t.Helper()
+		dir := t.TempDir()
+		stagedPath := filepath.Join(dir, "staged-ryde.db")
+		require.NoError(t, buildStagedDatabase(context.Background(), baseDatabaseForStaging(t, dir, false), stagedPath, "example", discardLogger{}))
+		db, err := sql.Open("sqlite", stagedPath)
+		require.NoError(t, err)
+		t.Cleanup(func() { _ = db.Close() })
+		return db
+	}
+
+	t.Run("the staged database has the postal info", func(t *testing.T) {
+		db := staged(t)
+		_, err := db.Exec(`INSERT INTO contacts (id, clid) VALUES ('c2', 'sponsor')`)
+		require.NoError(t, err)
+
+		summary := map[string]int64{}
+		check, err := checkStagedContactPostalInfo(db, summary)
+		require.NoError(t, err)
+		assert.True(t, check.Passed)
+		assert.Equal(t, "The deposit holds 1 postal info record(s) for 1 contact(s); 1 contact(s) have none", check.Message)
+		assert.Equal(t, map[string]int64{"contact_postal_info": 1, "contacts_without_postal_info": 1}, summary)
+	})
+
+	t.Run("every record is complete", func(t *testing.T) {
+		summary := map[string]int64{}
+		check, err := checkStagedContactPostalInfoComplete(staged(t), summary)
+		require.NoError(t, err)
+		assert.True(t, check.Passed)
+		assert.Equal(t, map[string]int64{"contact_postal_info_incomplete": 0, "contact_postal_info_without_name": 0,
+			"contact_postal_info_without_city": 0, "contact_postal_info_without_country": 0}, summary)
+	})
+
+	// Blank fields are imported blank; the gate says how many before the
+	// operator confirms, by contact ID and never by name or address.
+	t.Run("records with a blank name, city or country code are counted", func(t *testing.T) {
+		db := staged(t)
+		for _, row := range [][]any{
+			{"c-blank-1", "int", "A Registrant", "", nil},
+			{"c-blank-1", "loc", "  ", "Exampleville", "US"},
+			{"c-blank-2", "int", "A Registrant", "", "US"},
+			{"c-whole", "int", "A Registrant", "Exampleville", "US"},
+		} {
+			_, err := db.Exec(`INSERT INTO contact_postal_info (contact_id, type, name, city, country_code) VALUES (?, ?, ?, ?, ?)`, row...)
+			require.NoError(t, err)
+		}
+
+		summary := map[string]int64{}
+		check, err := checkStagedContactPostalInfoComplete(db, summary)
+		require.NoError(t, err)
+		assert.False(t, check.Passed)
+		assert.Equal(t, "warning", check.Severity, "it does not close the gate: the deposit cannot be made to say more")
+		assert.Equal(t, 2, check.AffectedCount)
+		assert.Equal(t, []string{"c-blank-1", "c-blank-2"}, check.SampledItems)
+		assert.Equal(t, map[string]int64{"contact_postal_info_incomplete": 3, "contact_postal_info_without_name": 1,
+			"contact_postal_info_without_city": 2, "contact_postal_info_without_country": 1}, summary)
+		assert.Contains(t, check.Message, "3 postal info record(s) of 2 contact(s) lack a required field: 1 have no name, 2 no city, 1 no country code")
+	})
+
+	// A staged database built before postal info was staged, and reused.
+	t.Run("the staged database has no postal info table", func(t *testing.T) {
+		db := staged(t)
+		_, err := db.Exec(`DROP TABLE contact_postal_info`)
+		require.NoError(t, err)
+
+		summary := map[string]int64{}
+		check, err := checkStagedContactPostalInfo(db, summary)
+		require.NoError(t, err)
+		assert.False(t, check.Passed)
+		assert.Equal(t, "warning", check.Severity, "it does not fail the gate: nothing stored is lost by importing without it")
+		assert.Contains(t, check.Message, "holds no contact postal info")
+		assert.Empty(t, summary)
+	})
+}
+
+// CleanOrphanedContacts deletes contacts from the base database. Their
+// statuses and postal info have to go with them. The statuses were deleted by
+// a column the table does not have, which failed with a warning every time,
+// and the postal info was not deleted at all.
+func TestDeleteRowsOfMissingContacts(t *testing.T) {
+	dir := t.TempDir()
+	db, err := sql.Open("sqlite", baseDatabaseForStaging(t, dir, false))
+	require.NoError(t, err)
+	defer db.Close()
+	_, err = db.Exec(`
+		INSERT INTO contacts (id, clid) VALUES ('gone', 'E1');
+		INSERT INTO contact_statuses (contact_id, status) VALUES ('c1', 'ok'), ('gone', 'ok'), ('gone', 'linked');
+		INSERT INTO contact_postal_info (contact_id, type, name, city, country_code) VALUES ('gone', 'int', 'A Name', 'Somewhere', 'BE');
+		DELETE FROM contacts WHERE id = 'gone';`)
+	require.NoError(t, err)
+
+	deleted, err := deleteRowsOfMissingContacts(context.Background(), db)
+	require.NoError(t, err)
+	assert.Equal(t, map[string]int{"contact_statuses": 2, "contact_postal_info": 1}, deleted)
+
+	counts := tableRowCounts(t, filepath.Join(dir, "ryde.db"))
+	assert.Equal(t, 1, counts["contact_statuses"], "the contact that is still there keeps its status")
+	assert.Equal(t, 1, counts["contact_postal_info"], "and its postal info")
+
+	// A base database without one of the tables is not an error.
+	_, err = db.Exec(`DROP TABLE contact_postal_info`)
+	require.NoError(t, err)
+	deleted, err = deleteRowsOfMissingContacts(context.Background(), db)
+	require.NoError(t, err)
+	assert.Equal(t, map[string]int{"contact_statuses": 0}, deleted)
 }
