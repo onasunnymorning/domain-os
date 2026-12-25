@@ -290,6 +290,6 @@ describe('EditorialTable pinnedHeader', () => {
   it('pins its headers under the region and keeps them as column headers', () => {
     const columns: EditorialColumn<{ id: string }>[] = [{ id: 'id', header: 'Name', cell: (r) => r.id }];
     render(<EditorialTable caption="Things" columns={columns} rows={[{ id: 'a' }]} rowKey={(r) => r.id} pinnedHeader />);
-    expect(screen.getByRole('columnheader', { name: 'Name' })).toHaveClass('lg:sticky');
+    expect(screen.getByRole('columnheader', { name: 'Name' })).toHaveClass('xl:sticky');
   });
 });

@@ -1,6 +1,6 @@
 'use client';
 
-import type { ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Skeleton } from '@/components/ui/skeleton';
 import { cn } from '@/lib/utils';
 
@@ -27,8 +27,9 @@ interface EditorialTableProps<Row> {
   /** Shown in place of rows when there are none. */
   empty?: ReactNode;
   /**
-   * Keeps the column headers in view on a wide screen, under the lines a
-   * PinnedRegion holds. A narrow screen scrolls the table sideways instead,
+   * Keeps the column headers in view on a wide screen (xl), under the lines a
+   * PinnedRegion holds, or at the top of the window when there is none. A
+   * narrower screen scrolls the table sideways instead,
    * and a box that scrolls cannot also pin its header to the window.
    */
   pinnedHeader?: boolean;
@@ -36,9 +37,11 @@ interface EditorialTableProps<Row> {
 
 const fromClass = { md: 'hidden md:table-cell', lg: 'hidden lg:table-cell', xl: 'hidden xl:table-cell' };
 
+// From xl, where every column has room: below it the table keeps its
+// sideways scroll.
 const PINNED_HEADER =
-  'shadow-[inset_0_-1px_0_var(--border)] lg:sticky lg:top-(--pinned-height,0px) lg:z-10 lg:pt-2 ' +
-  'lg:group-data-[stuck=true]/pinned:bg-background/55 lg:group-data-[stuck=true]/pinned:backdrop-blur-xl';
+  'shadow-[inset_0_-1px_0_var(--border)] xl:sticky xl:top-(--pinned-height,0px) xl:z-10 xl:pt-2 ' +
+  'xl:group-data-[stuck=true]/table:bg-background/55 xl:group-data-[stuck=true]/table:backdrop-blur-xl';
 
 /**
  * A table with no outer box: small uppercase headers, a hairline between
@@ -55,14 +58,36 @@ export function EditorialTable<Row>({
   empty,
   pinnedHeader,
 }: EditorialTableProps<Row>) {
+  // The headers frost over once they are pinned: a pinned cell has moved
+  // down from its row, which stays where the table put it.
+  const headRef = useRef<HTMLTableSectionElement>(null);
+  const [stuck, setStuck] = useState(false);
+  useEffect(() => {
+    const head = headRef.current;
+    const cell = head?.querySelector('th');
+    if (!pinnedHeader || !head || !cell) return;
+    const check = () =>
+      setStuck(cell.getBoundingClientRect().top - head.getBoundingClientRect().top > 0.5);
+    check();
+    window.addEventListener('scroll', check, { passive: true });
+    window.addEventListener('resize', check);
+    return () => {
+      window.removeEventListener('scroll', check);
+      window.removeEventListener('resize', check);
+    };
+  }, [pinnedHeader]);
+
   const cellClass = (c: EditorialColumn<Row>) =>
     cn(c.from && fromClass[c.from], c.numeric && 'text-right font-mono tabular-nums', c.className);
 
   return (
-    <div className={cn('w-full overflow-x-auto', pinnedHeader && 'lg:overflow-visible')}>
-      <table className="w-full border-collapse text-sm">
+    <div className={cn('w-full overflow-x-auto', pinnedHeader && 'xl:overflow-visible')}>
+      <table
+        className="group/table w-full border-collapse text-sm"
+        data-stuck={pinnedHeader && stuck ? 'true' : undefined}
+      >
         <caption className="sr-only">{caption}</caption>
-        <thead>
+        <thead ref={headRef}>
           {/* A pinned header draws its own rule: a row's border stays behind
               when its cells are pinned. */}
           <tr className={cn(!pinnedHeader && 'border-b border-border')}>

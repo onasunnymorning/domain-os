@@ -20,6 +20,11 @@ interface PinnedContextValue {
   setStuck: (order: number, stuck: boolean) => void;
 }
 
+/** Where Pinned starts to pin: Tailwind's md. */
+const PINS_FROM = '(min-width: 768px)';
+/** Room kept for a table's pinned column headers under the lines. */
+const HEADER_ROOM = 48;
+
 const PinnedContext = createContext<PinnedContextValue | null>(null);
 
 function without<T>(record: Record<number, T>, key: number): Record<number, T> {
@@ -60,6 +65,18 @@ export function PinnedRegion({ children, className }: { children: ReactNode; cla
   const total = orders.reduce((sum, o) => sum + heights[o], 0);
   const last = orders.length > 0 ? Math.max(...orders) : undefined;
 
+  // What the browser scrolls into view (a row that takes focus, say) stops
+  // below the pinned lines and a table header, not behind them.
+  useEffect(() => {
+    if (total === 0 || !window.matchMedia?.(PINS_FROM).matches) return;
+    const root = document.documentElement;
+    const before = root.style.scrollPaddingTop;
+    root.style.scrollPaddingTop = `${total + HEADER_ROOM}px`;
+    return () => {
+      root.style.scrollPaddingTop = before;
+    };
+  }, [total]);
+
   return (
     <PinnedContext.Provider value={value}>
       <div
@@ -81,9 +98,10 @@ interface PinnedProps {
 }
 
 /**
- * One line of controls that stays in view: it stops under the lines before
- * it, and frosts over once the list is scrolling beneath. It stays within its
- * parent element, so that parent has to hold the list too.
+ * One line of controls that stays in view from the md breakpoint up: it stops
+ * under the lines before it, and frosts over once the list is scrolling
+ * beneath. It stays within its parent element, so that parent has to hold the
+ * list too.
  *
  * Outside a PinnedRegion it is an ordinary block.
  */
@@ -142,8 +160,10 @@ export function Pinned({ order, children, className }: PinnedProps) {
       data-stuck={stuck ? 'true' : undefined}
       style={{ top }}
       className={cn(
-        'sticky z-20 py-2 transition-colors duration-(--duration-state-change)',
-        'data-[stuck=true]:bg-background/55 data-[stuck=true]:backdrop-blur-xl',
+        // In the flow on a small screen, where the lines wrap and would take
+        // most of the window if they stayed.
+        'z-20 py-2 transition-colors duration-(--duration-state-change) md:sticky',
+        'md:data-[stuck=true]:bg-background/55 md:data-[stuck=true]:backdrop-blur-xl',
         className
       )}
     >

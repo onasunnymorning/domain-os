@@ -32,8 +32,10 @@ export function SegmentedTabsTrigger({ className, ...props }: ComponentProps<typ
       className={cn(
         'h-9 flex-none items-center gap-2 rounded-full border-0 px-4 text-[15px] font-normal',
         'text-muted-foreground hover:text-primary dark:text-muted-foreground',
-        'aria-selected:bg-(--glass-selected) aria-selected:font-semibold aria-selected:text-foreground',
-        'aria-selected:shadow-[inset_0_1px_0_var(--glass-highlight),0_1px_3px_var(--glass-shadow)]',
+        // Important, to win over the fill and shadow the base trigger sets
+        // from data-state when no tooltip has taken that attribute over.
+        'aria-selected:bg-(--glass-selected)! aria-selected:font-semibold aria-selected:text-foreground',
+        'aria-selected:shadow-[inset_0_1px_0_var(--glass-highlight),0_1px_3px_var(--glass-shadow)]!',
         'dark:aria-selected:text-foreground',
         className
       )}
