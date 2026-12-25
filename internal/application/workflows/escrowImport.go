@@ -519,6 +519,7 @@ func EscrowImportWorkflow(ctx workflow.Context, params EscrowImportParams) (Escr
 	counts["hosts_inserted"] = hRes.Inserted
 	counts["hosts_updated"] = hRes.Updated
 	counts["hosts_skipped"] = hRes.SkippedHosts
+	counts["host_addresses_skipped"] = hRes.SkippedHostAddresses
 	if hRes.ReportKey != "" {
 		importerReports["hosts"] = hRes.ReportKey
 	}

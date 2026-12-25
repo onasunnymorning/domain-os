@@ -329,3 +329,33 @@ func TestDirectDBImporter_ImportHosts_LeavesOutAddressesOfNamedHosts(t *testing.
 		SELECT h.name || '|' || h.cl_id || '|' || COALESCE(a.address, '')
 		FROM hosts h LEFT JOIN host_addresses a ON a.host_ro_id = h.ro_id`))
 }
+
+// A staged address that is not an IP address is left out and reported under
+// its host; the host and its other addresses are imported. Left out silently,
+// a whole deposit's addresses once went missing with nothing to show for it.
+func TestDirectDBImporter_ImportHosts_ReportsAddressesItLeavesOut(t *testing.T) {
+	db := authInfoTestDB(t)
+	dropForeignKeys(t, db, "hosts")
+
+	staged, err := sql.Open("sqlite", t.TempDir()+"/staged.db")
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = staged.Close() })
+	_, err = staged.Exec(`
+		CREATE TABLE hosts (name TEXT, clid TEXT, crrr TEXT, uprr TEXT);
+		CREATE TABLE host_addresses (host_name TEXT, ip_address TEXT);
+		CREATE TABLE host_statuses (host_name TEXT, status TEXT);
+		INSERT INTO hosts (name, clid) VALUES ('ns1.a.example', 'rar1');
+		INSERT INTO host_addresses VALUES ('ns1.a.example', 'v4'), ('ns1.a.example', ' 192.0.2.1 ');`)
+	require.NoError(t, err)
+
+	importer := newImporter(t)
+	_, _, _, err = importer.ImportHosts(context.Background(), staged, nil, services.ImportCursor{}, func(services.ImportCursor) {})
+	require.NoError(t, err)
+	require.Equal(t, []string{"ns1.a.example|rar1|192.0.2.1"}, storedKeys(t, db, `
+		SELECT h.name || '|' || h.cl_id || '|' || COALESCE(a.address, '')
+		FROM hosts h LEFT JOIN host_addresses a ON a.host_ro_id = h.ro_id`))
+	require.Len(t, importer.Report.SkippedHostAddresses, 1)
+	require.Equal(t, "ns1.a.example", importer.Report.SkippedHostAddresses[0].Name)
+	require.Contains(t, importer.Report.SkippedHostAddresses[0].Reason, `"v4"`)
+	require.Empty(t, importer.Report.SkippedHosts)
+}

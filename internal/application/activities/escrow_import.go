@@ -1577,7 +1577,9 @@ type IngestHostsResult struct {
 	Inserted     int64
 	Updated      int64
 	SkippedHosts int64
-	ReportKey    string // the importer report, "" if it could not be saved
+	// The staged addresses left out because they are not an IP address.
+	SkippedHostAddresses int64
+	ReportKey            string // the importer report, "" if it could not be saved
 }
 
 // IngestHosts imports hosts
@@ -1626,6 +1628,7 @@ func (a *EscrowImportActivities) IngestHosts(ctx context.Context, args IngestHos
 		return err
 	})
 	res.SkippedHosts = int64(len(destImporter.Report.SkippedHosts))
+	res.SkippedHostAddresses = int64(len(destImporter.Report.SkippedHostAddresses))
 	return res, err
 }
 

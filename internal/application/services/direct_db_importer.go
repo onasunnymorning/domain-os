@@ -25,10 +25,13 @@ import (
 
 // RunReport collects details about the import execution
 type RunReport struct {
-	Timestamp        time.Time      `json:"timestamp"`
-	SkippedHosts     []SkippedItem  `json:"skipped_hosts"`
-	ModifiedDomains  []ModifiedItem `json:"modified_domains"`
-	SkippedDSRecords []SkippedItem  `json:"skipped_ds_records"`
+	Timestamp    time.Time     `json:"timestamp"`
+	SkippedHosts []SkippedItem `json:"skipped_hosts"`
+	// The staged addresses ImportHosts left out because they are not an IP
+	// address, each under its host's name. The host itself is imported.
+	SkippedHostAddresses []SkippedItem  `json:"skipped_host_addresses"`
+	ModifiedDomains      []ModifiedItem `json:"modified_domains"`
+	SkippedDSRecords     []SkippedItem  `json:"skipped_ds_records"`
 	// The rows of the deposit's contact postal info and contact statuses that
 	// ImportContacts left out, each under its contact's ID
 	// (direct_db_importer_contacts.go).
@@ -76,6 +79,7 @@ type ModifiedItem struct {
 // is retried is not reported twice.
 func (r *RunReport) Merge(other RunReport) {
 	r.SkippedHosts = append(r.SkippedHosts, other.SkippedHosts...)
+	r.SkippedHostAddresses = append(r.SkippedHostAddresses, other.SkippedHostAddresses...)
 	r.ModifiedDomains = append(r.ModifiedDomains, other.ModifiedDomains...)
 	r.SkippedDSRecords = append(r.SkippedDSRecords, other.SkippedDSRecords...)
 	r.SkippedContactPostalInfo = append(r.SkippedContactPostalInfo, other.SkippedContactPostalInfo...)
@@ -695,9 +699,16 @@ func (s *DirectDBImporter) ImportHosts(ctx context.Context, sqliteDB *sql.DB, cl
 				addrs = nil
 			}
 			for _, ip := range addrs {
-				if parsed, err := netip.ParseAddr(ip); err == nil {
-					h.Addresses = append(h.Addresses, parsed)
+				parsed, err := netip.ParseAddr(strings.TrimSpace(ip))
+				if err != nil {
+					// Left out, and said so: a host that loses its
+					// addresses silently is glue missing from the zone.
+					msg := fmt.Sprintf("Not an IP address: %q (ClID: %s)", ip, r.ClID)
+					log.Printf("SKIP HOST ADDRESS: %s - %s", r.Name, msg)
+					batchReport.SkippedHostAddresses = append(batchReport.SkippedHostAddresses, SkippedItem{Name: r.Name, Reason: msg})
+					continue
 				}
+				h.Addresses = append(h.Addresses, parsed)
 			}
 			h.Status = statusMap[r.Name]
 
