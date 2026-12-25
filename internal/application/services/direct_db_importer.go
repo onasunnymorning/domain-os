@@ -1147,16 +1147,14 @@ func replaceDSRecords(tx *pg.Tx, batch []*entities.Domain) (int64, error) {
 // objects, and which one a domain links to is decided here:
 //
 //  1. the host the staged database decides on: the one of the domain's own
-//     sponsor, when it holds one of that name (the escrow import stages one
-//     for every external nameserver a registrar's domains use), else the
-//     host it holds under that name, which is a host under another
-//     registrar's domain: one object, sponsored by that domain's sponsor,
-//     that other registrars' domains link to. The staged database comes
-//     first so that a host an earlier import left under the domain's
-//     sponsor does not win over it;
+//     sponsor, which the escrow import stages for every nameserver a
+//     registrar's domains use, else the host the staged database holds
+//     under that name. The second is for a staged database that has one
+//     host a name; the escrow import's gate refuses such a one;
 //  2. else the host of the domain's own sponsor;
 //  3. else the oldest host of that name. A source whose registrar IDs are
-//     mapped only on import (JISC) ends at 2 or here.
+//     mapped only on import (JISC) has one host a name and ends at 2 or
+//     here.
 func (s *DirectDBImporter) LinkDomainHosts(ctx context.Context, sqliteDB *sql.DB, lastKey string, heartbeat func(processed string)) (int64, int64, error) {
 	// Links are small rows, so the linker's own default batch is larger than
 	// the importer's; a batch size set on the importer (tests) applies here too.

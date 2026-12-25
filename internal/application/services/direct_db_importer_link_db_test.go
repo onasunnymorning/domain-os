@@ -61,11 +61,10 @@ func stagedLinksAndHosts(t *testing.T, links, hosts, domains [][2]string) *sql.D
 }
 
 // Hosts are per registrar (ADR 0006): a name can have several host objects,
-// and a domain links to its own sponsor's. A host under another registrar's
-// domain is one object that other registrars' domains link to. Hosts left by
-// an import made before hosts were per registrar (here the catch-all's, with
-// the lowest ROIDs) are not linked to again, not even by the catch-all's own
-// domain when the staged database holds that name under another registrar.
+// and a domain links to its own sponsor's, a host under another registrar's
+// domain included. Hosts left by an import made before hosts were per
+// registrar (here the catch-all's, with the lowest ROIDs) are not linked to
+// by other registrars' domains again.
 func TestLinkDomainHosts_LinksEachDomainToItsSponsorsHost(t *testing.T) {
 	db := linkImportDB(t)
 	ctx := context.Background()
@@ -77,10 +76,10 @@ func TestLinkDomainHosts_LinksEachDomainToItsSponsorsHost(t *testing.T) {
 	}
 	hosts := [][2]string{
 		// Left by an earlier import: every name once, under the catch-all.
-		{"ns.shared.test", "catchall"}, {"ns1.a.paco", "catchall"},
+		{"ns.shared.test", "catchall"}, {"ns1.a.paco", "catchall"}, {"ns.single.test", "catchall"},
 		// What this import staged.
 		{"ns.shared.test", "rar-one"}, {"ns.shared.test", "rar-two"}, {"ns.shared.test", "rar-three"},
-		{"ns1.a.paco", "rar-one"},
+		{"ns1.a.paco", "rar-one"}, {"ns1.a.paco", "rar-two"},
 	}
 	for i, h := range hosts {
 		require.NoError(t, db.Exec(`INSERT INTO hosts (ro_id, name, cl_id, created_at, updated_at) VALUES (?, ?, ?, now(), now())`, 710000+i, h[0], h[1]).Error)
@@ -89,16 +88,11 @@ func TestLinkDomainHosts_LinksEachDomainToItsSponsorsHost(t *testing.T) {
 		[][2]string{
 			{"a.paco", "ns.shared.test"}, {"a.paco", "ns1.a.paco"},
 			{"b.paco", "ns.shared.test"}, {"b.paco", "ns1.a.paco"},
-			{"c.paco", "ns.shared.test"}, {"c.paco", "ns.nowhere.test"},
+			{"c.paco", "ns.shared.test"}, {"c.paco", "ns.nowhere.test"}, {"c.paco", "ns.single.test"},
 			{"d.paco", "ns.shared.test"}, {"d.paco", "ns1.a.paco"},
 		},
-		// The staged hosts: the catch-all keeps its external host, and the
-		// host under a.paco is a.paco's sponsor's only.
-		[][2]string{
-			{"ns.shared.test", "catchall"}, {"ns.shared.test", "rar-one"}, {"ns.shared.test", "rar-two"}, {"ns.shared.test", "rar-three"},
-			{"ns1.a.paco", "rar-one"},
-		},
-		domains)
+		// The staged hosts are the stored ones here.
+		hosts, domains)
 
 	imp, err := services.NewDirectDBImporterWith("TEST", testImportPool(t))
 	require.NoError(t, err)
@@ -109,8 +103,8 @@ func TestLinkDomainHosts_LinksEachDomainToItsSponsorsHost(t *testing.T) {
 		return total, inserted
 	}
 	total, inserted := link()
-	require.Equal(t, int64(8), total)
-	require.Equal(t, int64(7), inserted, "a nameserver with no host object is not linked")
+	require.Equal(t, int64(9), total)
+	require.Equal(t, int64(8), inserted, "a nameserver with no host object is not linked")
 
 	type linked struct{ Domain, Host, HostClID string }
 	var got []linked
@@ -124,12 +118,14 @@ func TestLinkDomainHosts_LinksEachDomainToItsSponsorsHost(t *testing.T) {
 		{"a.paco", "ns.shared.test", "rar-one"},
 		{"a.paco", "ns1.a.paco", "rar-one"},
 		{"b.paco", "ns.shared.test", "rar-two"},
-		{"b.paco", "ns1.a.paco", "rar-one"}, // under another registrar's domain: that registrar's host
+		{"b.paco", "ns1.a.paco", "rar-two"}, // under another registrar's domain: still its own copy
 		{"c.paco", "ns.shared.test", "rar-three"},
+		// A name the staged database holds once, under another registrar:
+		// linked to that one, which the escrow import's gate does not let
+		// through and a source with one host a name relies on.
+		{"c.paco", "ns.single.test", "catchall"},
 		{"d.paco", "ns.shared.test", "catchall"},
-		// The catch-all's own host of that name, left by the earlier import,
-		// is not what the staged database holds: the staged one wins.
-		{"d.paco", "ns1.a.paco", "rar-one"},
+		{"d.paco", "ns1.a.paco", "catchall"},
 	}, got)
 
 	// Linking again adds nothing.

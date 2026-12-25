@@ -110,7 +110,7 @@ func buildStagedDatabase(ctx context.Context, srcPath, stagedPath, tld string, l
 	}
 	logger.Info("ApplyRegistrarMappings: hosts made per registrar",
 		"inDeposit", conformed.InDeposit, "created", conformed.Created,
-		"responsored", conformed.Responsored, "collapsed", conformed.Collapsed, "after", conformed.After)
+		"responsored", conformed.Responsored, "after", conformed.After)
 
 	// Detach
 	_, _ = db.Exec("DETACH DATABASE src") // best-effort cleanup of a scratch object
