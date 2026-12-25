@@ -195,3 +195,29 @@ func TestIsUnderTLD(t *testing.T) {
 		}
 	}
 }
+
+func TestDomainName_GlueDomainIn(t *testing.T) {
+	tests := []struct {
+		name, host, tld, want string
+		ok                    bool
+	}{
+		{"one label below the domain", "ns1.example.org", "org", "example.org", true},
+		{"two labels below the domain", "ns1.sub.example.org", "org", "example.org", true},
+		{"the domain's own name", "example.org", "org", "example.org", true},
+		{"another TLD", "ns1.example.org", "net", "", false},
+		{"a TLD that only ends the same", "ns1.example.borg", "org", "", false},
+		{"the TLD itself", "org", "org", "", false},
+		{"a two-label TLD", "ns1.x.co.uk", "co.uk", "x.co.uk", true},
+		{"the TLD above a two-label TLD", "ns1.x.co.uk", "uk", "co.uk", true},
+		{"case and trailing dots", "NS1.Example.ORG.", "org.", "example.org", true},
+		{"no TLD", "ns1.example.org", "", "", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			host := DomainName(tt.host)
+			got, ok := host.GlueDomainIn(DomainName(tt.tld))
+			assert.Equal(t, tt.ok, ok)
+			assert.Equal(t, tt.want, got.String())
+		})
+	}
+}

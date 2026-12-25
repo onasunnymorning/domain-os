@@ -277,10 +277,12 @@ func (s *DomainSuite) TestDomainRepository_GetGlue() {
 	s.Require().NoError(err)
 	s.Require().Equal(len(domain.Hosts), len(rr))
 
-	// Retrieve the GLUE records that result from the domain having hosts
+	// The hosts are in apex.domains, out of the TLD's bailiwick: they get
+	// no glue, though they carry addresses and the in-bailiwick flag. The
+	// cases that do publish glue are in domain_glue_test.go.
 	glue, err := repo.GetActiveDomainGlue(context.Background(), s.tld)
 	s.Require().NoError(err)
-	s.Require().Equal(len(domain.Hosts), len(glue))
+	s.Require().Empty(glue)
 
 	// try and delete the domain with hosts associated, should fail
 	err = repo.DeleteDomainByName(context.Background(), testPlatformScope, createdDomain.Name.String())
