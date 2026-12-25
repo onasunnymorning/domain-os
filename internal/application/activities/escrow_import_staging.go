@@ -108,6 +108,19 @@ func buildStagedDatabase(ctx context.Context, srcPath, stagedPath, tld string, l
 		}
 	}
 
+	// A host name with an invisible character in it is staged without it,
+	// before the hosts are made per registrar, so that the copies carry the
+	// repaired name. The gate lists every repair to acknowledge.
+	repaired, err := repairStagedHostNames(ctx, db)
+	if err != nil {
+		return err
+	}
+	for _, r := range repaired {
+		logger.Info("ApplyRegistrarMappings: host name repaired",
+			"inDeposit", r.Old, "stagedAs", r.New, "removed", strings.Join(r.Removed, " "),
+			"links", r.Links, "domains", r.Domains, "merged", r.Merged)
+	}
+
 	// Hosts are per registrar here, whatever the deposit's registry does.
 	conformed, err := conformStagedHosts(ctx, db, tld)
 	if err != nil {
