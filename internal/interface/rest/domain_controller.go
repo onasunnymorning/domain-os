@@ -509,7 +509,7 @@ func (ctrl *DomainController) RemoveHostFromDomainByHostName(ctx *gin.Context) {
 // @Success 201 {object} entities.Domain
 // @Failure 400
 // @Failure 403
-// @Failure 409 "A sunrise of the TLD is not settled (ADR 0026)"
+// @Failure 409 "A sunrise of the TLD is not settled (ADR 0026), or a nameserver changed while the domain was being registered"
 // @Failure 500
 // @Router /domains/{name}/register [post]
 func (ctrl *DomainController) RegisterDomain(ctx *gin.Context) {
@@ -550,6 +550,13 @@ func (ctrl *DomainController) RegisterDomain(ctx *gin.Context) {
 		}
 		if errors.Is(err, entities.ErrRegistrarNotAccredited) {
 			ctx.JSON(403, gin.H{"error": err.Error()})
+			return
+		}
+		// A nameserver changed between the check and the write (an
+		// approved transfer took it with its domain): nothing was
+		// registered, and the same request can be sent again.
+		if errors.Is(err, entities.ErrDomainChanged) {
+			ctx.JSON(http.StatusConflict, gin.H{"error": "a nameserver changed while the domain was being registered: nothing was registered, try again"})
 			return
 		}
 		ctx.JSON(500, gin.H{"error": err.Error()})

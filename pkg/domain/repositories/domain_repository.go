@@ -12,6 +12,12 @@ import (
 
 // DomainRepository is the interface for the DomainRepository
 type DomainRepository interface {
+	// Create stores a new domain with its DS records and its nameservers
+	// (d.Hosts, host objects the caller read). A host is linked only if it
+	// still has the version and sponsor it was read with: otherwise nothing
+	// is written and it is entities.ErrDomainChanged, for the caller to
+	// check the hosts again. A name already registered is
+	// entities.ErrDomainAlreadyExists.
 	Create(ctx context.Context, d *entities.Domain) (*entities.Domain, error)
 	GetDomainByName(ctx context.Context, name string, preloadHosts bool) (*entities.Domain, error)
 	UpdateDomain(ctx context.Context, d *entities.Domain) (*entities.Domain, error)

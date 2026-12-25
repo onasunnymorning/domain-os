@@ -404,12 +404,36 @@ What follows it today, and what does not:
     choice is that the host that carries the glue gets a new ROID in that
     case.
 
+  The losing registrar is told which of its hosts lost their addresses: when
+  the registry approves the transfer, its poll message names them
+  (`entities.AddTransferHostNote`, added inside the write, where the plan is
+  made, so both stores say the same). The hosts named are those an address
+  was taken from, not every host the plan kept: a host that had none lost
+  none. When the losing registrar approves the transfer itself it gets no
+  poll message, for this as for anything else it did itself; it can read its
+  hosts with `<host:info>`.
+
   A transfer is never refused because of the hosts it finds. What it leaves
   behind is deferred with orphan cleanup, as before: a losing registrar's
   host no domain uses any more, including one stripped of its addresses.
   Links that an earlier transfer or import left across sponsors are not
   repaired by a later transfer of another domain; a one-off check for them is
   not built.
+- **`<domain:create>` follows it.** A create links the hosts it names only
+  as it checked them. The write locks each host, after the domain's row and
+  in ROID order, as `<domain:update>` and an approval do, and refuses a host
+  whose version or sponsor changed since the check
+  (`DomainRepository.Create`, `entities.ErrDomainChanged`); the command is
+  then checked again. Before this a create by the losing registrar, naming a
+  host under a domain whose transfer was approved in the same instant, could
+  link a host that had just become the gaining registrar's: a link across
+  sponsors that nothing repairs. Now either the approval commits first and
+  the create is refused, then answered "no such host", or the create commits
+  first and the approval finds the host used by another domain and leaves it
+  with the losing registrar, without its addresses. The link also advances
+  the host's version, as an update's does, so a host delete that read the
+  host before it was linked is refused too. The in-memory store reads the
+  host and links it under one lock, so it needed no change.
 - **EPP still refuses a host under another registrar's domain**, created or
   renamed into it, with or without addresses (`EPPHostService`), and still
   refuses to rename a host other sponsors' domains use (RST epp-23). That has
@@ -545,7 +569,10 @@ copied: the roles are cleared and the gaining registrar sets its own.
        own host of a nameserver under another domain on transfer; refuse
        addresses on a registrar's host under another registrar's domain in
        EPP `<update>`. Done: `entities.PlanTransferHosts`,
-       `EPPHostService.update`.
+       `EPPHostService.update`. Also done: the losing registrar's poll
+       message names its hosts that lost their addresses
+       (`entities.AddTransferHostNote`), and `<domain:create>` locks the
+       hosts it links (`DomainRepository.Create`).
 6. [ ] One host model, left open: a check for cross-sponsor links and
        addresses that earlier transfers left in a live database; cleanup of
        hosts no domain uses.

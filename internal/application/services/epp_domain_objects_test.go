@@ -224,6 +224,54 @@ func TestEPPDomainCreateLostRace(t *testing.T) {
 	require.ErrorIs(t, err, entities.ErrDomainExists, "a lost race is reported as the name existing")
 }
 
+// A nameserver changed between the checks and the write (the Postgres
+// create refuses it with ErrDomainChanged: an approved transfer took the
+// host with its domain): the create is checked again, as an update is.
+func TestEPPDomainCreateChecksAgainWhenAHostChanged(t *testing.T) {
+	ctx := context.Background()
+	t.Run("the host is still the registrar's: the second attempt registers", func(t *testing.T) {
+		svc, reg, _ := objectRegistry(t)
+		attempts := 0
+		reg.OnRegister(func(*commands.RegisterDomainCommand) error {
+			attempts++
+			return entities.ErrDomainChanged
+		})
+		created, err := svc.Create(ctx, rar1, validCreate("again.test"))
+		require.NoError(t, err)
+		assert.Equal(t, 1, attempts, "refused once, then written")
+		require.NotNil(t, created.Domain)
+		assert.Len(t, created.Domain.Hosts, 1)
+	})
+	t.Run("the host is no longer the registrar's: 2303, and nothing registered", func(t *testing.T) {
+		svc, reg, _ := objectRegistry(t)
+		reg.OnRegister(func(cmd *commands.RegisterDomainCommand) error {
+			h, err := reg.Hosts().GetHostByNameAndClID(ctx, cmd.HostNames[0], rar1.String())
+			require.NoError(t, err)
+			id, err := h.RoID.Int64()
+			require.NoError(t, err)
+			require.NoError(t, reg.Hosts().DeleteHostByRoid(ctx, id))
+			return entities.ErrDomainChanged
+		})
+		_, err := svc.Create(ctx, rar1, validCreate("gone.test"))
+		require.ErrorIs(t, err, entities.ErrHostNotFound)
+		assert.Nil(t, reg.Domain("gone.test"))
+	})
+	t.Run("refused every time: the refusal is returned after updateAttempts", func(t *testing.T) {
+		svc, reg, _ := objectRegistry(t)
+		attempts := 0
+		var refuse func(*commands.RegisterDomainCommand) error
+		refuse = func(*commands.RegisterDomainCommand) error {
+			attempts++
+			reg.OnRegister(refuse)
+			return entities.ErrDomainChanged
+		}
+		reg.OnRegister(refuse)
+		_, err := svc.Create(ctx, rar1, validCreate("never.test"))
+		require.ErrorIs(t, err, entities.ErrDomainChanged)
+		assert.Equal(t, updateAttempts, attempts)
+	})
+}
+
 func TestEPPDomainInfo(t *testing.T) {
 	svc, reg, _ := objectRegistry(t)
 	_, err := svc.Create(context.Background(), rar1, validCreate("mine.test"))

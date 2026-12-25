@@ -69,6 +69,7 @@ func (r *Registry) ResolveTransferAsRead(_ context.Context, dom *entities.Domain
 		return nil, nil, err
 	}
 	var contacts *entities.TransferContactPlan
+	var stripped []entities.DomainName
 	if status.IsApproved() {
 		if err := dom.CompleteTransfer(tr, phase, now); err != nil {
 			return nil, nil, err
@@ -76,7 +77,7 @@ func (r *Registry) ResolveTransferAsRead(_ context.Context, dom *entities.Domain
 		if contacts, err = r.copyContacts(dom, tr, phase.Policy.ContactDataPolicy, now); err != nil {
 			return nil, nil, err
 		}
-		r.moveHosts(dom, tr)
+		stripped = r.moveHosts(dom, tr)
 	} else {
 		dom.EndTransfer()
 	}
@@ -85,7 +86,9 @@ func (r *Registry) ResolveTransferAsRead(_ context.Context, dom *entities.Domain
 		return nil, nil, err
 	}
 	all[len(all)-1] = copyTransfer(tr)
-	r.queue(entities.NewTransferPollMessages(tr, actor, now, contacts))
+	msgs := entities.NewTransferPollMessages(tr, actor, now, contacts)
+	entities.AddTransferHostNote(msgs, tr, stripped)
+	r.queue(msgs)
 	return stored, tr, nil
 }
 
@@ -126,8 +129,10 @@ func (r *Registry) copyContacts(dom *entities.Domain, tr *entities.DomainTransfe
 
 // moveHosts makes dom's nameservers the gaining registrar's host objects,
 // as entities.PlanTransferHosts decides from the hosts as they are, and as
-// the Postgres repository writes it. The caller holds the lock.
-func (r *Registry) moveHosts(dom *entities.Domain, tr *entities.DomainTransfer) {
+// the Postgres repository writes it. It returns the hosts the losing
+// registrar still holds that it took addresses from. The caller holds the
+// lock.
+func (r *Registry) moveHosts(dom *entities.Domain, tr *entities.DomainTransfer) []entities.DomainName {
 	losing, gaining := tr.LosingClID.String(), tr.RequestingClID.String()
 	linked := map[string]*entities.Host{}
 	var names []string
@@ -155,6 +160,7 @@ func (r *Registry) moveHosts(dom *entities.Domain, tr *entities.DomainTransfer) 
 		_, s.GainingHolds = r.hosts[hostKey{name, gaining}]
 		states = append(states, s)
 	}
+	var stripped []entities.DomainName
 	for _, step := range entities.PlanTransferHosts(tr, states) {
 		name := step.Name.String()
 		source := r.hosts[hostKey{name, losing}]
@@ -174,6 +180,9 @@ func (r *Registry) moveHosts(dom *entities.Domain, tr *entities.DomainTransfer) 
 		}
 		r.hosts[hostKey{name, gaining}] = target
 		if step.TakeAddresses {
+			if len(source.Addresses) > 0 {
+				stripped = append(stripped, step.Name)
+			}
 			target.Addresses, source.Addresses = source.Addresses, nil
 		}
 		if step.Relink {
@@ -184,6 +193,7 @@ func (r *Registry) moveHosts(dom *entities.Domain, tr *entities.DomainTransfer) 
 			}
 		}
 	}
+	return stripped
 }
 
 // usedBesides reports whether a domain other than dom has h as a

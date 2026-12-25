@@ -61,7 +61,16 @@ func (f *glueFixture) domainOf(clid, name string, hosts []*entities.Host, status
 	d, err := entities.NewDomain(fmt.Sprintf("77%d_DOM-APEX", f.n), name, clid, "Tr4nsf3r-C0de-Xq9#Lm2!")
 	f.s.Require().NoError(err)
 	d.RegistrantID, d.AdminID, d.TechID, d.BillingID = "myTestContact007", "myTestContact007", "myTestContact007", "myTestContact007"
-	d.Hosts = hosts
+	// As a command reads them before it writes: Create links a host only
+	// if it is still at the version it was read with, and each link
+	// advances it.
+	for _, h := range hosts {
+		id, err := h.RoID.Int64()
+		f.s.Require().NoError(err)
+		read, err := NewGormHostRepository(f.tx, "APEX").GetHostByRoid(context.Background(), id)
+		f.s.Require().NoError(err)
+		d.Hosts = append(d.Hosts, read)
+	}
 	d.Status.Inactive = len(hosts) == 0
 	if status != nil {
 		status(&d.Status)

@@ -118,7 +118,23 @@ type createAdmission struct {
 // type, none twice); and the authorization password. Then, in an
 // application phase, that the registrar has no open application for the
 // name in it.
+//
+// The checks and the write are made on one reading of the nameservers: if
+// another command changes one in between (an approved transfer takes a host
+// with its domain: ADR 0006, one host model), the registration is refused
+// with entities.ErrDomainChanged and the create is checked again, up to
+// updateAttempts times, as an update is. Checked again, a host that is no
+// longer the registrar's is entities.ErrHostNotFound.
 func (s *EPPDomainService) Create(ctx context.Context, scope entities.RegistrarClID, cmd commands.EPPCreateDomainCommand) (*queries.EPPDomainCreated, error) {
+	for attempt := 1; ; attempt++ {
+		created, err := s.create(ctx, scope, cmd)
+		if !errors.Is(err, entities.ErrDomainChanged) || attempt == updateAttempts {
+			return created, err
+		}
+	}
+}
+
+func (s *EPPDomainService) create(ctx context.Context, scope entities.RegistrarClID, cmd commands.EPPCreateDomainCommand) (*queries.EPPDomainCreated, error) {
 	adm, err := s.admitCreate(ctx, scope, cmd)
 	if err != nil {
 		return nil, err
