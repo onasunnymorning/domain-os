@@ -40,6 +40,18 @@ func TestParseDepositFacts(t *testing.T) {
 	assert.Equal(t, map[string]int64{"domains": 1200, "contacts": 0, "hosts": 400}, facts.Declared,
 		"a count of 0 is a count; NNDNs, which the header does not count, are absent; registrars are not compared")
 
+	t.Run("a kind the header counts more than once adds up", func(t *testing.T) {
+		svc := services.XMLEscrowService{}
+		svc.Header.Count = []entities.RDECount{
+			{Uri: entities.DOMAIN_URI, ID: 600}, {Uri: entities.HOST_URI, ID: 7}, {Uri: entities.DOMAIN_URI, ID: 600},
+		}
+		data, err := json.Marshal(svc)
+		require.NoError(t, err)
+		facts, err := parseDepositFacts(data)
+		require.NoError(t, err)
+		assert.Equal(t, map[string]int64{"domains": 1200, "hosts": 7}, facts.Declared)
+	})
+
 	t.Run("a watermark that cannot be read is no watermark", func(t *testing.T) {
 		facts, err := parseDepositFacts(analysisOf(t, "last tuesday", nil))
 		require.NoError(t, err)

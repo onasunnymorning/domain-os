@@ -62,7 +62,9 @@ func parseDepositFacts(analysis []byte) (depositFacts, error) {
 	for _, c := range doc.Header.Count {
 		for _, o := range depositObjects {
 			if c.Uri == o.uri {
-				facts.Declared[o.table] = int64(c.ID)
+				// A header can count a kind more than once, by rcdn or
+				// by registrar (RFC 9022, section 5.9.1): the counts add up.
+				facts.Declared[o.table] += int64(c.ID)
 			}
 		}
 	}

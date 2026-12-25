@@ -365,7 +365,9 @@ func pendingTransfersRequestedBy(db *sql.DB) (map[string]int, error) {
 // The import provisions every registrar of the deposit that holds something
 // (ResolveRegistrars), not only those that sponsor a domain, so this count
 // can be higher than the number of sponsors. The message says how many
-// sponsor no domain, and why they were made all the same.
+// sponsor no domain, and why they were made all the same. A registrar that
+// cannot be read fails the step when it sponsors a domain; one that sponsors
+// none is listed as differing, with no name from the directory.
 func checkProvisionedByImport(db *sql.DB, lookup func(clid string) (registrarOnPlatform, error)) (QACheck, error) {
 	check := QACheck{
 		Rule:        qaRuleProvisionedByImport,
@@ -416,11 +418,19 @@ func checkProvisionedByImport(db *sql.DB, lookup func(clid string) (registrarOnP
 	}
 
 	var differ, same []map[string]any
-	var sponsoring, gaining, holdingNothing int64
+	var sponsoring, gaining, holdingNothing, notRead int64
 	for _, p := range registrars {
 		rar, err := lookup(p.clid)
 		if err != nil {
-			return check, err
+			// A registrar that sponsors a domain has to be there, and the
+			// step is tried again. One that sponsors nothing may have been
+			// removed since it was provisioned, which is no reason to stop
+			// the import: it is listed with no name to compare.
+			if p.domains > 0 {
+				return check, err
+			}
+			notRead++
+			rar = registrarOnPlatform{}
 		}
 		switch {
 		case p.domains > 0:
@@ -451,6 +461,7 @@ func checkProvisionedByImport(db *sql.DB, lookup func(clid string) (registrarOnP
 		"requesting_a_pending_transfer":  gaining,
 		"holding_nothing_that_is_staged": holdingNothing,
 		"names_differ":                   int64(len(differ)),
+		"not_read_from_the_platform":     notRead,
 	}
 	msg := fmt.Sprintf("The import provisioned %d registrar(s) from the directory: %d sponsor domains", len(registrars), sponsoring)
 	if gaining > 0 {
@@ -463,6 +474,9 @@ func checkProvisionedByImport(db *sql.DB, lookup func(clid string) (registrarOnP
 		msg += ". Every one has the name in the directory that the deposit gives it"
 	} else {
 		msg += fmt.Sprintf(". %d have a name in the directory that differs from the deposit's: they are listed first. Check their IANA IDs", len(differ))
+	}
+	if notRead > 0 {
+		msg += fmt.Sprintf(". %d of those, which sponsor no domain, could not be read from the platform and have no name to compare", notRead)
 	}
 	check.Message = msg
 	items := make([]map[string]any, 0, len(registrars))

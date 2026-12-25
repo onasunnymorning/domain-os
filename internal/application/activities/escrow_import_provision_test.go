@@ -269,7 +269,7 @@ func TestCheckProvisionedByImport(t *testing.T) {
 		assert.Equal(t, 3, check.AffectedCount)
 		assert.Equal(t, map[string]int64{
 			"provisioned": 3, "sponsoring_domains": 1, "requesting_a_pending_transfer": 1,
-			"holding_nothing_that_is_staged": 1, "names_differ": 1,
+			"holding_nothing_that_is_staged": 1, "names_differ": 1, "not_read_from_the_platform": 0,
 		}, check.Detail)
 		assert.Contains(t, check.Message, "provisioned 3 registrar(s) from the directory: 1 sponsor domains, 1 sponsor none and asked for a transfer that is still pending, 1 sponsor none and held only hosts or contacts in the deposit")
 		assert.Contains(t, check.Message, "1 have a name in the directory that differs from the deposit's")
@@ -282,11 +282,28 @@ func TestCheckProvisionedByImport(t *testing.T) {
 		assert.Equal(t, 1, items[2]["pendingTransfersRequested"])
 	})
 
-	t.Run("a registrar that cannot be read fails the step, not the check", func(t *testing.T) {
+	t.Run("a sponsor that cannot be read fails the step, not the check", func(t *testing.T) {
 		_, err := checkProvisionedByImport(db, func(string) (registrarOnPlatform, error) {
 			return registrarOnPlatform{}, errors.New("api down")
 		})
 		require.Error(t, err)
+	})
+
+	t.Run("a registrar that sponsors nothing and is gone does not stop the import", func(t *testing.T) {
+		db := stagedForRegistrarChecks(t)
+		_, err := db.Exec(upsertRegistrarMapping, "E4", "55-hosts-only", "Hosts Only Ltd", 55, true)
+		require.NoError(t, err)
+		// The platform no longer has 55-hosts-only: the lookup fails for it.
+		check, err := checkProvisionedByImport(db, platformForRegistrarChecks(map[string]registrarOnPlatform{
+			"1234-new": {Name: "New Registrar"},
+		}))
+		require.NoError(t, err)
+		assert.Equal(t, 2, check.AffectedCount)
+		assert.Contains(t, check.Message, "1 of those, which sponsor no domain, could not be read from the platform")
+		items := check.SampledItems.([]map[string]any)
+		assert.Equal(t, "55-hosts-only", items[0]["clid"])
+		assert.Equal(t, "", items[0]["nameInDirectory"])
+		assert.Equal(t, false, items[0]["sameName"])
 	})
 
 	t.Run("none provisioned passes and asks about nobody", func(t *testing.T) {
