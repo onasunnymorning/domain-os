@@ -2,7 +2,6 @@ package services
 
 import (
 	"context"
-	"errors"
 	"testing"
 	"time"
 
@@ -179,7 +178,9 @@ func TestRequestRestoreAsRead(t *testing.T) {
 	t.Run("a restore that cannot be priced: refused, nothing written", func(t *testing.T) {
 		svc, domains, events := restoreTestService(t, nil)
 		dom := deletedForRestore("noquote.com", 10)
-		domains.readErr = errors.New("db timeout") // GetQuote cannot read the domain
+		// The renewal is priced by the domain's grandfathered price, in a
+		// currency the phase has no rate for.
+		dom.GrandFathering = entities.DomainGrandFathering{GFAmount: 500, GFCurrency: "EUR", GFExpiryCondition: entities.GFConditionDelete}
 		_, err := svc.RequestRestoreAsRead(context.Background(), dom, "rar1")
 		assert.Error(t, err)
 		assert.Zero(t, domains.writes)

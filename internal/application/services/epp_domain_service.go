@@ -263,21 +263,11 @@ type tldForCheck struct {
 // (reason), not an error. A launch phase named that cannot be registered in
 // is an error, answered to the command.
 func (s *EPPDomainService) tldForCheck(ctx context.Context, name string, ref entities.PhaseRef) (*tldForCheck, error) {
-	// Phases are listed oldest first, a page at a time; a TLD that has
-	// accumulated many has its current GA phase on a later page.
-	var phases []*entities.Phase
-	for cursor := ""; ; {
-		page, err := s.phases.ListPhasesByTLD(ctx, name, phasePageSize, cursor)
-		if err != nil {
-			return nil, fmt.Errorf("list phases of %s: %w", name, err)
-		}
-		phases = append(phases, page...)
-		if len(page) < phasePageSize {
-			break
-		}
-		cursor = strconv.FormatInt(page[len(page)-1].ID, 10)
+	t, err := s.tldPhases(ctx, name)
+	if err != nil {
+		return nil, err
 	}
-	if len(phases) == 0 {
+	if len(t.Phases) == 0 {
 		// No phases: either the TLD is not served, or it is but has never
 		// opened. Only this case pays for the TLD lookup.
 		if _, err := s.tlds.GetByName(ctx, name, false); err != nil {
@@ -288,10 +278,6 @@ func (s *EPPDomainService) tldForCheck(ctx context.Context, name string, ref ent
 		}
 		return &tldForCheck{reason: CheckReasonNotOpen}, nil
 	}
-	t := entities.TLD{Phases: make([]entities.Phase, 0, len(phases))}
-	for _, p := range phases {
-		t.Phases = append(t.Phases, *p)
-	}
 	rc, err := t.RegistrationContextAt(ref, s.now().UTC())
 	if err != nil {
 		if ref.IsGA() && errors.Is(err, entities.ErrNoActivePhase) {
@@ -300,6 +286,38 @@ func (s *EPPDomainService) tldForCheck(ctx context.Context, name string, ref ent
 		return nil, err
 	}
 	return &tldForCheck{phase: rc.Phase}, nil
+}
+
+// tldPhases is the TLD called name with every phase it has and nothing
+// else: enough to ask which phase applies.
+func (s *EPPDomainService) tldPhases(ctx context.Context, name string) (*entities.TLD, error) {
+	// Phases are listed oldest first, a page at a time; a TLD that has
+	// accumulated many has its current GA phase on a later page.
+	t := &entities.TLD{}
+	for cursor := ""; ; {
+		page, err := s.phases.ListPhasesByTLD(ctx, name, phasePageSize, cursor)
+		if err != nil {
+			return nil, fmt.Errorf("list phases of %s: %w", name, err)
+		}
+		for _, p := range page {
+			t.Phases = append(t.Phases, *p)
+		}
+		if len(page) < phasePageSize {
+			return t, nil
+		}
+		cursor = strconv.FormatInt(page[len(page)-1].ID, 10)
+	}
+}
+
+// governingPhase is the phase that governs dom now
+// (entities.TLD.GoverningPhaseAt): entities.ErrNoActivePhase when none
+// does.
+func (s *EPPDomainService) governingPhase(ctx context.Context, dom *entities.Domain) (*entities.Phase, error) {
+	t, err := s.tldPhases(ctx, dom.Name.ParentDomain())
+	if err != nil {
+		return nil, err
+	}
+	return t.GoverningPhaseAt(dom, s.now().UTC())
 }
 
 // registeredOrReserved looks names up at once, and returns which of them

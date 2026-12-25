@@ -2233,7 +2233,7 @@ func TestRegisterDomain_RegistrationPhaseName(t *testing.T) {
 	ga := &Phase{Name: "ga-2026", Type: PhaseTypeGA}
 	dom, err := RegisterDomain("1_DOM-APEX", "example.com", "client123", authInfo, "r", "a", "t", "b", ga, 1)
 	assert.NoError(t, err)
-	assert.Empty(t, dom.RegistrationPhaseName, "a GA registration names no phase")
+	assert.Equal(t, ClIDType("ga-2026"), dom.RegistrationPhaseName, "a GA registration records its phase too (ADR 0030)")
 
 	landrush := &Phase{Name: "landrush", Type: PhaseTypeLaunch, Launch: NewLaunchSettings()}
 	dom, err = RegisterDomain("2_DOM-APEX", "example.com", "client123", authInfo, "r", "a", "t", "b", landrush, 1)

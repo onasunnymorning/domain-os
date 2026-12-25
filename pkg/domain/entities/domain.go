@@ -71,11 +71,11 @@ type Domain struct {
 	CrRr         ClIDType   `json:"CrRr"`
 	UpRr         ClIDType   `json:"UpRr"`
 	TLDName      DomainName `json:"TLDName"`
-	// RegistrationPhaseName names the launch phase the domain was
-	// registered in (ADR 0024); empty for a GA registration, and for every
-	// domain registered or imported before launch phases governed
-	// registrations. Later lifecycle decisions do not read it: the GA phase
-	// in force at the time decides (ADR 0023).
+	// RegistrationPhaseName names the phase the domain was registered in,
+	// launch or GA (ADR 0024, ADR 0030); empty for an imported domain, and
+	// for a GA registration from before GA phases were recorded. The GA
+	// phase in force decides every later transaction; this phase does only
+	// when none is (TLD.GoverningPhaseAt).
 	RegistrationPhaseName ClIDType  `json:"RegistrationPhaseName,omitempty"`
 	ExpiryDate            time.Time `json:"ExpiryDate"`
 	DropCatch             bool      `json:"DropCatch"`
@@ -413,10 +413,9 @@ func RegisterDomain(roid, name, clid, authInfo, registrantID, adminID, techID, b
 	// Set the create registrar
 	dom.CrRr = dom.ClID
 
-	// A launch registration remembers its phase; a GA one is the default.
-	if phase.Type == PhaseTypeLaunch {
-		dom.RegistrationPhaseName = phase.Name
-	}
+	// The domain remembers the phase it was registered in: it governs the
+	// domain whenever no GA phase is in force (TLD.GoverningPhaseAt).
+	dom.RegistrationPhaseName = phase.Name
 
 	// Set the RGP statuses
 	dom.RGPStatus.AddPeriodEnd = time.Now().UTC().AddDate(0, 0, phase.Lifecycle().RegistrationGraceDays())
@@ -577,9 +576,21 @@ func (d *Domain) Expire(phase *Phase) error {
 	return nil
 }
 
-// IsGrandFathered checks if the domain is grand fathered
+// IsGrandFathered reports whether the domain renews at its grandfathered
+// price now (IsGrandFatheredAt).
 func (d *Domain) IsGrandFathered() bool {
+	return d.IsGrandFatheredAt(time.Now().UTC())
+}
+
+// IsGrandFatheredAt reports whether the domain renews at its grandfathered
+// price at now: it has one, and its void date, if it has one, has not come.
+// A renewal is priced as a whole at the moment it is made, so one made
+// before the void date keeps the price for every year it adds.
+func (d *Domain) IsGrandFatheredAt(now time.Time) bool {
 	if d.GrandFathering.GFAmount == 0 && d.GrandFathering.GFCurrency == "" {
+		return false
+	}
+	if d.GrandFathering.GFVoidDate != nil && !now.Before(*d.GrandFathering.GFVoidDate) {
 		return false
 	}
 	return true

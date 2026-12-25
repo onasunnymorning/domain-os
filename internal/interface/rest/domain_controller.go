@@ -1310,7 +1310,8 @@ func (ctrl *DomainController) ListPurgeableDomains(ctx *gin.Context) {
 // GetQuote godoc
 // @Summary returns a quote for a transaction
 // @Description Takes a QuoteRequest and returns a Quote for the transaction including a breakdown of costs.
-// @Description The QuoteRequest parameters are all required, except for phaseName which defaults to Currently Active GA Phase
+// @Description The QuoteRequest parameters are all required, except for phaseName. A phase may be named only for a registration, and must not have ended.
+// @Description With no phase named, a registered domain is priced by the phase that governs it (the GA phase in force, else the phase it was registered in) and an unregistered name by the GA phase in force.
 // @Description The resulting Quote contains a final price for the transaction as well as all the relevant configured pricepoints including currency conversion if applicable
 // @Tags Domains
 // @Accept  json
@@ -1333,7 +1334,10 @@ func (ctrl *DomainController) GetQuote(ctx *gin.Context) {
 
 	quote, err := ctrl.domainService.GetQuote(ctx.Request.Context(), &qr)
 	if err != nil {
-		if errors.Is(err, entities.ErrPhaseNotFound) {
+		if errors.Is(err, entities.ErrPhaseNotFound) ||
+			errors.Is(err, entities.ErrQuotePhaseNotApplicable) ||
+			errors.Is(err, entities.ErrQuotePhaseEnded) ||
+			errors.Is(err, entities.ErrInvalidQuoteRequest) {
 			ctx.JSON(400, gin.H{"error": err.Error()})
 			return
 		}

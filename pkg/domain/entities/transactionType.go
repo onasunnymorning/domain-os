@@ -12,6 +12,12 @@ func (t TransactionType) String() string {
 	return string(t)
 }
 
+// IsRenewal reports whether the transaction renews a domain: by the
+// registrar's command or by the expiry loop.
+func (t TransactionType) IsRenewal() bool {
+	return t == TransactionTypeRenewal || t == TransactionTypeAutoRenewal
+}
+
 // Transaction types
 const (
 	TransactionTypeRegistration = TransactionType("registration")

@@ -4,10 +4,11 @@ A **phase** is a window of time in a TLD's life with its own rules and its own p
 
 ## How phases work
 
-- **Two types.** *GA* (general availability) phases are the TLD's steady state; they may not overlap, and the one active now governs every renewal, transfer, delete, restore and expiry, and a registration that names no launch phase. *Launch* phases (open, landrush, …) may overlap each other and GA. They govern how a name is *obtained*, never its later lifecycle.
+- **Two types.** *GA* (general availability) phases are the TLD's steady state; they may not overlap, and the one active now governs every renewal, transfer, delete, restore, expiry and contact change, and a registration that names no launch phase. *Launch* phases (open, landrush, …) may overlap each other and GA. They govern how a name is *obtained*; a launch phase running beside GA never governs an existing name.
+- **One phase governs an existing name** (`TLD.GoverningPhaseAt`, [ADR 0030](adr/0030-governing-phase-and-locked-renewal-pricing.md)): the GA phase in force, and when there is none (a sunrise before General Registration, a quiet period) the phase the name was registered in, even after that phase has ended. Contact policy, lifecycle and prices all come from that one phase.
 - **Which phase takes a registration.** One rule (`TLD.RegistrationContextAt`): no phase named means the current GA phase; a launch phase may be named by its name, its mode, or both, and must be active. A mode that matches two active phases is ambiguous and the registrar must name one. GA is never named.
 - **A window is `[starts, ends)`.** The start is inclusive, the end exclusive, so a phase can end at the exact instant the next begins with no gap and no overlap. `ends` may be empty (open-ended). A request at the boundary belongs to the next phase.
-- **Phases need not touch.** A stretch with no phase in force is a quiet period: registrations are refused (`ErrNoActivePhase`) until the next phase starts. Nothing requires one, and nothing forbids one.
+- **Phases need not touch.** A stretch with no phase in force is a quiet period: registrations are refused (`ErrNoActivePhase`) until the next phase starts. Names already registered stay governed by the phase they were registered in. Nothing requires a quiet period, and nothing forbids one.
 - **The phase at the moment of the event decides.** A domain registered under one phase is expired, renewed and purged under whichever phase is current then. Dates already written to a domain (`addPeriodEnd`, `redemptionPeriodEnd`, `purgeDate`) are absolute and are never recomputed when a phase changes.
 - **Changing rules.** A phase can be edited until it has ended; a historic phase is immutable, and only a future phase can be deleted. The orderly way to change rules from a known instant is a **phase roll**: end the current GA phase and start a new one at that timestamp (`PUT /tlds/{tld}/phases/{phase}/end`, then `POST /tlds/{tld}/phases`).
 - **A TLD with an active phase cannot be deleted.**
@@ -20,7 +21,7 @@ A **phase** is a window of time in a TLD's life with its own rules and its own p
 | **Launch settings** (launch phases only) | mode, registration model, mark options | how a name is obtained in the phase |
 | **Phase policy** | label length, validation, base currency, contact data policy | who may register what, and how it is quoted |
 | **Lifecycle policy** (by name) | grace periods, locks, redemption, restore, auto-renew, horizon | how long each period of a domain's life lasts |
-| **Money** | prices, fees, premium list | what each transaction costs |
+| **Money** | prices, fees, premium list, renewal pricing | what each transaction costs, and whether a registration keeps its renewal price |
 
 ## Parameters
 
@@ -32,6 +33,8 @@ A **phase** is a window of time in a TLD's life with its own rules and its own p
 | `requiresValidation` | false | a new domain starts `pendingCreate` until validated |
 | `baseCurrency` | USD | currency prices are stored in; others are converted by FX |
 | `registrant/tech/admin/billingContactDataPolicy` | mandatory / mandatory / optional / optional | `mandatory` must be supplied, `prohibited` is cleared |
+
+A registration is checked against the whole contact policy. An update is checked only for the contacts it changes, and refused only when it removes a required contact or sets a prohibited one (`ContactDataPolicy.CheckChange`): a name registered under another policy can still be updated, and nothing sweeps existing names when a policy changes.
 
 **Launch settings** (launch phases only; `PUT …/launch`; a new launch phase is `open` / `first-come`)
 
@@ -78,8 +81,10 @@ Durations are whole days; unset means the default and `0` means zero days. Out-o
 **Money**
 
 - **Prices** (`…/prices`): one row per currency, with registration, renewal, transfer and restore amounts in minor units. Auto-renew uses the renewal amount; a missing currency falls back to the base currency through FX.
-- **Fees** (`…/fees`): named, per currency, flagged refundable; added to every quote on top of the price.
+- **Fees** (`…/fees`): named, per currency, flagged refundable; added on top of the price of a registration in the phase, and of nothing else. A renewal, transfer or restore pays the price only ([ADR 0030](adr/0030-governing-phase-and-locked-renewal-pricing.md)).
 - **Premium list** (`POST …/premium-list/{name}`): a label found on the list is priced from it instead of from the phase price. A grandfathered domain's renewal uses its fixed price ahead of both.
+- **Renewal pricing** (`PUT …/renewal-pricing`; [ADR 0030](adr/0030-governing-phase-and-locked-renewal-pricing.md)): `current` (default) or `locked`. In a locked phase every registration keeps the phase's renewal price for the name (the premium list's if it is on it, in the base currency, never the price paid) as the domain's grandfathering, until `lockEnds`: `transfer`, `delete` (the domain's life) or `date` with `lockYears` (1–100, from registration). It is a copy taken at registration: later price changes do not reach the domain, and changing the setting reaches only later registrations.
+- **Quotes** (`POST /domains/quote`): a phase may be named only for a registration and must not have ended. Every other transaction is priced by the phase that governs the domain.
 
 ## What is not configurable
 

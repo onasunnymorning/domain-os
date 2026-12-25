@@ -7,6 +7,7 @@ import (
 	"net/netip"
 	"strings"
 	"sync/atomic"
+	"time"
 
 	"github.com/onasunnymorning/domain-os/internal/application/interfaces"
 	"github.com/onasunnymorning/domain-os/internal/application/rdappolicy"
@@ -106,7 +107,7 @@ func (s *RDAPService) Domain(ctx context.Context, name string) (*interfaces.RDAP
 	}
 	out.TLDType = tld.Type
 	out.Publication = *s.set.Load().ForTLD(tld.Name, tld.Type)
-	if phase, err := tld.GetCurrentGAPhase(); err == nil {
+	if phase, err := tld.GoverningPhaseAt(d, time.Now().UTC()); err == nil {
 		cdp := phase.Policy.ContactDataPolicy
 		out.ContactPolicy = &cdp
 	}

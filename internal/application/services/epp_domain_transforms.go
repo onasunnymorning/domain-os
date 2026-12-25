@@ -33,8 +33,9 @@ var clientDomainStatuses = []string{
 //     each new contact and nameserver the registrar's own, at most
 //     entities.MaxHostsPerDomain nameservers and MaxDSRecords DS records,
 //     each new DS record well formed and accepted;
-//   - the registrant, if changed, is the registrar's contact, and the
-//     contacts satisfy the phase's contact policy;
+//   - the registrant, if changed, is the registrar's contact, and no
+//     contact the update changes leaves the domain further from the
+//     contact policy of the phase that governs it (ADR 0030);
 //   - the authorization information, if changed, keeps to the registry's
 //     rules.
 //
@@ -271,8 +272,10 @@ func applyDomainStatuses(dom *entities.Domain, remove, add []string) error {
 }
 
 // applyDomainContacts removes, then adds, contacts, and changes the
-// registrant; then applies the phase's contact policy.
+// registrant; then checks what changed against the contact policy of the
+// phase that governs the domain (entities.ContactDataPolicy.CheckChange).
 func (s *EPPDomainService) applyDomainContacts(ctx context.Context, scope entities.RegistrarClID, dom *entities.Domain, cmd commands.EPPUpdateDomainCommand) error {
+	before := dom.Contacts()
 	slot := func(t string) (*entities.ClIDType, error) {
 		switch t {
 		case "admin":
@@ -324,16 +327,20 @@ func (s *EPPDomainService) applyDomainContacts(ctx context.Context, scope entiti
 	if err := s.checkContacts(ctx, scope, added); err != nil {
 		return err
 	}
-	t, err := s.tldForCheck(ctx, dom.Name.ParentDomain(), entities.PhaseRef{})
+	// Only a change to the contacts is checked, and only for what it
+	// changes (ADR 0030): an update that leaves them alone never fails on
+	// a policy the domain was not registered under.
+	if before == dom.Contacts() {
+		return nil
+	}
+	phase, err := s.governingPhase(ctx, dom)
+	if errors.Is(err, entities.ErrNoActivePhase) {
+		return nil // no phase governs the domain: no contact policy to apply
+	}
 	if err != nil {
 		return err
 	}
-	if t.phase == nil {
-		return nil // no phase in force: no contact policy to apply
-	}
-	return checkContactPolicy(t.phase.Policy.ContactDataPolicy, eppCreate{
-		registrant: dom.RegistrantID.String(), admin: dom.AdminID.String(), tech: dom.TechID.String(), billing: dom.BillingID.String(),
-	})
+	return phase.Policy.ContactDataPolicy.CheckChange(before, dom.Contacts())
 }
 
 // applyNameservers removes, then adds, nameservers: each removed must be

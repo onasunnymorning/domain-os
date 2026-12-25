@@ -50,6 +50,10 @@ type Phase struct {
 	// Launch is what kind of launch phase this is and how it registers
 	// (ADR 0024); the zero value on a GA phase.
 	Launch LaunchSettings `json:"launch"`
+	// RenewalPricing says what the domains registered in the phase renew
+	// at (ADR 0030): the price current at the time, or the one locked at
+	// registration. The zero value is current.
+	RenewalPricing RenewalPricing `json:"renewalPricing"`
 }
 
 // Lifecycle is the phase's lifecycle policy: the one loaded with it, or the
@@ -90,6 +94,7 @@ func NewPhase(name, phaseType string, start time.Time) (*Phase, error) {
 		Policy: NewPhasePolicy(),
 		// The standard lifecycle, until the operator names another.
 		LifecyclePolicyName: LifecyclePolicyStandard,
+		RenewalPricing:      RenewalPricing{Mode: RenewalPricingCurrent},
 	}
 	if new_phase.Type == PhaseTypeLaunch {
 		new_phase.Launch = NewLaunchSettings()

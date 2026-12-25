@@ -36,6 +36,8 @@ func TestSetQuoteParams(t *testing.T) {
 }
 func TestAddPhaseFees(t *testing.T) {
 	priceEngine := NewPriceEngine(Phase{Name: "GA", Policy: PhasePolicy{BaseCurrency: "USD"}}, Domain{Name: "example.com"}, FX{}, []*PremiumLabel{})
+	// A phase's fees are charged on a registration only (ADR 0030).
+	priceEngine.QuoteRequest.TransactionType = TransactionTypeRegistration
 
 	// Testcase: no Phase fees
 	err := priceEngine.addPhaseFees()
@@ -83,6 +85,7 @@ func TestAddPhaseFees(t *testing.T) {
 		},
 	}
 
+	priceEngine.QuoteRequest.TransactionType = TransactionTypeRegistration
 	priceEngine.QuoteRequest.Currency = "EUR"
 	priceEngine.Quote.Price = money.New(0, "EUR")
 	priceEngine.FXRate = FX{
@@ -669,19 +672,11 @@ func TestGetQuote(t *testing.T) {
 				DomainName: "example.com",
 				Years:      1,
 				Clid:       ClIDType("123456789"),
-				Price:      money.New(1200, "EUR"),
-				Phase:      &Phase{Name: "GA"},
+				// The phase's fees are the registration's: a renewal, here at
+				// its grandfathered price, adds none (ADR 0030).
+				Price: money.New(100, "EUR"),
+				Phase: &Phase{Name: "GA"},
 				Fees: []*Fee{
-					{
-						Name:     "Sunrise Fee",
-						Amount:   100,
-						Currency: "EUR",
-					},
-					{
-						Name:     "Verification Fee",
-						Amount:   1000,
-						Currency: "EUR",
-					},
 					{
 						Name:       "grandfathered renewal fee",
 						Amount:     100,

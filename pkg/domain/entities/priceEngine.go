@@ -42,8 +42,14 @@ func (pe *PriceEngine) setQuoteParams() {
 	pe.Quote.Phase = &pe.Phase
 }
 
-// addPhaseFees gets the applicable fees from the phase and copies them tot he Quote and updates the Quote's total price
+// addPhaseFees copies the phase's fees to the Quote and adds them to its
+// total price, for a registration only (ADR 0030 decision 7): a fee is the
+// phase's charge for taking a name in it, paid once, by the registration
+// that creates the domain. A renewal, transfer or restore adds none.
 func (pe *PriceEngine) addPhaseFees() error {
+	if pe.QuoteRequest.TransactionType != TransactionTypeRegistration {
+		return nil
+	}
 	if pe.Phase.Fees != nil {
 		// Get the fees in the target currency
 		fees := pe.Phase.GetFees(pe.QuoteRequest.Currency)
@@ -70,8 +76,8 @@ func (pe *PriceEngine) addPhaseFees() error {
 // addGrandFatheringFees sets the grand fathering fees on the quote.
 func (pe *PriceEngine) addGrandFatheringFees() error {
 	refundable := true // Renew fees are refundable
-	// Only apply grand fathering fees if the domain is grandfathered and the transaction is renew
-	if pe.Domain.IsGrandFathered() && pe.QuoteRequest.TransactionType == TransactionTypeRenewal {
+	// Only apply grand fathering fees if the domain is grandfathered and the transaction renews it
+	if pe.Domain.IsGrandFathered() && pe.QuoteRequest.TransactionType.IsRenewal() {
 		err := pe.Quote.AddFeeAndUpdatePrice(
 			&Fee{
 				Name:       "grandfathered renewal fee",
@@ -195,7 +201,9 @@ func (pe *PriceEngine) GetQuote(qr QuoteRequest) (*Quote, error) {
 	}
 
 	// If the domain is grandfathered, apply the grand fathering fees and return
-	if pe.Domain.IsGrandFathered() && qr.TransactionType == TransactionTypeRenewal {
+	// A renewal by the registrar and one by the expiry loop alike: the
+	// price a domain keeps is kept however it is renewed (ADR 0030).
+	if pe.Domain.IsGrandFathered() && qr.TransactionType.IsRenewal() {
 		err = pe.addGrandFatheringFees()
 		if err != nil {
 			return nil, err

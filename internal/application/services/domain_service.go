@@ -396,12 +396,12 @@ func (s *DomainService) UpdateDomain(ctx context.Context, name string, upDom *co
 
 	// If the phase is provided, check if the domain contacts are valid in the phase
 	if upDom.EnforcePhasePolicy {
-		// Get the phase
+		// The phase that governs the domain now (ADR 0030)
 		tld, err := s.tldRepo.GetByName(ctx, dom.Name.ParentDomain(), true)
 		if err != nil {
 			return nil, err
 		}
-		phase, err := tld.GetCurrentGAPhase()
+		phase, err := tld.GoverningPhaseAt(dom, time.Now().UTC())
 		if err != nil {
 			return nil, err
 		}
@@ -1444,6 +1444,18 @@ func (svc *DomainService) registerIn(ctx context.Context, cmd *commands.Register
 	if reg.authInfo != "" {
 		dom.AuthInfo = reg.authInfo // the applicant's code, held hashed since filing
 	}
+	// A phase that locks its renewal price has the domain keep it (ADR
+	// 0030): a copy of today's price, the premium list's if the name is on
+	// it.
+	if phase.RenewalPricing.Locked() {
+		premium, err := svc.premiumLabelsFor(ctx, phase, dom)
+		if err != nil {
+			return nil, err
+		}
+		if err := dom.LockRenewalPrice(phase, premium); err != nil {
+			return nil, err
+		}
+	}
 	if reg.validated && dom.Status.PendingCreate {
 		dom.Status.PendingCreate = false
 		dom.SetOKStatusIfNeeded()
@@ -1517,8 +1529,8 @@ func (svc *DomainService) renew(ctx context.Context, dom *entities.Domain, cmd *
 		return nil, err
 	}
 
-	// Always use the current Ga phase policy for renewals (phase extention does not apply to renews)
-	phase, err := tld.GetCurrentGAPhase()
+	// The phase that governs the domain now, never the one a renewal might name (ADR 0030).
+	phase, err := tld.GoverningPhaseAt(dom, time.Now().UTC())
 	if err != nil {
 		return nil, errors.Join(entities.ErrInvalidRenewal, err)
 	}
@@ -1545,14 +1557,14 @@ func (svc *DomainService) renew(ctx context.Context, dom *entities.Domain, cmd *
 	} else {
 		cur = cmd.Fee.Currency
 	}
-	quote, err := svc.GetQuote(ctx, &queries.QuoteRequest{
+	quote, err := svc.quoteIn(ctx, &queries.QuoteRequest{
 		DomainName:      cmd.Name,
 		ClID:            cmd.ClID,
 		TransactionType: entities.TransactionTypeRenewal,
 		Currency:        cur,
 		Years:           cmd.Years,
 		PhaseName:       phase.Name.String(),
-	})
+	}, phase, dom)
 	if err != nil {
 		return nil, err
 	}
@@ -1622,8 +1634,8 @@ func (svc *DomainService) CanAutoRenew(ctx context.Context, domainName string) (
 		return false, err
 	}
 
-	// Always use the current Ga phase policy for renewals (phase extention does not apply to renews)
-	phase, err := tld.GetCurrentGAPhase()
+	// The phase that governs the domain now, never the one a renewal might name (ADR 0030).
+	phase, err := tld.GoverningPhaseAt(dom, time.Now().UTC())
 	if err != nil {
 		return false, err
 	}
@@ -1669,8 +1681,8 @@ func (svc *DomainService) AutoRenewDomain(ctx context.Context, name string, year
 		return nil, err
 	}
 
-	// Always use the current Ga phase policy for renewals (phase extention does not apply to renews)
-	phase, err := tld.GetCurrentGAPhase()
+	// The phase that governs the domain now, never the one a renewal might name (ADR 0030).
+	phase, err := tld.GoverningPhaseAt(dom, time.Now().UTC())
 	if err != nil {
 		return nil, err
 	}
@@ -1711,14 +1723,14 @@ func (svc *DomainService) AutoRenewDomain(ctx context.Context, name string, year
 	}
 
 	// Get a quote
-	quote, err := svc.GetQuote(ctx, &queries.QuoteRequest{
+	quote, err := svc.quoteIn(ctx, &queries.QuoteRequest{
 		DomainName:      dom.Name.String(),
 		ClID:            rar.ClID.String(),
 		TransactionType: entities.TransactionTypeAutoRenewal,
 		Currency:        phase.Policy.BaseCurrency,
 		Years:           1,
 		PhaseName:       phase.Name.String(),
-	})
+	}, phase, dom)
 	if err != nil {
 		return nil, err
 	}
@@ -1783,8 +1795,8 @@ func (svc *DomainService) markForDeletion(ctx context.Context, dom *entities.Dom
 		return nil, err
 	}
 
-	// Get the current GA phase
-	phase, err := tld.GetCurrentGAPhase()
+	// The phase that governs the domain now (ADR 0030)
+	phase, err := tld.GoverningPhaseAt(dom, time.Now().UTC())
 	if err != nil {
 		return nil, err
 	}
@@ -1864,8 +1876,8 @@ func (svc *DomainService) ExpireDomain(ctx context.Context, domainName string) (
 		return nil, err
 	}
 
-	// Get the current GA phase
-	phase, err := tld.GetCurrentGAPhase()
+	// The phase that governs the domain now (ADR 0030)
+	phase, err := tld.GoverningPhaseAt(dom, time.Now().UTC())
 	if err != nil {
 		return nil, err
 	}
@@ -2025,26 +2037,9 @@ func (s *DomainService) GetQuote(ctx context.Context, q *queries.QuoteRequest) (
 	if err != nil {
 		return nil, err
 	}
-	// If no phase name is provided, default to the "Currently Active GA Phase"
-	var phase *entities.Phase
-	if q.PhaseName == "" {
-		phase, err = tld.GetCurrentGAPhase()
-		if err != nil {
-			return nil, err
-		}
-	} else {
-		// Otherwise, use the specified phase
-		phase, err = tld.FindPhaseByName(entities.ClIDType(q.PhaseName))
-		if err != nil {
-			return nil, err
-		}
-	}
-	if phase == nil {
-		return nil, entities.ErrPhaseNotFound
-	}
 
 	domain, err := s.domainRepository.GetDomainByName(ctx, domainName.String(), false)
-	// Get the domain
+	registered := err == nil
 	if err != nil {
 		if !errors.Is(err, entities.ErrDomainNotFound) {
 			// If there was an error other than domain not found, return it
@@ -2053,6 +2048,14 @@ func (s *DomainService) GetQuote(ctx context.Context, q *queries.QuoteRequest) (
 		// An unregistered name: the price engine reads only the name and
 		// grandfathering, so it needs no ROID, sponsor or transfer code.
 		domain = &entities.Domain{Name: *domainName}
+	}
+
+	// One rule for the phase a quote is priced in (entities.TLD.QuotePhaseAt,
+	// ADR 0030): a phase is named only for a registration; a registered
+	// domain is priced by the phase that governs it.
+	phase, err := tld.QuotePhaseAt(entities.ClIDType(q.PhaseName), q.TransactionType, domain, registered, time.Now().UTC())
+	if err != nil {
+		return nil, err
 	}
 
 	return s.quoteIn(ctx, q, phase, domain)
@@ -2083,20 +2086,9 @@ func (s *DomainService) quoteIn(ctx context.Context, q *queries.QuoteRequest, ph
 		return nil, err
 	}
 
-	// Get the PremiumLabels in all currencies. The label is the domain's,
-	// normalised by NewDomainName, not the request's raw text.
-	pe := []*entities.PremiumLabel{}
-	if phase.PremiumListName != nil {
-		pe, _, err = s.premiumLabelRepo.List(ctx, queries.ListItemsQuery{
-			PageSize: 25,
-			Filter: queries.ListPremiumLabelsFilter{
-				PremiumListNameEquals: *phase.PremiumListName,
-				LabelLike:             domain.Name.Label(),
-			},
-		})
-		if err != nil {
-			return nil, err
-		}
+	pe, err := s.premiumLabelsFor(ctx, phase, domain)
+	if err != nil {
+		return nil, err
 	}
 
 	// Create a default FX
@@ -2118,6 +2110,23 @@ func (s *DomainService) quoteIn(ctx context.Context, q *queries.QuoteRequest, ph
 
 	// Get/Return the quote
 	return calc.GetQuote(*q.ToEntity())
+}
+
+// premiumLabelsFor is the phase's premium labels for the domain's label in
+// all currencies; none when the phase has no premium list. The label is the
+// domain's, normalised by NewDomainName, not a request's raw text.
+func (s *DomainService) premiumLabelsFor(ctx context.Context, phase *entities.Phase, domain *entities.Domain) ([]*entities.PremiumLabel, error) {
+	if phase.PremiumListName == nil {
+		return []*entities.PremiumLabel{}, nil
+	}
+	pe, _, err := s.premiumLabelRepo.List(ctx, queries.ListItemsQuery{
+		PageSize: 25,
+		Filter: queries.ListPremiumLabelsFilter{
+			PremiumListNameEquals: *phase.PremiumListName,
+			LabelLike:             domain.Name.Label(),
+		},
+	})
+	return pe, err
 }
 
 // publishDomainEvent publishes a domain lifecycle event to the event publisher.
@@ -2445,16 +2454,16 @@ func (svc *DomainService) BatchExpireDomains(ctx context.Context, names []string
 			}
 			continue
 		}
-		phase, err := tld.GetCurrentGAPhase()
-		if err != nil {
-			for _, n := range tldNames {
-				result.Failed = append(result.Failed, BatchFailure{DomainName: n, Error: fmt.Sprintf("GA phase lookup failed: %v", err)})
-			}
-			continue
-		}
-
 		for _, name := range tldNames {
 			dom := domMap[name]
+
+			// The phase that governs the domain now: the GA phase in
+			// force, else the one it was registered in (ADR 0030).
+			phase, err := tld.GoverningPhaseAt(dom, time.Now().UTC())
+			if err != nil {
+				result.Failed = append(result.Failed, BatchFailure{DomainName: name, Error: fmt.Sprintf("GA phase lookup failed: %v", err)})
+				continue
+			}
 
 			// Create lifecycle event
 			event, err := entities.NewDomainLifeCycleEvent(
@@ -2574,24 +2583,20 @@ func (svc *DomainService) BatchAutoRenewDomains(ctx context.Context, names []str
 			}
 			continue
 		}
-		phase, err := tld.GetCurrentGAPhase()
-		if err != nil {
-			for _, n := range tldNames {
-				result.Failed = append(result.Failed, BatchFailure{DomainName: n, Error: fmt.Sprintf("GA phase lookup failed: %v", err)})
-			}
-			continue
-		}
-
-		// Check if phase allows auto-renew
-		if !phase.Lifecycle().AutoRenewAllowed() {
-			for _, n := range tldNames {
-				result.Failed = append(result.Failed, BatchFailure{DomainName: n, Error: entities.ErrAutoRenewNotEnabledTLD.Error()})
-			}
-			continue
-		}
-
 		for _, name := range tldNames {
 			dom := domMap[name]
+
+			// The phase that governs the domain now: the GA phase in
+			// force, else the one it was registered in (ADR 0030).
+			phase, err := tld.GoverningPhaseAt(dom, time.Now().UTC())
+			if err != nil {
+				result.Failed = append(result.Failed, BatchFailure{DomainName: name, Error: fmt.Sprintf("GA phase lookup failed: %v", err)})
+				continue
+			}
+			if !phase.Lifecycle().AutoRenewAllowed() {
+				result.Failed = append(result.Failed, BatchFailure{DomainName: name, Error: entities.ErrAutoRenewNotEnabledTLD.Error()})
+				continue
+			}
 
 			// Lookup registrar (cached by ClID)
 			clid := dom.ClID.String()
@@ -2635,14 +2640,14 @@ func (svc *DomainService) BatchAutoRenewDomains(ctx context.Context, names []str
 			}
 
 			// Get quote
-			quote, err := svc.GetQuote(ctx, &queries.QuoteRequest{
+			quote, err := svc.quoteIn(ctx, &queries.QuoteRequest{
 				DomainName:      dom.Name.String(),
 				ClID:            rar.ClID.String(),
 				TransactionType: entities.TransactionTypeAutoRenewal,
 				Currency:        phase.Policy.BaseCurrency,
 				Years:           1,
 				PhaseName:       phase.Name.String(),
-			})
+			}, phase, dom)
 			if err != nil {
 				result.Failed = append(result.Failed, BatchFailure{DomainName: name, Error: fmt.Sprintf("quote failed: %v", err)})
 				continue
@@ -2818,8 +2823,8 @@ func (svc *DomainService) PartitionExpiredDomains(ctx context.Context, names []s
 
 	// Caches to amortize lookups across the batch
 	type phaseLookup struct {
-		phase *entities.Phase
-		err   error
+		tld *entities.TLD
+		err error
 	}
 	phaseCache := make(map[string]phaseLookup)
 	rarCache := make(map[string]*entities.Registrar)
@@ -2847,7 +2852,8 @@ func (svc *DomainService) PartitionExpiredDomains(ctx context.Context, names []s
 			continue
 		}
 
-		// Resolve the current GA phase (cached per TLD)
+		// The phase that governs the domain now: the GA phase in force,
+		// else the one it was registered in (ADR 0030). The TLD is cached.
 		tldName := dom.Name.ParentDomain()
 		pl, ok := phaseCache[tldName]
 		if !ok {
@@ -2855,12 +2861,7 @@ func (svc *DomainService) PartitionExpiredDomains(ctx context.Context, names []s
 			if err != nil {
 				pl = phaseLookup{err: fmt.Errorf("TLD lookup failed: %w", err)}
 			} else {
-				phase, err := tld.GetCurrentGAPhase()
-				if err != nil {
-					pl = phaseLookup{err: fmt.Errorf("GA phase lookup failed: %w", err)}
-				} else {
-					pl = phaseLookup{phase: phase}
-				}
+				pl = phaseLookup{tld: tld}
 			}
 			phaseCache[tldName] = pl
 		}
@@ -2868,9 +2869,14 @@ func (svc *DomainService) PartitionExpiredDomains(ctx context.Context, names []s
 			result.Failures = append(result.Failures, BatchFailure{DomainName: name, Error: pl.err.Error()})
 			continue
 		}
+		phase, err := pl.tld.GoverningPhaseAt(dom, now)
+		if err != nil {
+			result.Failures = append(result.Failures, BatchFailure{DomainName: name, Error: fmt.Sprintf("GA phase lookup failed: %v", err)})
+			continue
+		}
 
 		// Phase policy must allow auto-renew
-		if !pl.phase.Lifecycle().AutoRenewAllowed() {
+		if !phase.Lifecycle().AutoRenewAllowed() {
 			result.EligibleForExpiry = append(result.EligibleForExpiry, name)
 			continue
 		}

@@ -18,12 +18,21 @@ var (
 	ValidGFExpiryConditions     = []string{GFConditionTransfer, GFConditionDelete, GFConditionDate}
 )
 
-// DomainGrandFathering is a struct that represents the grandfathering conditions of a domain
+// DomainGrandFathering is the renewal price a domain keeps whatever the
+// phase that governs it charges: set by hand on the admin API, or at
+// registration in a phase that locks its renewal price
+// (Domain.LockRenewalPrice, ADR 0030). The amount is one year's price and
+// the whole of what a renewal costs: a phase's fees are a registration's.
 type DomainGrandFathering struct {
-	GFAmount          uint64     `json:"Amount"`
-	GFCurrency        string     `json:"Currency"`
-	GFExpiryCondition string     `json:"ExpiryCondition"` // transfer (GF will be void on transfer), delete (GF will be void only when the domain is deleted), expiry_date (will exipre on a specific date GFEpiryDate)
-	GFVoidDate        *time.Time `json:"VoidDate"`        // if nil it will never expire
+	GFAmount   uint64 `json:"Amount"`
+	GFCurrency string `json:"Currency"`
+	// GFExpiryCondition says what ends it: transfer (cleared when the
+	// domain is transferred), delete (kept for as long as the domain
+	// exists) or date (GFVoidDate).
+	GFExpiryCondition string `json:"ExpiryCondition"`
+	// GFVoidDate, whatever the condition, is the instant from which the
+	// price no longer applies (Domain.IsGrandFatheredAt); nil is never.
+	GFVoidDate *time.Time `json:"VoidDate"`
 }
 
 // NewDomainGrandFathering is a constructor for DomainGrandFathering
