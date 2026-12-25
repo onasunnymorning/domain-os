@@ -1185,14 +1185,15 @@ const StagedHostsWithoutAddressesTable = "staged_hosts_without_addresses"
 // repository does when a domain's nameservers change over EPP
 // (recomputeHostLinks). The deposit's own linked status is by host name and
 // says nothing of a registrar's host, and nothing else sets in-bailiwick on
-// import: without it the zone would carry no glue for an imported domain.
+// import. The zone's glue is decided by name and sponsor
+// (DomainRepository.GetActiveDomainGlue) and does not read the flag; the
+// flags are kept true to the links for what does read them.
 //
 // Which hosts are looked at is decided by tld; what a host's flag becomes is
 // decided by all of its links. A registrar's host is not a TLD's: one that a
-// domain of tld uses can be the glue of a domain of another TLD here, and
+// domain of tld uses can be in-bailiwick for a domain of another TLD here, and
 // must stay so. A host without addresses is never in-bailiwick:
-// Domain.AddHost refuses that, and zone production would read an address
-// that is not there. updated_at is advanced with the flags, as
+// Domain.AddHost refuses that. updated_at is advanced with the flags, as
 // recomputeHostLinks does, so a host update that read the host before cannot
 // write the old flags back. Returns the number of hosts changed.
 func (s *DirectDBImporter) ReconcileHostFlags(ctx context.Context, tld string) (int64, error) {

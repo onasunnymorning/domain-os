@@ -1835,8 +1835,8 @@ func (a *EscrowImportActivities) LinkDomainHosts(ctx context.Context, args LinkD
 	}
 
 	// The links are in: say of every host this TLD's domains use that it is
-	// linked, and whether it is a nameserver of the domain it is under. Zone
-	// production takes glue only from hosts that are.
+	// linked, and whether it is a nameserver of the domain it is under, as
+	// the domain repository does when a domain's nameservers change.
 	if args.TLD != "" {
 		var flagged int64
 		// Heartbeats keep the cursor: a retry links nothing again.
