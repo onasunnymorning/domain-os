@@ -347,6 +347,7 @@ func TestDirectDBImporter_ImportContacts_KeepsBlankFieldsBlank(t *testing.T) {
 		"bl-cc":  `postal info of type "int" has no country code in the deposit: imported with it blank`,
 		"bl-all": `postal info of type "loc" has no name, city, country code in the deposit: imported with it blank`,
 	}, blank)
+	require.Equal(t, int64(2), importer.Report.ContactPostalInfoBlankFieldsTotal)
 	require.Len(t, importer.Report.SkippedContactPostalInfo, 1)
 	require.Equal(t, "bl-bad", importer.Report.SkippedContactPostalInfo[0].Name)
 
