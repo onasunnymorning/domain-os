@@ -140,13 +140,34 @@ func (r *DomainTransferRepository) ResolveTransfer(ctx context.Context, res *ent
 	return ToDomain(stored, r.repository), nil
 }
 
+// ContactSponsors implements repositories.DomainTransferRepository.
+func (r *DomainTransferRepository) ContactSponsors(ctx context.Context, ids []entities.ClIDType) (map[entities.ClIDType]entities.ClIDType, error) {
+	out := map[entities.ClIDType]entities.ClIDType{}
+	if len(ids) == 0 {
+		return out, nil
+	}
+	names := make([]string, len(ids))
+	for i, id := range ids {
+		names[i] = id.String()
+	}
+	var rows []struct{ ID, ClID string }
+	if err := dbFrom(ctx, r.db).Model(&Contact{}).Select("id", "cl_id").Where("id IN ?", names).Scan(&rows).Error; err != nil {
+		return nil, err
+	}
+	for _, row := range rows {
+		out[entities.ClIDType(row.ID)] = entities.ClIDType(row.ClID)
+	}
+	return out, nil
+}
+
 // copyTransferContacts writes the gaining registrar's copy of each contact
 // an approval copies, made by entities.Contact.TransferCopy from the source
 // as it is stored now. The source is read and not locked: the copy is of
 // the contact as the approval found it, and a later update of the source is
-// the losing registrar's own business. A source that is gone, or a copy
-// whose ID a contact already has, leaves the approval unwritten, to be
-// planned again.
+// the losing registrar's own business. A source deleted since the approval
+// was planned, or a copy whose ID a contact already has, leaves the approval
+// unwritten, to be planned again: the plan then finds the source gone and
+// clears its role, or mints another ID.
 func (r *DomainTransferRepository) copyTransferContacts(tx *gorm.DB, copies []entities.TransferContact, t *entities.DomainTransfer) error {
 	for _, tc := range copies {
 		source := &Contact{}

@@ -451,17 +451,22 @@ hold, with these effects:
   referred to it (`ErrEPPContactLinked`), so it kept data on a customer it
   had lost for as long as the gaining registrar did nothing.
 
-**The rule.** After an approved transfer the domain refers to no contact of
-the losing registrar. `entities.Domain.PlanTransferContacts` decides it, in
-the TLD's current GA phase:
+**The rule.** After an approved transfer the domain refers only to contacts
+the gaining registrar holds. `entities.Domain.PlanTransferContacts` decides
+it, in the TLD's current GA phase, from the sponsor of each contact the
+domain refers to:
 
-1. A contact the domain has **in a role the phase's `ContactDataPolicy` makes
-   mandatory** is copied to the gaining registrar, and the domain refers to
-   the copy. A contact in two mandatory roles is copied once.
+1. Another registrar's contact **in a role the phase's `ContactDataPolicy`
+   makes mandatory** is copied to the gaining registrar, and the domain
+   refers to the copy. A contact in two mandatory roles is copied once.
 2. **Every other role is cleared**, optional or prohibited.
-3. A mandatory role the domain has no contact in stays empty. A transfer is
-   never refused because of the contacts it finds.
-4. The losing registrar's contacts are not changed. The domain no longer
+3. A contact the gaining registrar already holds stays, in any role the
+   policy does not prohibit. That is a domain coming back to a registrar
+   whose contacts it still names.
+4. A role whose contact is not stored is cleared, and a mandatory role the
+   domain has no contact in stays empty. A transfer is never refused because
+   of the contacts it finds.
+5. The losing registrar's contacts are not changed. The domain no longer
    refers to them, so the losing registrar can delete them.
 
 **What a copy is** (`entities.Contact.TransferCopy`). The source's postal

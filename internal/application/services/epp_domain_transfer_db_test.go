@@ -138,7 +138,11 @@ func TestEPPDomainTransferOverPostgres(t *testing.T) {
 		require.ErrorIs(t, err, entities.ErrDomainChanged)
 		_, err = transfers.ResolveTransfer(ctx, &entities.TransferResolution{Domain: dom, Transfer: pending,
 			GainingContacts: []entities.TransferContact{{From: "no-such-contact", ID: "RY-GONE", RoID: roid, AuthInfo: code}}})
-		require.ErrorIs(t, err, entities.ErrDomainChanged, "a source that is gone")
+		require.ErrorIs(t, err, entities.ErrDomainChanged, "a source deleted since the plan was made")
+		sponsors, err := transfers.ContactSponsors(ctx, []entities.ClIDType{entities.ClIDType("c" + rar1), "no-such-contact"})
+		require.NoError(t, err)
+		assert.Equal(t, map[entities.ClIDType]entities.ClIDType{entities.ClIDType("c" + rar1): entities.ClIDType(rar1)}, sponsors,
+			"which the next plan finds gone")
 		after, err := f.domainRepo.GetDomainByName(ctx, name, false)
 		require.NoError(t, err)
 		assert.Equal(t, entities.ClIDType(rar1), after.ClID, "nothing written")

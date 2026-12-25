@@ -2,6 +2,8 @@ package entities
 
 import (
 	"errors"
+	"maps"
+	"slices"
 	"testing"
 	"time"
 
@@ -24,10 +26,17 @@ func transferContactMint(t *testing.T) func() (TransferContactIdentity, error) {
 func TestPlanTransferContacts(t *testing.T) {
 	mandatory, optional, prohibited := ContactDataPolicyTypeMandatory, ContactDataPolicyTypeOptional, ContactDataPolicyTypeProhibited
 	defaults := NewContactDataPolicy()
+	// Every contact the cases name is stored and the losing registrar's,
+	// but "mine", the gaining registrar's own, and "gone", which is not
+	// stored.
+	losingHolds := map[ClIDType]ClIDType{"mine": "gaining"}
+	for _, id := range []ClIDType{"reg", "adm", "tec", "bil", "same", "c1", "c2", "c3"} {
+		losingHolds[id] = "losing"
+	}
 
 	t.Run("mandatory roles are copied, every other role is cleared", func(t *testing.T) {
 		d := &Domain{RegistrantID: "reg", AdminID: "adm", TechID: "tec", BillingID: "bil"}
-		plan, err := d.PlanTransferContacts(defaults, transferContactMint(t))
+		plan, err := d.PlanTransferContacts(defaults, "gaining", losingHolds, transferContactMint(t))
 		require.NoError(t, err)
 		require.Len(t, plan.Copies, 2)
 		assert.Equal(t, ClIDType("reg"), plan.Copies[0].From)
@@ -42,7 +51,7 @@ func TestPlanTransferContacts(t *testing.T) {
 	})
 	t.Run("a contact in two mandatory roles is copied once", func(t *testing.T) {
 		d := &Domain{RegistrantID: "same", TechID: "same", AdminID: "same"}
-		plan, err := d.PlanTransferContacts(defaults, transferContactMint(t))
+		plan, err := d.PlanTransferContacts(defaults, "gaining", losingHolds, transferContactMint(t))
 		require.NoError(t, err)
 		require.Len(t, plan.Copies, 1)
 		assert.Equal(t, []string{TransferContactRoleRegistrant, TransferContactRoleTech}, plan.Copies[0].Roles)
@@ -50,10 +59,31 @@ func TestPlanTransferContacts(t *testing.T) {
 		assert.Empty(t, d.AdminID, "the same contact in an optional role is still cleared")
 		assert.Equal(t, []string{TransferContactRoleAdmin}, plan.Cleared)
 	})
+	t.Run("a contact the gaining registrar already holds stays, in any role the policy allows", func(t *testing.T) {
+		d := &Domain{RegistrantID: "mine", AdminID: "mine", TechID: "tec", BillingID: "mine"}
+		policy := ContactDataPolicy{RegistrantContactDataPolicy: mandatory, AdminContactDataPolicy: optional, TechContactDataPolicy: mandatory, BillingContactDataPolicy: prohibited}
+		plan, err := d.PlanTransferContacts(policy, "gaining", losingHolds, transferContactMint(t))
+		require.NoError(t, err)
+		require.Len(t, plan.Copies, 1, "only the losing registrar's is copied")
+		assert.Equal(t, ClIDType("tec"), plan.Copies[0].From)
+		assert.Equal(t, ClIDType("mine"), d.RegistrantID)
+		assert.Equal(t, ClIDType("mine"), d.AdminID, "kept in an optional role too")
+		assert.Empty(t, d.BillingID, "but not in a prohibited one")
+		assert.Equal(t, []string{TransferContactRoleBilling}, plan.Cleared)
+	})
+	t.Run("a contact that is not stored is cleared, even from a mandatory role", func(t *testing.T) {
+		d := &Domain{RegistrantID: "gone", TechID: "tec"}
+		plan, err := d.PlanTransferContacts(defaults, "gaining", losingHolds, transferContactMint(t))
+		require.NoError(t, err)
+		require.Len(t, plan.Copies, 1)
+		assert.Equal(t, ClIDType("tec"), plan.Copies[0].From)
+		assert.Empty(t, d.RegistrantID)
+		assert.Equal(t, []string{TransferContactRoleRegistrant}, plan.Cleared)
+	})
 	t.Run("no role mandatory: nothing is copied and nothing is minted", func(t *testing.T) {
 		d := &Domain{RegistrantID: "reg", TechID: "tec"}
 		policy := ContactDataPolicy{RegistrantContactDataPolicy: optional, TechContactDataPolicy: prohibited, AdminContactDataPolicy: optional, BillingContactDataPolicy: optional}
-		plan, err := d.PlanTransferContacts(policy, func() (TransferContactIdentity, error) {
+		plan, err := d.PlanTransferContacts(policy, "gaining", losingHolds, func() (TransferContactIdentity, error) {
 			t.Fatal("minted")
 			return TransferContactIdentity{}, nil
 		})
@@ -66,7 +96,7 @@ func TestPlanTransferContacts(t *testing.T) {
 	t.Run("a mandatory role with no contact stays empty: the transfer is not held up", func(t *testing.T) {
 		d := &Domain{}
 		policy := ContactDataPolicy{RegistrantContactDataPolicy: mandatory, TechContactDataPolicy: mandatory, AdminContactDataPolicy: mandatory, BillingContactDataPolicy: mandatory}
-		plan, err := d.PlanTransferContacts(policy, transferContactMint(t))
+		plan, err := d.PlanTransferContacts(policy, "gaining", losingHolds, transferContactMint(t))
 		require.NoError(t, err)
 		assert.Empty(t, plan.Copies)
 		assert.Empty(t, plan.Cleared)
@@ -80,7 +110,7 @@ func TestPlanTransferContacts(t *testing.T) {
 					for _, b := range kinds {
 						d := &Domain{RegistrantID: "c1", AdminID: "c2", TechID: "c1", BillingID: "c3"}
 						policy := ContactDataPolicy{RegistrantContactDataPolicy: r, AdminContactDataPolicy: a, TechContactDataPolicy: te, BillingContactDataPolicy: b}
-						plan, err := d.PlanTransferContacts(policy, transferContactMint(t))
+						plan, err := d.PlanTransferContacts(policy, "gaining", losingHolds, transferContactMint(t))
 						require.NoError(t, err)
 						made := map[ClIDType]bool{}
 						for _, c := range plan.Copies {
@@ -90,6 +120,7 @@ func TestPlanTransferContacts(t *testing.T) {
 							assert.True(t, id == "" || made[id], "%v leaves %s", policy, id)
 						}
 						assert.NoError(t, d.ApplyContactDataPolicy(policy), "and still satisfies the policy: %v", policy)
+						assert.ElementsMatch(t, d.ContactIDs(), slices.Collect(maps.Keys(made)), "every copy is used")
 					}
 				}
 			}
@@ -97,7 +128,7 @@ func TestPlanTransferContacts(t *testing.T) {
 	})
 	t.Run("a mint that fails fails the plan", func(t *testing.T) {
 		failed := errors.New("no ROID")
-		_, err := (&Domain{RegistrantID: "reg"}).PlanTransferContacts(defaults, func() (TransferContactIdentity, error) {
+		_, err := (&Domain{RegistrantID: "reg"}).PlanTransferContacts(defaults, "gaining", losingHolds, func() (TransferContactIdentity, error) {
 			return TransferContactIdentity{}, failed
 		})
 		require.ErrorIs(t, err, failed)

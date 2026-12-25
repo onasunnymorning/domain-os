@@ -93,7 +93,13 @@ func (r *Registry) ResolveTransferAsRead(_ context.Context, dom *entities.Domain
 // points dom at them, as entities.Domain.PlanTransferContacts decides and as
 // the Postgres repository writes it. The caller holds the lock.
 func (r *Registry) copyContacts(dom *entities.Domain, tr *entities.DomainTransfer, policy entities.ContactDataPolicy, now time.Time) (*entities.TransferContactPlan, error) {
-	plan, err := dom.PlanTransferContacts(policy, func() (entities.TransferContactIdentity, error) {
+	sponsors := map[entities.ClIDType]entities.ClIDType{}
+	for _, id := range dom.ContactIDs() {
+		if c, ok := r.contacts[id.String()]; ok {
+			sponsors[id] = c.ClID
+		}
+	}
+	plan, err := dom.PlanTransferContacts(policy, tr.RequestingClID, sponsors, func() (entities.TransferContactIdentity, error) {
 		r.nextID++
 		roid, err := entities.NewRoidType(r.nextID, entities.RoidTypeContact, r.repository)
 		if err != nil {
@@ -105,12 +111,15 @@ func (r *Registry) copyContacts(dom *entities.Domain, tr *entities.DomainTransfe
 	if err != nil {
 		return nil, err
 	}
+	// Checked before any is added, as the Postgres transaction writes all
+	// or none.
 	for _, tc := range plan.Copies {
-		source, ok := r.contacts[tc.From.String()]
-		if _, taken := r.contacts[tc.ID.String()]; !ok || taken {
+		if _, taken := r.contacts[tc.ID.String()]; taken {
 			return nil, entities.ErrDomainChanged
 		}
-		r.contacts[tc.ID.String()] = source.TransferCopy(tc, tr.RequestingClID, now)
+	}
+	for _, tc := range plan.Copies {
+		r.contacts[tc.ID.String()] = r.contacts[tc.From.String()].TransferCopy(tc, tr.RequestingClID, now)
 	}
 	return plan, nil
 }

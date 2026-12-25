@@ -119,7 +119,11 @@ func (s *DomainService) ResolveTransferAsRead(ctx context.Context, dom *entities
 		if err := dom.CompleteTransfer(tr, phase, now); err != nil {
 			return nil, nil, err
 		}
-		if contacts, err = dom.PlanTransferContacts(phase.Policy.ContactDataPolicy, s.mintTransferContact); err != nil {
+		sponsors, err := s.transferRepo.ContactSponsors(ctx, dom.ContactIDs())
+		if err != nil {
+			return nil, nil, fmt.Errorf("contacts of %s: %w", dom.Name, err)
+		}
+		if contacts, err = dom.PlanTransferContacts(phase.Policy.ContactDataPolicy, tr.RequestingClID, sponsors, s.mintTransferContact); err != nil {
 			return nil, nil, err
 		}
 		res.GainingContacts = contacts.Copies

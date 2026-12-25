@@ -2,6 +2,7 @@ package entities
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -63,20 +64,24 @@ type TransferContactIdentity struct {
 	AuthInfo AuthInfoType
 }
 
-// PlanTransferContacts decides what an approved transfer does about d's
-// contacts, and points d at the result (ADR 0006, amended 2026-12-25), so
-// that afterwards d refers to no contact of the losing registrar:
+// PlanTransferContacts decides what an approved transfer to gaining does
+// about d's contacts, and points d at the result (ADR 0006, amended
+// 2026-12-25), so that afterwards d refers only to contacts gaining holds.
+// sponsors names the sponsor of each contact d refers to; a contact it does
+// not name is not stored.
 //
-//   - a contact in a role policy makes mandatory is copied to the gaining
-//     registrar, once however many such roles it is in, and d refers to the
+//   - a contact gaining already holds stays, unless policy prohibits its
+//     role;
+//   - another registrar's contact in a role policy makes mandatory is copied
+//     to gaining, once however many such roles it is in, and d refers to the
 //     copy;
-//   - every other role is cleared. The registry cannot tell a registrant's
-//     data from a handle of the losing registrar, so no more is copied than
-//     a domain must have.
+//   - every other role is cleared, a role whose contact is not stored
+//     included. The registry cannot tell a registrant's data from a handle
+//     of the losing registrar, so no more is copied than a domain must have.
 //
 // A mandatory role d has no contact in stays empty: a transfer is not held
 // up by the contacts it finds. mint gives each copy its identity.
-func (d *Domain) PlanTransferContacts(policy ContactDataPolicy, mint func() (TransferContactIdentity, error)) (*TransferContactPlan, error) {
+func (d *Domain) PlanTransferContacts(policy ContactDataPolicy, gaining ClIDType, sponsors map[ClIDType]ClIDType, mint func() (TransferContactIdentity, error)) (*TransferContactPlan, error) {
 	plan := &TransferContactPlan{}
 	copies := map[ClIDType]int{}
 	for _, role := range []struct {
@@ -93,7 +98,11 @@ func (d *Domain) PlanTransferContacts(policy ContactDataPolicy, mint func() (Tra
 		if from == "" {
 			continue
 		}
-		if role.policy != ContactDataPolicyTypeMandatory {
+		sponsor, stored := sponsors[from]
+		if stored && sponsor == gaining && role.policy != ContactDataPolicyTypeProhibited {
+			continue
+		}
+		if !stored || sponsor == gaining || role.policy != ContactDataPolicyTypeMandatory {
 			*role.id = ""
 			plan.Cleared = append(plan.Cleared, role.name)
 			continue
@@ -116,6 +125,17 @@ func (d *Domain) PlanTransferContacts(policy ContactDataPolicy, mint func() (Tra
 		*role.id = plan.Copies[i].ID
 	}
 	return plan, nil
+}
+
+// ContactIDs are the contacts d refers to, each once.
+func (d *Domain) ContactIDs() []ClIDType {
+	var out []ClIDType
+	for _, id := range []ClIDType{d.RegistrantID, d.AdminID, d.TechID, d.BillingID} {
+		if id != "" && !slices.Contains(out, id) {
+			out = append(out, id)
+		}
+	}
+	return out
 }
 
 // PollNote is what the gaining registrar's poll message says about the
