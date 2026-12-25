@@ -1,7 +1,9 @@
 package activities
 
 import (
+	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 
 	"github.com/onasunnymorning/domain-os/internal/application/dataqa"
@@ -50,4 +52,33 @@ func checkStagedContactPostalInfo(db *sql.DB, summary map[string]int64) (QACheck
 	check.Passed = true
 	check.Message = fmt.Sprintf("The deposit holds %d postal info record(s) for %d contact(s); %d contact(s) have none", records, contacts, without)
 	return check, nil
+}
+
+// deleteRowsOfMissingContacts deletes, from the base database, the statuses
+// and the postal info of contacts that are no longer in it, and returns how
+// many rows went from each table. CleanOrphanedContacts runs it after it has
+// deleted contacts. A table the database lacks is skipped. Every table is
+// tried: a failure on one is returned with the counts of the others.
+func deleteRowsOfMissingContacts(ctx context.Context, db *sql.DB) (map[string]int, error) {
+	deleted := map[string]int{}
+	var errs []error
+	for _, table := range []string{services.StagedContactStatusesTable, services.StagedContactPostalInfoTable} {
+		has, err := stagedHasTable(db, table)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("look for %s: %w", table, err))
+			continue
+		}
+		if !has {
+			continue
+		}
+		// #nosec G202 -- table is one of two compile-time constants
+		res, err := db.ExecContext(ctx, `DELETE FROM `+table+` WHERE contact_id NOT IN (SELECT id FROM contacts)`)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("delete from %s: %w", table, err))
+			continue
+		}
+		n, _ := res.RowsAffected() // SQLite always reports it
+		deleted[table] = int(n)
+	}
+	return deleted, errors.Join(errs...)
 }

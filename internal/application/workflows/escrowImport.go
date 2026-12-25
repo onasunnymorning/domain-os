@@ -472,6 +472,7 @@ func EscrowImportWorkflow(ctx workflow.Context, params EscrowImportParams) (Escr
 	counts["contacts_skipped"] = cRes.Skipped
 	counts["contact_postal_info_skipped"] = cRes.SkippedPostalInfo
 	counts["contact_statuses_skipped"] = cRes.SkippedStatuses
+	counts["contact_pending_transfers_dropped"] = cRes.PendingTransfersDropped
 	if cRes.ReportKey != "" {
 		importerReports["contacts"] = cRes.ReportKey
 	}

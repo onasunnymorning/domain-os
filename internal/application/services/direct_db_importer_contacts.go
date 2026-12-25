@@ -160,16 +160,37 @@ func readStagedContactStatuses(sqliteDB *sql.DB, first, last string) (map[string
 	return out, skipped, nil
 }
 
-// applyDepositContactStatus gives c the statuses the deposit holds for it. A
-// contact with no prohibition and nothing pending is ok (RFC 5733, section
+// applyDepositContactStatus gives c the statuses the deposit holds for it,
+// and reports what it leaves out.
+//
+// pendingTransfer is not imported. A transfer in progress is a request that
+// somebody still has to answer, and this registry has no contact transfers:
+// nothing here could approve, reject or cancel one, so the contact would stay
+// pendingTransfer for good. It is imported without the status, as a domain is
+// when the deposit has no importable transfer for it, and listed in
+// report.DroppedContactPendingTransfers; the gaining registrar has to ask
+// again once contacts can be transferred. The other pending statuses are
+// imported as they are.
+//
+// A contact with no prohibition and nothing pending is ok (RFC 5733, section
 // 2.2), whether or not the deposit says so; ok beside one of those is dropped
-// and returned for the report.
-func applyDepositContactStatus(c *entities.Contact, status entities.ContactStatus) []SkippedItem {
+// and listed in report.SkippedContactStatuses.
+func applyDepositContactStatus(c *entities.Contact, status entities.ContactStatus, report *RunReport) {
+	if status.PendingTransfer {
+		status.PendingTransfer = false
+		report.DroppedContactPendingTransfers = append(report.DroppedContactPendingTransfers, SkippedItem{
+			Name:   c.ID.String(),
+			Reason: "the deposit has the contact in transfer, and this registry has no contact transfers: imported without pendingTransfer",
+		})
+	}
 	c.Status = status
 	c.SetOKStatusIfNeeded()
 	if c.Status.IsValidContactStatus() {
-		return nil
+		return
 	}
 	c.UnSetOKStatusIfNeeded()
-	return []SkippedItem{{Name: c.ID.String(), Reason: fmt.Sprintf("status %q: %v: the deposit also gives a prohibition or a pending status", entities.ContactStatusOK, entities.ErrInvalidContactStatusCombination)}}
+	report.SkippedContactStatuses = append(report.SkippedContactStatuses, SkippedItem{
+		Name:   c.ID.String(),
+		Reason: fmt.Sprintf("status %q: %v: the deposit also gives a prohibition or a pending status", entities.ContactStatusOK, entities.ErrInvalidContactStatusCombination),
+	})
 }

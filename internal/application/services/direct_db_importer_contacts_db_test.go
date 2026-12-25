@@ -173,6 +173,39 @@ func TestDirectDBImporter_ImportContacts_ReportsRowsLeftOut(t *testing.T) {
 	require.Contains(t, status["sk-cc"][0], `status "ok"`)
 }
 
+// A contact the deposit has in transfer is imported without pendingTransfer
+// and reported: the registry has no contact transfers, so nothing could ever
+// answer the request and the contact would stay pending for good. The other
+// pending statuses and the contact's prohibitions are imported as they are.
+func TestDirectDBImporter_ImportContacts_DropsPendingTransfer(t *testing.T) {
+	db := authInfoTestDB(t)
+	const tld = "cptransfer"
+	clID := seedFixtures(t, db, tld, 91105)
+
+	staged := stageContactDeposit(t,
+		[]string{contactRow("tr-only", clID), contactRow("tr-locked", clID), contactRow("tr-update", clID)},
+		nil,
+		[]string{
+			"tr-only,pendingTransfer", "tr-only,linked",
+			"tr-locked,pendingTransfer", "tr-locked,clientUpdateProhibited",
+			"tr-update,pendingUpdate",
+		},
+	)
+	importer := importContacts(t, staged)
+
+	require.Equal(t, entities.ContactStatus{OK: true, Linked: true}, storedContact(t, db, "tr-only").ContactStatus)
+	require.Equal(t, entities.ContactStatus{ClientUpdateProhibited: true}, storedContact(t, db, "tr-locked").ContactStatus)
+	require.Equal(t, entities.ContactStatus{PendingUpdate: true}, storedContact(t, db, "tr-update").ContactStatus, "the other pending statuses are imported")
+
+	var dropped []string
+	for _, s := range importer.Report.DroppedContactPendingTransfers {
+		dropped = append(dropped, s.Name)
+		require.Contains(t, s.Reason, "no contact transfers")
+	}
+	require.ElementsMatch(t, []string{"tr-only", "tr-locked"}, dropped)
+	require.Empty(t, importer.Report.SkippedContactStatuses)
+}
+
 // A re-import makes each deposited contact's postal info and statuses the
 // deposit's: replaced where the deposit has others, cleared where it has
 // none. A contact outside the deposit keeps its own, and importing the same

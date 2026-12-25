@@ -34,6 +34,9 @@ type RunReport struct {
 	// (direct_db_importer_contacts.go).
 	SkippedContactPostalInfo []SkippedItem `json:"skipped_contact_postal_info"`
 	SkippedContactStatuses   []SkippedItem `json:"skipped_contact_statuses"`
+	// The contacts the deposit has in transfer, imported without their
+	// pendingTransfer status: see applyDepositContactStatus.
+	DroppedContactPendingTransfers []SkippedItem `json:"dropped_contact_pending_transfers"`
 	// The deposit's transfers in progress (direct_db_importer_transfers.go):
 	// how many became a pending transfer, how many pending transfers of
 	// domains the deposit no longer has in transfer were cancelled, the
@@ -67,6 +70,7 @@ func (r *RunReport) Merge(other RunReport) {
 	r.SkippedDSRecords = append(r.SkippedDSRecords, other.SkippedDSRecords...)
 	r.SkippedContactPostalInfo = append(r.SkippedContactPostalInfo, other.SkippedContactPostalInfo...)
 	r.SkippedContactStatuses = append(r.SkippedContactStatuses, other.SkippedContactStatuses...)
+	r.DroppedContactPendingTransfers = append(r.DroppedContactPendingTransfers, other.DroppedContactPendingTransfers...)
 	r.ImportedTransfers += other.ImportedTransfers
 	r.CancelledTransfers += other.CancelledTransfers
 	r.DroppedPendingTransfers = append(r.DroppedPendingTransfers, other.DroppedPendingTransfers...)
@@ -239,7 +243,7 @@ func (s *DirectDBImporter) SaveReport(path string) error {
 	return os.WriteFile(path, data, 0600)
 }
 
-func parseJiscTime(s string) (time.Time, error) {
+func parseDepositTime(s string) (time.Time, error) {
 	if s == "" {
 		return time.Time{}, fmt.Errorf("empty string")
 	}
@@ -247,7 +251,7 @@ func parseJiscTime(s string) (time.Time, error) {
 	if t, err := time.Parse(time.RFC3339, s); err == nil {
 		return t, nil
 	}
-	// Try SQL format seen in JISC export (YYYY-MM-DD HH:MM:SS)
+	// Try the SQL format some exports use (YYYY-MM-DD HH:MM:SS)
 	if t, err := time.Parse("2006-01-02 15:04:05", s); err == nil {
 		// Assume UTC if generic
 		return t.UTC(), nil
@@ -270,7 +274,9 @@ func parseJiscTime(s string) (time.Time, error) {
 // were staged, or by a caller that has none: it says nothing about them, so
 // the postal info or statuses already stored are left as they are, and a new
 // contact gets no postal info, or the ok status. Rows that are left out are in
-// the report (SkippedContactPostalInfo, SkippedContactStatuses).
+// the report (SkippedContactPostalInfo, SkippedContactStatuses), and so are
+// the contacts imported without their pendingTransfer status
+// (DroppedContactPendingTransfers): this registry has no contact transfers.
 //
 // It starts after from (the zero cursor for a fresh run) with from's counts,
 // and reports a cursor to heartbeat after every committed batch.
@@ -399,16 +405,16 @@ func (s *DirectDBImporter) ImportContacts(ctx context.Context, sqliteDB *sql.DB,
 				UpdatedAt:  time.Now().UTC(),
 				PostalInfo: postalInfo[id.String],
 			}
-			batchReport.SkippedContactStatuses = append(batchReport.SkippedContactStatuses, applyDepositContactStatus(c, statuses[id.String])...)
+			applyDepositContactStatus(c, statuses[id.String], &batchReport)
 
 			// Parse dates
 			if crdate.Valid {
-				if t, err := parseJiscTime(crdate.String); err == nil {
+				if t, err := parseDepositTime(crdate.String); err == nil {
 					c.CreatedAt = t
 				}
 			}
 			if upDate.Valid {
-				if t, err := parseJiscTime(upDate.String); err == nil {
+				if t, err := parseDepositTime(upDate.String); err == nil {
 					c.UpdatedAt = t
 				}
 			}
@@ -942,12 +948,12 @@ func (s *DirectDBImporter) ImportDomains(ctx context.Context, sqliteDB *sql.DB, 
 			d.ApplyDepositEndOfLife(rgpMap[r.Name], policy, importedAt)
 			d.DSRecords = dsMap[r.Name]
 
-			if t, err := parseJiscTime(r.CrDate); err == nil {
+			if t, err := parseDepositTime(r.CrDate); err == nil {
 				d.CreatedAt = t
 			} else {
 				d.CreatedAt = time.Now().UTC()
 			}
-			if t, err := parseJiscTime(r.ExDate); err == nil && !t.IsZero() {
+			if t, err := parseDepositTime(r.ExDate); err == nil && !t.IsZero() {
 				d.ExpiryDate = t
 			} else {
 				// Fallback to avoid not-null constraint failure
@@ -1368,7 +1374,7 @@ func (s *DirectDBImporter) ImportNNDNs(ctx context.Context, sqliteDB *sql.DB, tl
 
 		for _, r := range rawNNDNs {
 			createdAt := time.Now().UTC()
-			if t, err := parseJiscTime(r.CrDate); err == nil && !t.IsZero() {
+			if t, err := parseDepositTime(r.CrDate); err == nil && !t.IsZero() {
 				createdAt = t
 			}
 

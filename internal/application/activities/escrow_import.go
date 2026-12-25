@@ -1286,7 +1286,9 @@ type IngestContactsResult struct {
 	// importer report.
 	SkippedPostalInfo int64
 	SkippedStatuses   int64
-	ReportKey         string // the importer report, "" if it could not be saved
+	// Contacts the deposit has in transfer, imported without pendingTransfer.
+	PendingTransfersDropped int64
+	ReportKey               string // the importer report, "" if it could not be saved
 }
 
 // IngestContacts imports contacts from the staged DB into the registry
@@ -1340,6 +1342,7 @@ func (a *EscrowImportActivities) IngestContacts(ctx context.Context, args Ingest
 	})
 	res.SkippedPostalInfo = int64(len(destImporter.Report.SkippedContactPostalInfo))
 	res.SkippedStatuses = int64(len(destImporter.Report.SkippedContactStatuses))
+	res.PendingTransfersDropped = int64(len(destImporter.Report.DroppedContactPendingTransfers))
 	return res, err
 }
 
@@ -1933,6 +1936,7 @@ type CleanOrphanedContactsResult struct {
 	DeletedContacts    int                `json:"deletedContacts"`
 	ReassignedContacts int                `json:"reassignedContacts"`
 	DeletedStatuses    int                `json:"deletedStatuses"`
+	DeletedPostalInfo  int                `json:"deletedPostalInfo"`
 	CleanedRegistrars  []CleanedRegistrar `json:"cleanedRegistrars,omitempty"`
 	ReportKey          string             `json:"reportKey,omitempty"`
 }
@@ -2043,22 +2047,20 @@ func (a *EscrowImportActivities) CleanOrphanedContacts(ctx context.Context, args
 		}
 	}
 
-	// Clean up contact_statuses for deleted contacts
-	statusRes, err := db.ExecContext(ctx, `
-		DELETE FROM contact_statuses
-		WHERE contactID NOT IN (SELECT id FROM contacts)
-	`)
+	// The statuses and postal info of the contacts deleted above go with them.
+	deletedRows, err := deleteRowsOfMissingContacts(ctx, db)
 	if err != nil {
-		activity.GetLogger(ctx).Warn("Failed to clean orphaned contact_statuses", "error", err)
-	} else if af, _ := statusRes.RowsAffected(); af > 0 {
-		result.DeletedStatuses = int(af)
+		activity.GetLogger(ctx).Warn("Failed to clean the rows of deleted contacts", "error", err)
 	}
+	result.DeletedStatuses = deletedRows[services.StagedContactStatusesTable]
+	result.DeletedPostalInfo = deletedRows[services.StagedContactPostalInfoTable]
 
 	activity.GetLogger(ctx).Info("CleanOrphanedContacts complete",
 		"deadRegistrars", len(deadRegs),
 		"reassigned", result.ReassignedContacts,
 		"deleted", result.DeletedContacts,
 		"statusesDeleted", result.DeletedStatuses,
+		"postalInfoDeleted", result.DeletedPostalInfo,
 	)
 
 	// Upload cleanup report as a separate artifact

@@ -1,6 +1,7 @@
 package activities
 
 import (
+	"context"
 	"database/sql"
 	"os"
 	"path/filepath"
@@ -270,4 +271,36 @@ func TestCheckStagedContactPostalInfo(t *testing.T) {
 		assert.Contains(t, check.Message, "holds no contact postal info")
 		assert.Empty(t, summary)
 	})
+}
+
+// CleanOrphanedContacts deletes contacts from the base database. Their
+// statuses and postal info have to go with them. The statuses were deleted by
+// a column the table does not have, which failed with a warning every time,
+// and the postal info was not deleted at all.
+func TestDeleteRowsOfMissingContacts(t *testing.T) {
+	dir := t.TempDir()
+	db, err := sql.Open("sqlite", baseDatabaseForStaging(t, dir, false))
+	require.NoError(t, err)
+	defer db.Close()
+	_, err = db.Exec(`
+		INSERT INTO contacts (id, clid) VALUES ('gone', 'E1');
+		INSERT INTO contact_statuses (contact_id, status) VALUES ('c1', 'ok'), ('gone', 'ok'), ('gone', 'linked');
+		INSERT INTO contact_postal_info (contact_id, type, name, city, country_code) VALUES ('gone', 'int', 'A Name', 'Somewhere', 'BE');
+		DELETE FROM contacts WHERE id = 'gone';`)
+	require.NoError(t, err)
+
+	deleted, err := deleteRowsOfMissingContacts(context.Background(), db)
+	require.NoError(t, err)
+	assert.Equal(t, map[string]int{"contact_statuses": 2, "contact_postal_info": 1}, deleted)
+
+	counts := tableRowCounts(t, filepath.Join(dir, "ryde.db"))
+	assert.Equal(t, 1, counts["contact_statuses"], "the contact that is still there keeps its status")
+	assert.Equal(t, 1, counts["contact_postal_info"], "and its postal info")
+
+	// A base database without one of the tables is not an error.
+	_, err = db.Exec(`DROP TABLE contact_postal_info`)
+	require.NoError(t, err)
+	deleted, err = deleteRowsOfMissingContacts(context.Background(), db)
+	require.NoError(t, err)
+	assert.Equal(t, map[string]int{"contact_statuses": 0}, deleted)
 }

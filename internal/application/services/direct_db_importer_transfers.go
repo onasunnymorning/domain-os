@@ -77,11 +77,11 @@ func (t stagedTransfer) depositTransfer(mapClid func(string) (string, bool)) (en
 		}
 		*r.dst = entities.ClIDType(clid)
 	}
-	b.RequestedAt, _ = parseJiscTime(strings.TrimSpace(t.ReDate))
-	b.ActionDate, _ = parseJiscTime(strings.TrimSpace(t.AcDate))
+	b.RequestedAt, _ = parseDepositTime(strings.TrimSpace(t.ReDate))
+	b.ActionDate, _ = parseDepositTime(strings.TrimSpace(t.AcDate))
 	if ex := strings.TrimSpace(t.ExDate); ex != "" {
 		var err error
-		if b.ExpiryDate, err = parseJiscTime(ex); err != nil {
+		if b.ExpiryDate, err = parseDepositTime(ex); err != nil {
 			return b, fmt.Errorf("%w: the expiry date %q cannot be read", entities.ErrDepositTransferNotImportable, ex)
 		}
 	}
