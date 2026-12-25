@@ -264,9 +264,9 @@ func (s *EPPHostService) update(ctx context.Context, scope entities.RegistrarClI
 			return nil, err
 		}
 		host.Name = entities.DomainName(newName)
-		// Whether the host's glue is published (the glue query reads
-		// InBailiwick) follows its name: Domain.AddHost set it for the old
-		// one.
+		// InBailiwick follows the host's name: Domain.AddHost set it for
+		// the old one. The zone's glue does not read it
+		// (DomainRepository.GetActiveDomainGlue decides by name).
 		if host.InBailiwick, err = s.inBailiwick(ctx, host); err != nil {
 			return nil, err
 		}
