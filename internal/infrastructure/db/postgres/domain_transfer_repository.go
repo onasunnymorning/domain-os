@@ -108,6 +108,12 @@ func (r *DomainTransferRepository) ResolveTransfer(ctx context.Context, res *ent
 	dbDomain := ToDBDomain(d)
 	stored := &Domain{}
 	err := dbFrom(ctx, r.db).Transaction(func(tx *gorm.DB) error {
+		// Before the domain's row, which refers to them.
+		if t.Status.IsApproved() {
+			if err := r.copyTransferContacts(tx, res.GainingContacts, t); err != nil {
+				return err
+			}
+		}
 		if err := updateDomainRowIfAtFrom(tx, dbDomain, d.UpdatedAt, t.LosingClID.String()); err != nil {
 			return err
 		}
@@ -132,6 +138,36 @@ func (r *DomainTransferRepository) ResolveTransfer(ctx context.Context, res *ent
 		return nil, r.notWritten(ctx, dbDomain.RoID, err)
 	}
 	return ToDomain(stored, r.repository), nil
+}
+
+// copyTransferContacts writes the gaining registrar's copy of each contact
+// an approval copies, made by entities.Contact.TransferCopy from the source
+// as it is stored now. The source is read and not locked: the copy is of
+// the contact as the approval found it, and a later update of the source is
+// the losing registrar's own business. A source that is gone, or a copy
+// whose ID a contact already has, leaves the approval unwritten, to be
+// planned again.
+func (r *DomainTransferRepository) copyTransferContacts(tx *gorm.DB, copies []entities.TransferContact, t *entities.DomainTransfer) error {
+	for _, tc := range copies {
+		source := &Contact{}
+		if err := tx.Where("id = ?", tc.From.String()).First(source).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return errNotWritten
+			}
+			return err
+		}
+		made := FromDBContact(source, r.repository).TransferCopy(tc, t.RequestingClID, t.ActionDate)
+		// In a savepoint: a unique violation would otherwise abort the
+		// transaction before it is turned into a write to plan again.
+		err := tx.Transaction(func(sp *gorm.DB) error { return sp.Create(ToDBContact(made)).Error })
+		if isUniqueViolation(err) {
+			return errNotWritten
+		}
+		if err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // transferHostRef is a host row as an approval reads it.

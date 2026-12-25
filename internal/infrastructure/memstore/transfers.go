@@ -32,7 +32,7 @@ func (r *Registry) RequestTransferAsRead(_ context.Context, dom *entities.Domain
 	if err != nil {
 		return nil, nil, err
 	}
-	r.recordTransfer(tr, entities.NewTransferPollMessages(tr, gaining, now))
+	r.recordTransfer(tr, entities.NewTransferPollMessages(tr, gaining, now, nil))
 	return stored, tr, nil
 }
 
@@ -68,8 +68,12 @@ func (r *Registry) ResolveTransferAsRead(_ context.Context, dom *entities.Domain
 	if err := tr.Resolve(status, actor, now); err != nil {
 		return nil, nil, err
 	}
+	var contacts *entities.TransferContactPlan
 	if status.IsApproved() {
 		if err := dom.CompleteTransfer(tr, phase, now); err != nil {
+			return nil, nil, err
+		}
+		if contacts, err = r.copyContacts(dom, tr, phase.Policy.ContactDataPolicy, now); err != nil {
 			return nil, nil, err
 		}
 		r.moveHosts(dom, tr)
@@ -81,8 +85,34 @@ func (r *Registry) ResolveTransferAsRead(_ context.Context, dom *entities.Domain
 		return nil, nil, err
 	}
 	all[len(all)-1] = copyTransfer(tr)
-	r.queue(entities.NewTransferPollMessages(tr, actor, now))
+	r.queue(entities.NewTransferPollMessages(tr, actor, now, contacts))
 	return stored, tr, nil
+}
+
+// copyContacts gives the gaining registrar its copies of dom's contacts and
+// points dom at them, as entities.Domain.PlanTransferContacts decides and as
+// the Postgres repository writes it. The caller holds the lock.
+func (r *Registry) copyContacts(dom *entities.Domain, tr *entities.DomainTransfer, policy entities.ContactDataPolicy, now time.Time) (*entities.TransferContactPlan, error) {
+	plan, err := dom.PlanTransferContacts(policy, func() (entities.TransferContactIdentity, error) {
+		r.nextID++
+		roid, err := entities.NewRoidType(r.nextID, entities.RoidTypeContact, r.repository)
+		if err != nil {
+			return entities.TransferContactIdentity{}, err
+		}
+		authInfo, err := entities.GenerateAuthInfo()
+		return entities.TransferContactIdentity{RoID: roid, AuthInfo: authInfo}, err
+	})
+	if err != nil {
+		return nil, err
+	}
+	for _, tc := range plan.Copies {
+		source, ok := r.contacts[tc.From.String()]
+		if _, taken := r.contacts[tc.ID.String()]; !ok || taken {
+			return nil, entities.ErrDomainChanged
+		}
+		r.contacts[tc.ID.String()] = source.TransferCopy(tc, tr.RequestingClID, now)
+	}
+	return plan, nil
 }
 
 // moveHosts makes dom's nameservers the gaining registrar's host objects,

@@ -1,6 +1,7 @@
 package epp
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -202,10 +203,32 @@ func TestDomainTransferApprove(t *testing.T) {
 		assert.Equal(t, entities.ClIDType("registrar2"), linkedHost(t, reg, "app.test", "ns.other.test").ClID)
 		assert.Equal(t, entities.ClIDType("registrar2"), linkedHost(t, reg, "app.test", "ns1.registrar1.net").ClID)
 	})
-	t.Run("the gaining registrar is told to replace the contacts; the losing registrar is not told what it did", func(t *testing.T) {
+	t.Run("contacts: the mandatory roles are copies the gaining registrar holds (ADR 0006, amended 2026-12-25)", func(t *testing.T) {
+		registrant, tech := text(info, "//infData/registrant"), text(info, `//infData/contact[@type='tech']`)
+		for _, id := range []string{registrant, tech} {
+			assert.True(t, strings.HasPrefix(id, entities.TransferContactIDPrefix), "a registry-minted ID, got %s", id)
+			own := gaining.roundTrip(contactInfoXML(id))
+			requireCode(t, own, "1000")
+			requireValidResponse(t, own)
+			assert.Equal(t, "registrar2", text(own, "//infData/clID"))
+			requireCode(t, losing.roundTrip(contactInfoXML(id)), "2201")
+			// It can be changed like any contact of its own: its
+			// authorization code is valid, and not the source's.
+			requireCode(t, gaining.roundTrip(contactUpdateXML(id, `<contact:chg><contact:voice>+1.7035555555</contact:voice></contact:chg>`)), "1000")
+		}
+		assert.NotEqual(t, registrant, tech, "two contacts, two copies")
+		source, made := reg.Contact("registrar1-c1"), reg.Contact(registrant)
+		require.NotNil(t, source, "the losing registrar's contact stays")
+		assert.Equal(t, entities.ClIDType(testRegistrar), source.ClID)
+		assert.Equal(t, source.Email, made.Email)
+		assert.NotEqual(t, source.AuthInfo, made.AuthInfo)
+		requireCode(t, losing.roundTrip(contactInfoXML("registrar1-c1")), "1000")
+		requireCode(t, gaining.roundTrip(contactInfoXML("registrar1-c1")), "2201")
+	})
+	t.Run("the gaining registrar is told which contacts it now holds; the losing registrar is not told what it did", func(t *testing.T) {
 		resp := gaining.roundTrip(pollReqXML())
 		requireCode(t, resp, "1301")
-		assert.Contains(t, text(resp, "//response/msgQ/msg"), "replace them with your own")
+		assert.Contains(t, text(resp, "//response/msgQ/msg"), "contacts copied to you: registrant "+text(info, "//infData/registrant"))
 		assert.Equal(t, "clientApproved", text(resp, "//resData/trnData/trStatus"))
 		mine := losing.roundTrip(pollReqXML())
 		assert.Equal(t, "1", mine.FindElement("//response/msgQ").SelectAttrValue("count", ""))

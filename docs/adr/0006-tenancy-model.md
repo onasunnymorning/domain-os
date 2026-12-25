@@ -300,6 +300,8 @@ to** (built in Phase 4h-2; the process is in `entities.DomainTransfer`):
   registrar cannot `<info>` or `<update>` them (`2201`); it replaces them with
   its own, and the transfer's poll message says so. Copying them was rejected:
   it would duplicate registrant data the industry is moving away from holding.
+  **Superseded by the amendment of 2026-12-25**: the contacts in mandatory
+  roles are copied to the gaining registrar and the other roles are cleared.
 
 ### 2026-10-26: the public read plane (RDAP)
 
@@ -429,117 +431,97 @@ What follows it today, and what does not:
   holder can change its statuses, and can remove an address an older write
   left on it. A host under the registrar's own domain behaves as before.
 
-### Proposed, not accepted (2026-12-25): contacts on a transfer
+### 2026-12-25: contacts on a transfer
 
-**Status: proposed for discussion. Nothing below is decided or built.** Until
-it is accepted, the contact rule of the amendment of 2026-10-22 stays in
-force: contacts stay with the losing registrar. Hosts are not part of this
-proposal; the amendment of 2026-12-24 decided them.
+This replaces the contact rule of the amendment of 2026-10-22 ("contacts stay
+where they are"). Accepted and built.
 
-#### Why this is reopened
+**Why.** The amendment of 2026-12-24 removed the last case where a
+registrar's domain uses another registrar's host. That left a transferred
+domain's contacts as the only objects it referred to that its sponsor did not
+hold, with these effects:
 
-The amendment of 2026-12-24 removed the last case where a registrar's domain
-uses another registrar's host. After an approved transfer the domain's
-contacts are now the only objects it refers to that its sponsor does not
-hold.
+- The gaining registrar got 2201 on `<contact:info>` and `<contact:update>`
+  for the contacts of its own domain, and was told by poll message to replace
+  them.
+- Until it did, the losing registrar could still update the contact, and
+  RDAP reads that contact for the domain's response. The registrar that lost
+  the domain decided what was published for it.
+- The losing registrar could not delete the contact while the domain
+  referred to it (`ErrEPPContactLinked`), so it kept data on a customer it
+  had lost for as long as the gaining registrar did nothing.
 
-#### What the code does today
+**The rule.** After an approved transfer the domain refers to no contact of
+the losing registrar. `entities.Domain.PlanTransferContacts` decides it, in
+the TLD's current GA phase:
 
-Read on `main` at `646a4671`. Nothing was run against a database.
-
-1. A contact ID is unique across the registry, not per registrar: it is the
-   primary key (`internal/infrastructure/db/postgres/contact.go:12`). A copy
-   therefore needs a new ID.
-2. After a transfer the domain refers to the losing registrar's contacts. The
-   gaining registrar gets 2201 on `<contact:info>` and `<contact:update>`,
-   and can only set contacts of its own (`checkContacts`,
-   `internal/application/services/epp_domain_objects.go:514`). The approval's
-   poll message tells it to replace them
-   (`pkg/domain/entities/pollMessage.go:49`).
-3. Until it does, the losing registrar can still update the contact
-   (`EPPContactService.Update`, `epp_contact_service.go:183`, is scoped to
-   the contact's sponsor), and RDAP reads that contact for the domain's
-   response (`RDAPService.Domain`). So the registrar that lost the domain
-   decides what is published for it, and the registrar that holds it cannot
-   read or correct it.
-4. The losing registrar cannot delete the contact while the domain refers to
-   it (`ErrEPPContactLinked`, `epp_contact_service.go:296`). It holds data on
-   a customer it lost for as long as the gaining registrar does nothing.
-5. Which roles a domain must, may and may not have is the phase's
-   `ContactDataPolicy` (`pkg/domain/entities/contactDataPolicy.go`). The
-   default makes registrant and technical mandatory, administrative and
-   billing optional. A transfer is governed by the GA phase (ADR 0024).
-6. `<contact:transfer>` (RFC 5733 §3.2.4) is not implemented: the dispatcher
-   binds `transfer` for domains only (`internal/interface/epp/dispatch.go`).
-
-#### The options
-
-| | C1: stay, the gaining registrar replaces them (today) | C2: copy to the gaining registrar (recommended, limited) | C3: move to the gaining registrar |
-|---|---|---|---|
-| Tenancy | The domain refers to another tenant's contacts. Its sponsor cannot read them; the old sponsor can still change them (fact 3) | A domain's contacts are its sponsor's. The losing registrar's contact is unlinked and it can delete it | Breaks the losing registrar's other domains that use the same contact |
-| RFC 5731 and 5733 | Conforms. A domain transfer says nothing about contacts | Conforms. The copies are new objects | RFC 5733 moves a contact by `<contact:transfer>` with the contact's own authorization, not as a side effect |
-| Personal data | Nothing crosses tenants. The losing registrar keeps the record (fact 4) | The registry gives the gaining registrar what it holds about the registrant who chose that registrar. One more copy exists until the losing registrar deletes its own | As C2, with no copy left behind |
-| RDAP | Publishes what the losing registrar last wrote | Publishes what the sponsor can correct | As C2 |
-| Code | None | A plan in the domain layer, the copy in the approval transaction, ID minting, poll text, tests, docs | Not sized |
-
-#### The proposal (C2, limited)
-
-1. On approval, the gaining registrar gets a copy of each distinct contact
-   the domain refers to **in a role the TLD's current GA contact policy makes
-   mandatory**. The domain is pointed at the copies. Every other role is
-   cleared. A contact in two mandatory roles is copied once.
-2. A copy has a registry-minted ID (fact 1), the postal and disclosure data,
-   and no authorization information and no client statuses. Nothing links it
-   back to the contact it came from.
-3. The losing registrar's contacts are not changed. The domain no longer
+1. A contact the domain has **in a role the phase's `ContactDataPolicy` makes
+   mandatory** is copied to the gaining registrar, and the domain refers to
+   the copy. A contact in two mandatory roles is copied once.
+2. **Every other role is cleared**, optional or prohibited.
+3. A mandatory role the domain has no contact in stays empty. A transfer is
+   never refused because of the contacts it finds.
+4. The losing registrar's contacts are not changed. The domain no longer
    refers to them, so the losing registrar can delete them.
-4. The gaining registrar's poll message names the new contact IDs and says
-   which roles were cleared, in place of today's instruction to replace the
-   contacts.
-5. The decision is one function in the domain layer, as
-   `entities.PlanTransferHosts` is for hosts, and the Postgres and in-memory
-   stores both write what it decides, inside the approval's transaction.
 
-After a transfer the domain then satisfies the phase's contact policy with
-objects its sponsor can read and correct, and no more personal data crosses
-than the TLD requires a domain to have.
+**What a copy is** (`entities.Contact.TransferCopy`). The source's postal
+data, voice, fax, email and disclosure preferences as the approval finds
+them, sponsored and created by the gaining registrar at the approval. Its
+own:
 
-This is where the proposal does not copy or move everything:
+- **ID**: `RY-` and the copy's ROID number in base 36
+  (`entities.NewTransferContactID`). A contact ID is unique across the
+  registry, so the copy cannot keep the source's. If a registrar already
+  holds that ID, the approval is not written and is planned again under
+  another.
+- **Authorization code**: a new one the registry generates, never the
+  source's. A contact cannot be updated without a valid code, so the copy
+  cannot have none.
+- **Statuses**: the registry's own prohibitions on the source are kept. No
+  client status, and nothing refers back to the source.
 
-- **Not move.** A contact is commonly used by many domains. Moving it leaves
-  the losing registrar's other domains referring to the gaining registrar's
-  object, which is the cross-tenant link the amendment of 2026-12-24 removed
-  for hosts.
+The copies are written in the approval's transaction, before the domain's
+row. The Postgres repository and the in-memory store both write what the
+plan decides. The gaining registrar's poll message names each copy by role
+and the roles cleared; the losing registrar's message says nothing of them.
+
+**What was not chosen.**
+
+| | Stay, the gaining registrar replaces them (2026-10-22) | Copy the mandatory roles (chosen) | Move to the gaining registrar |
+|---|---|---|---|
+| Tenancy | The domain refers to another tenant's contacts | A domain's contacts are its sponsor's | Breaks the losing registrar's other domains that use the same contact |
+| RFC 5731 and 5733 | Conforms: a domain transfer says nothing about contacts | Conforms: the copies are new objects | RFC 5733 moves a contact by `<contact:transfer>` with the contact's own authorization, not as a side effect |
+| Personal data | Nothing crosses tenants; the losing registrar keeps the record | The registry gives the gaining registrar what it holds about the registrant who chose that registrar | As the copy, with none left behind |
+| RDAP | Publishes what the losing registrar last wrote | Publishes what the sponsor can correct | As the copy |
+
+- **Not moved.** A contact is commonly used by many domains. Moving it
+  leaves the losing registrar's other domains referring to the gaining
+  registrar's object.
 - **Not every role.** The registry cannot tell a registrant's own data from
   a handle the losing registrar or its reseller put on the domain: its
   support desk as the technical contact, its billing handle, its privacy
-  service. Copying those makes the gaining registrar the sponsor of a record
-  that describes its competitor. Limiting the copy to mandatory roles does
-  not remove that, since a mandatory technical contact can be such a handle,
-  but it bounds it to what the domain cannot be without.
-- **The earlier objection stands in part.** The 2026-10-22 text rejected
-  copying because it duplicates registrant data. C2 does make one more copy
-  than exists today. Against that, C1 leaves the losing registrar's record
-  linked and published indefinitely, and the gaining registrar adds its own
-  anyway when it replaces it. The count ends the same; what differs is who
-  can correct the published record in between.
+  service. Limiting the copy to mandatory roles does not remove that, since
+  a mandatory technical contact can be such a handle, but it bounds it to
+  what the domain cannot be without.
+- **The objection of 2026-10-22 stands in part.** Copying does make one more
+  record of the registrant. Against that, the old rule left the losing
+  registrar's record linked and published indefinitely, and the gaining
+  registrar added its own anyway.
 
-#### Open, for the owner
+**A TLD that must not hand contact data to the gaining registrar** makes the
+contact roles optional or prohibited in its GA phase. Nothing is then
+copied: the roles are cleared and the gaining registrar sets its own.
 
-- **On what basis the registry hands a registrant's data to the gaining
-  registrar.** The transfer code is the registrant's instruction to move the
-  registration, and the 2026-10-22 amendment treats it as consent for a
-  limited view of the domain. It has not been treated as consent to disclose
-  contact data. A TLD that must not disclose it can make the contact roles
-  optional or prohibited, and then nothing is copied. If that is not enough,
-  the fallback is C1 with facts 3 and 4 fixed another way: on approval,
-  clear every role the policy does not make mandatory, and let the losing
-  registrar delete a contact only a transferred-away domain refers to.
-- **The format of a minted contact ID.** It must fit `ClIDType` (3 to 16
-  characters), must not collide with an ID a registrar may choose, and should
-  be recognisable as the registry's.
-- **Domains already transferred.** They keep the losing registrar's contacts.
-  Nothing here repairs them.
+**Left open.**
+
+- Domains transferred before this keep the losing registrar's contacts.
+  Nothing repairs them.
+- A registrar may create a contact whose ID begins with `RY-`. Nothing
+  reserves the prefix; a clash only makes an approval plan again.
+- No `contact.created` event is published for a copy; the
+  `domain.transferred` event carries the domain as written, with the new
+  IDs.
+- `<contact:transfer>` (RFC 5733 §3.2.4) is still not implemented.
 
 ## Action Items
 
@@ -562,3 +544,6 @@ This is where the proposal does not copy or move everything:
 6. [ ] One host model, left open: a check for cross-sponsor links and
        addresses that earlier transfers left in a live database; cleanup of
        hosts no domain uses.
+7. [x] Contacts on a transfer (amendment of 2026-12-25): copy the contacts in
+       mandatory roles to the gaining registrar, clear the others. Done:
+       `entities.Domain.PlanTransferContacts`, `entities.Contact.TransferCopy`.
