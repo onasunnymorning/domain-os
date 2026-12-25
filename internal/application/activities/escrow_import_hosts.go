@@ -237,11 +237,9 @@ func conformStagedHosts(ctx context.Context, db *sql.DB, tld string) (hostConfor
 		WHERE NOT EXISTS (SELECT 1 FROM hosts h WHERE h.name = t.name AND h.clid = t.clid)`); err != nil {
 		return res, err
 	}
-	// The registry's own rule, held here too: a registrar has one host of a
-	// name.
-	if _, err := tx.ExecContext(ctx, `CREATE UNIQUE INDEX IF NOT EXISTS idx_staged_hosts_unique_name_clid ON hosts(name, clid)`); err != nil {
-		return res, fmt.Errorf("conform staged hosts: a registrar has two hosts of one name: %w", err)
-	}
+	// A deposit can hold two objects of one name for one registrar: two of
+	// its registrars mapped to one here, each with its own host. That is left
+	// as it is; the importer keeps one host for a name and registrar.
 	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM hosts`).Scan(&res.After); err != nil {
 		return res, fmt.Errorf("conform staged hosts: count hosts: %w", err)
 	}

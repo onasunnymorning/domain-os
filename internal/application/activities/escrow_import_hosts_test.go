@@ -126,8 +126,6 @@ func TestBuildStagedDatabase_HostsArePerRegistrar(t *testing.T) {
 	var duplicates int
 	require.NoError(t, db.QueryRow(`SELECT COUNT(*) FROM (SELECT 1 FROM hosts GROUP BY name, clid HAVING COUNT(*) > 1)`).Scan(&duplicates))
 	assert.Zero(t, duplicates)
-	_, err := db.Exec(`INSERT INTO hosts (name, clid) VALUES ('ns.shared.test', 'rar-one')`)
-	require.Error(t, err, "the staged hosts are unique on (name, clid)")
 
 	// No link joins a domain to another registrar's host.
 	var cross int
@@ -168,6 +166,21 @@ func TestConformStagedHosts_NeedsTheTLD(t *testing.T) {
 // before staging (autoFixHostOnlyRegistrars). Each user keeps its own; the
 // superordinate domain's sponsor, when it is not among them, is given one of
 // the objects, and the registrar that lost it gets a copy back.
+// Two registrars of the deposit can be mapped to one registrar here, each
+// with its own host of a name. The importer keeps one host for a name and
+// registrar, so staging must not refuse the deposit.
+func TestConformStagedHosts_TwoObjectsOfOneNameAndRegistrar(t *testing.T) {
+	db := stagedSharedHosts(t)
+	_, err := db.Exec(`INSERT INTO hosts SELECT * FROM hosts WHERE name = 'ns.own.test' LIMIT 1`)
+	require.NoError(t, err)
+
+	res, err := conformStagedHosts(context.Background(), db, "example")
+	require.NoError(t, err)
+	assert.Zero(t, res.Created)
+	assert.Zero(t, res.Responsored)
+	assert.Equal(t, res.InDeposit, res.After)
+}
+
 func TestConformStagedHosts_InternalHostHeldByItsUsersOnly(t *testing.T) {
 	dir := t.TempDir()
 	db, err := sql.Open("sqlite", filepath.Join(dir, "staged.db"))
