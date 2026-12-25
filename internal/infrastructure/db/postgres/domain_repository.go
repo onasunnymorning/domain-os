@@ -102,8 +102,10 @@ func (dr *DomainRepository) Create(ctx context.Context, d *entities.Domain) (*en
 				return err
 			}
 		}
-		// Read back in the transaction: the hosts as this create left them.
-		return tx.Preload("Hosts").Preload("DSRecords", orderDS).First(stored, dbDomain.RoID).Error
+		// Read back in the transaction: the hosts as this create left them,
+		// with their addresses, as the caller gave them and as the
+		// domain.registered event records them.
+		return tx.Preload("Hosts.Addresses").Preload("DSRecords", orderDS).First(stored, dbDomain.RoID).Error
 	})
 	switch {
 	case errors.Is(err, errNotWritten):

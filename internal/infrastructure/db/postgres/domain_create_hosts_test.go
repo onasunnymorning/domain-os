@@ -3,6 +3,7 @@ package postgres
 import (
 	"context"
 	"fmt"
+	"net/netip"
 	"time"
 
 	"github.com/onasunnymorning/domain-os/pkg/domain/entities"
@@ -79,11 +80,16 @@ func (s *DomainSuite) otherRegistrar() string {
 
 func (s *DomainSuite) TestCreate_LinksHostsAsChecked() {
 	f := s.createFixture(1)
+	addr := netip.MustParseAddr("192.0.2.53")
+	_, err := NewGormHostAddressRepository(s.db).CreateHostAddress(context.Background(), f.id, &addr)
+	s.Require().NoError(err)
+	s.T().Cleanup(func() { s.db.Exec("DELETE FROM host_addresses WHERE host_ro_id = ?", f.id) })
 	created, err := f.repo.Create(context.Background(), f.dom)
 	s.Require().NoError(err)
 	s.Require().Len(created.Hosts, 1)
 	s.Equal(f.host.RoID, created.Hosts[0].RoID)
 	s.True(created.Hosts[0].Status.Linked, "the stored flag, read back")
+	s.Equal([]netip.Addr{addr}, created.Hosts[0].Addresses, "returned with its addresses, as the event records it")
 
 	var stored Host
 	s.Require().NoError(s.db.First(&stored, f.id).Error)
