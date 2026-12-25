@@ -26,9 +26,19 @@ interface EditorialTableProps<Row> {
   loading?: boolean;
   /** Shown in place of rows when there are none. */
   empty?: ReactNode;
+  /**
+   * Keeps the column headers in view on a wide screen, under the lines a
+   * PinnedRegion holds. A narrow screen scrolls the table sideways instead,
+   * and a box that scrolls cannot also pin its header to the window.
+   */
+  pinnedHeader?: boolean;
 }
 
 const fromClass = { md: 'hidden md:table-cell', lg: 'hidden lg:table-cell', xl: 'hidden xl:table-cell' };
+
+const PINNED_HEADER =
+  'shadow-[inset_0_-1px_0_var(--border)] lg:sticky lg:top-(--pinned-height,0px) lg:z-10 lg:pt-2 ' +
+  'lg:group-data-[stuck=true]/pinned:bg-background/55 lg:group-data-[stuck=true]/pinned:backdrop-blur-xl';
 
 /**
  * A table with no outer box: small uppercase headers, a hairline between
@@ -43,16 +53,19 @@ export function EditorialTable<Row>({
   onRowClick,
   loading,
   empty,
+  pinnedHeader,
 }: EditorialTableProps<Row>) {
   const cellClass = (c: EditorialColumn<Row>) =>
     cn(c.from && fromClass[c.from], c.numeric && 'text-right font-mono tabular-nums', c.className);
 
   return (
-    <div className="w-full overflow-x-auto">
+    <div className={cn('w-full overflow-x-auto', pinnedHeader && 'lg:overflow-visible')}>
       <table className="w-full border-collapse text-sm">
         <caption className="sr-only">{caption}</caption>
         <thead>
-          <tr className="border-b border-border">
+          {/* A pinned header draws its own rule: a row's border stays behind
+              when its cells are pinned. */}
+          <tr className={cn(!pinnedHeader && 'border-b border-border')}>
             {columns.map((c) => (
               <th
                 key={c.id}
@@ -61,7 +74,8 @@ export function EditorialTable<Row>({
                   'px-3 pb-2 text-left text-[11px] font-semibold uppercase tracking-wider text-muted-foreground first:pl-0 last:pr-0',
                   cellClass(c),
                   // Headers are never monospaced, even over figures.
-                  'font-sans'
+                  'font-sans',
+                  pinnedHeader && PINNED_HEADER
                 )}
               >
                 {c.header}
