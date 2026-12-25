@@ -1,6 +1,8 @@
 package epp
 
 import (
+	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -202,10 +204,32 @@ func TestDomainTransferApprove(t *testing.T) {
 		assert.Equal(t, entities.ClIDType("registrar2"), linkedHost(t, reg, "app.test", "ns.other.test").ClID)
 		assert.Equal(t, entities.ClIDType("registrar2"), linkedHost(t, reg, "app.test", "ns1.registrar1.net").ClID)
 	})
-	t.Run("the gaining registrar is told to replace the contacts; the losing registrar is not told what it did", func(t *testing.T) {
+	t.Run("contacts: the mandatory roles are copies the gaining registrar holds (ADR 0006, amended 2026-12-25)", func(t *testing.T) {
+		registrant, tech := text(info, "//infData/registrant"), text(info, `//infData/contact[@type='tech']`)
+		for _, id := range []string{registrant, tech} {
+			assert.True(t, strings.HasPrefix(id, entities.TransferContactIDPrefix), "a registry-minted ID, got %s", id)
+			own := gaining.roundTrip(contactInfoXML(id))
+			requireCode(t, own, "1000")
+			requireValidResponse(t, own)
+			assert.Equal(t, "registrar2", text(own, "//infData/clID"))
+			requireCode(t, losing.roundTrip(contactInfoXML(id)), "2201")
+			// It can be changed like any contact of its own: its
+			// authorization code is valid, and not the source's.
+			requireCode(t, gaining.roundTrip(contactUpdateXML(id, `<contact:chg><contact:voice>+1.7035555555</contact:voice></contact:chg>`)), "1000")
+		}
+		assert.NotEqual(t, registrant, tech, "two contacts, two copies")
+		source, made := reg.Contact("registrar1-c1"), reg.Contact(registrant)
+		require.NotNil(t, source, "the losing registrar's contact stays")
+		assert.Equal(t, entities.ClIDType(testRegistrar), source.ClID)
+		assert.Equal(t, source.Email, made.Email)
+		assert.NotEqual(t, source.AuthInfo, made.AuthInfo)
+		requireCode(t, losing.roundTrip(contactInfoXML("registrar1-c1")), "1000")
+		requireCode(t, gaining.roundTrip(contactInfoXML("registrar1-c1")), "2201")
+	})
+	t.Run("the gaining registrar is told which contacts it now holds; the losing registrar is not told what it did", func(t *testing.T) {
 		resp := gaining.roundTrip(pollReqXML())
 		requireCode(t, resp, "1301")
-		assert.Contains(t, text(resp, "//response/msgQ/msg"), "replace them with your own")
+		assert.Contains(t, text(resp, "//response/msgQ/msg"), "contacts copied to you: registrant "+text(info, "//infData/registrant"))
 		assert.Equal(t, "clientApproved", text(resp, "//resData/trnData/trStatus"))
 		mine := losing.roundTrip(pollReqXML())
 		assert.Equal(t, "1", mine.FindElement("//response/msgQ").SelectAttrValue("count", ""))
@@ -271,6 +295,55 @@ func TestDomainTransferRejectAndCancel(t *testing.T) {
 		assert.Equal(t, entities.PollMsgTransferCancelled, text(msg, "//response/msgQ/msg"))
 		requireCode(t, gaining.roundTrip(transferXML("cancel", "rej.test", "")), "2301")
 	})
+}
+
+// The losing registrar's poll message names its hosts that lost their
+// addresses to the transfer, when the registry approved it
+// (entities.AddTransferHostNote; ADR 0006, one host model). The same text as
+// over Postgres (services.TestTransferHostNoteOverPostgres).
+func TestPollNamesHostsThatLostAddresses(t *testing.T) {
+	creds, losing, gaining := transferServer(t)
+	reg := creds.domains.registry
+	ctx := context.Background()
+	// ns1.moving.test is used by moving.test and kept.test: the losing
+	// registrar keeps the object for kept.test, without its address.
+	// ns2.moving.test is used by moving.test alone: it moves.
+	for _, name := range []string{"moving.test", "kept.test", "plain.test"} {
+		requireCode(t, losing.roundTrip(createXML(name, createOpts{pw: testTransferCode})), "1000")
+	}
+	for _, h := range []string{"ns1.moving.test", "ns2.moving.test"} {
+		requireCode(t, losing.roundTrip(hostCreateXML(h, addrXML("v4", testV4))), "1000")
+	}
+	requireCode(t, losing.roundTrip(domainUpdateXML("moving.test", `<domain:add><domain:ns><domain:hostObj>ns1.moving.test</domain:hostObj><domain:hostObj>ns2.moving.test</domain:hostObj></domain:ns></domain:add>`, "")), "1000")
+	requireCode(t, losing.roundTrip(domainUpdateXML("kept.test", `<domain:add><domain:ns><domain:hostObj>ns1.moving.test</domain:hostObj></domain:ns></domain:add>`, "")), "1000")
+
+	// The registry approves, as the TransferApprovalLoop does when the
+	// losing registrar has not answered.
+	registryApproves := func(name string) {
+		t.Helper()
+		requireCode(t, gaining.roundTrip(transferXML("request", name, pwXML(testTransferCode))), "1001")
+		drain(t, losing)
+		drain(t, gaining)
+		dom, err := reg.Domains().GetDomainByName(ctx, name, true)
+		require.NoError(t, err)
+		tr, err := reg.Transfers().LatestTransfer(ctx, dom.RoID)
+		require.NoError(t, err)
+		_, _, err = reg.ResolveTransferAsRead(ctx, dom, tr, entities.TransferStatusServerApproved, "")
+		require.NoError(t, err)
+	}
+
+	registryApproves("moving.test")
+	resp := losing.roundTrip(pollReqXML())
+	requireCode(t, resp, "1301")
+	requireValidResponse(t, resp)
+	assert.Equal(t, entities.PollMsgTransferServerApproved+"; addresses removed from your hosts: ns1.moving.test", text(resp, "//response/msgQ/msg"))
+	assert.Equal(t, "serverApproved", text(resp, "//resData/trnData/trStatus"))
+	assert.Empty(t, reg.Host("ns1.moving.test", testRegistrar).Addresses, "the host it kept holds none")
+	assert.NotContains(t, text(gaining.roundTrip(pollReqXML()), "//response/msgQ/msg"), "addresses removed")
+
+	drain(t, losing)
+	registryApproves("plain.test")
+	assert.Equal(t, entities.PollMsgTransferServerApproved, text(losing.roundTrip(pollReqXML()), "//response/msgQ/msg"), "no host lost an address: the approval alone")
 }
 
 func TestPoll(t *testing.T) {

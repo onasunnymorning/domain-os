@@ -1,6 +1,7 @@
 package entities
 
 import (
+	"fmt"
 	"testing"
 	"time"
 
@@ -192,23 +193,103 @@ func TestNewTransferPollMessages(t *testing.T) {
 	tr, err := transferTestDomain(t, now).RequestTransfer("gaining", transferTestCode, 1, transferTestPhase(), now)
 	require.NoError(t, err)
 
-	msgs := NewTransferPollMessages(tr, "gaining", now)
+	msgs := NewTransferPollMessages(tr, "gaining", now, nil)
 	require.Len(t, msgs, 1, "the requester is answered; the losing registrar is told")
 	assert.Equal(t, ClIDType("losing"), msgs[0].ClID)
 	assert.Equal(t, PollMsgTransferRequested, msgs[0].Message)
 
 	require.NoError(t, tr.Resolve(TransferStatusClientApproved, "losing", now))
-	msgs = NewTransferPollMessages(tr, "losing", now)
+	contacts := &TransferContactPlan{
+		Copies:  []TransferContact{{From: "old", ID: "RY-1", Roles: []string{TransferContactRoleRegistrant, TransferContactRoleTech}}},
+		Cleared: []string{TransferContactRoleAdmin},
+	}
+	msgs = NewTransferPollMessages(tr, "losing", now, contacts)
 	require.Len(t, msgs, 1)
 	assert.Equal(t, ClIDType("gaining"), msgs[0].ClID)
-	assert.Contains(t, msgs[0].Message, "replace them with your own", "the gaining registrar is told to replace the contacts")
+	assert.Equal(t, PollMsgTransferApproved+"; contacts copied to you: registrant and tech RY-1; contact roles cleared: admin", msgs[0].Message,
+		"the gaining registrar is told which contacts it now holds")
 
-	msgs = NewTransferPollMessages(tr, "", now)
+	msgs = NewTransferPollMessages(tr, "", now, contacts)
 	require.Len(t, msgs, 2, "when the registry acts, both registrars are told")
+	assert.Equal(t, ClIDType("losing"), msgs[0].ClID)
+	assert.Equal(t, PollMsgTransferApproved, msgs[0].Message, "the losing registrar is not told the gaining registrar's contact IDs")
 
 	snapshot := msgs[0].Transfer
 	tr.Status = TransferStatusClientRejected
 	assert.Equal(t, TransferStatusClientApproved, snapshot.Status, "a message keeps the transfer as it stood")
+}
+
+func TestTransferHostPollNote(t *testing.T) {
+	assert.Empty(t, TransferHostPollNote(nil), "no host lost an address: nothing to say")
+	assert.Equal(t, "; addresses removed from your hosts: ns1.b.example, ns3.b.example",
+		TransferHostPollNote([]DomainName{"ns3.b.example", "ns1.b.example"}), "sorted, whatever order the store found them in")
+
+	many := make([]DomainName, 0, maxHostsInTransferNote+3)
+	for i := range maxHostsInTransferNote + 3 {
+		many = append(many, DomainName(fmt.Sprintf("ns%02d.b.example", i)))
+	}
+	note := TransferHostPollNote(many)
+	assert.Contains(t, note, fmt.Sprintf("ns%02d.b.example and 3 more", maxHostsInTransferNote-1), "past the limit the rest are counted")
+	assert.NotContains(t, note, fmt.Sprintf("ns%02d.b.example", maxHostsInTransferNote))
+}
+
+func TestAddTransferHostNote(t *testing.T) {
+	now := time.Now().UTC()
+	stripped := []DomainName{"ns1.example.test"}
+	const note = "; addresses removed from your hosts: ns1.example.test"
+	pending := func(t *testing.T) *DomainTransfer {
+		t.Helper()
+		tr, err := transferTestDomain(t, now).RequestTransfer("gaining", transferTestCode, 1, transferTestPhase(), now)
+		require.NoError(t, err)
+		return tr
+	}
+	contacts := &TransferContactPlan{Copies: []TransferContact{{From: "old", ID: "RY-1", Roles: []string{TransferContactRoleRegistrant}}}}
+
+	t.Run("approved by the registry: the losing registrar is told, the gaining registrar's message is unchanged", func(t *testing.T) {
+		tr := pending(t)
+		require.NoError(t, tr.Resolve(TransferStatusServerApproved, "", now))
+		msgs := NewTransferPollMessages(tr, "", now, contacts)
+		require.Len(t, msgs, 2)
+		gaining := msgs[1].Message
+		AddTransferHostNote(msgs, tr, stripped)
+		assert.Equal(t, ClIDType("losing"), msgs[0].ClID)
+		assert.Equal(t, PollMsgTransferServerApproved+note, msgs[0].Message)
+		assert.Equal(t, ClIDType("gaining"), msgs[1].ClID)
+		assert.Equal(t, gaining, msgs[1].Message)
+	})
+	t.Run("no host lost an address: no message changes", func(t *testing.T) {
+		tr := pending(t)
+		require.NoError(t, tr.Resolve(TransferStatusServerApproved, "", now))
+		msgs := NewTransferPollMessages(tr, "", now, nil)
+		AddTransferHostNote(msgs, tr, nil)
+		assert.Equal(t, PollMsgTransferServerApproved, msgs[0].Message)
+		assert.Equal(t, PollMsgTransferServerApproved, msgs[1].Message)
+	})
+	t.Run("approved by the losing registrar: it has no message, and gets none", func(t *testing.T) {
+		tr := pending(t)
+		require.NoError(t, tr.Resolve(TransferStatusClientApproved, "losing", now))
+		msgs := NewTransferPollMessages(tr, "losing", now, nil)
+		AddTransferHostNote(msgs, tr, stripped)
+		require.Len(t, msgs, 1)
+		assert.Equal(t, ClIDType("gaining"), msgs[0].ClID)
+		assert.Equal(t, PollMsgTransferApproved, msgs[0].Message)
+	})
+	t.Run("a transfer that was not approved moves no host", func(t *testing.T) {
+		tr := pending(t)
+		require.NoError(t, tr.Resolve(TransferStatusServerCancelled, "", now))
+		msgs := NewTransferPollMessages(tr, "", now, nil)
+		AddTransferHostNote(msgs, tr, stripped)
+		for _, m := range msgs {
+			assert.Equal(t, PollMsgTransferServerCancelled, m.Message)
+		}
+	})
+	t.Run("a message about something else in the same write is left alone", func(t *testing.T) {
+		tr := pending(t)
+		require.NoError(t, tr.Resolve(TransferStatusServerApproved, "", now))
+		other := &PollMessage{ClID: "losing", Message: "something else"}
+		AddTransferHostNote([]*PollMessage{other}, tr, stripped)
+		assert.Equal(t, "something else", other.Message)
+	})
 }
 
 func TestPlanTransferHosts(t *testing.T) {

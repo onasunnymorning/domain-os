@@ -9,7 +9,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/miekg/dns"
 	"github.com/onasunnymorning/domain-os/pkg/domain/entities"
 	"github.com/onasunnymorning/domain-os/pkg/domain/queries"
@@ -32,18 +31,91 @@ func NewDomainRepository(db *gorm.DB, repository entities.RepositoryID) *DomainR
 // orderDS keeps a domain's DS records in the order they were written.
 func orderDS(db *gorm.DB) *gorm.DB { return db.Order("domain_ds_records.id") }
 
-// Create creates a new domain in the database, with its DS records
+// Create stores a new domain with its DS records and its nameservers, in
+// one transaction, and returns it as stored.
+//
+// d.Hosts are host objects the caller read and checked: each is linked only
+// if it is still as it was checked, its version (UpdatedAt) and its sponsor.
+// The hosts are locked in ROID order after the domain's row is written, the
+// order every domain and host write takes them in (UpdateDomainIfUnchanged),
+// so the check cannot pass a host that another command is changing: an
+// approved transfer that takes a host with its domain (ADR 0006, one host
+// model) either commits first, and the create is refused, or finds the new
+// link when it gets the lock, and leaves the host with its sponsor. A host
+// changed or deleted since it was checked is ErrDomainChanged and nothing
+// is written: the command is to be checked again, as an update is. The
+// hosts' linked and in-bailiwick flags are recomputed and their versions
+// advanced, as an update does.
+//
+// A name already registered is ErrDomainAlreadyExists.
 func (dr *DomainRepository) Create(ctx context.Context, d *entities.Domain) (*entities.Domain, error) {
 	dbDomain := ToDBDomain(d)
-	err := dbFrom(ctx, dr.db).Create(dbDomain).Error
-	if err != nil {
-		var perr *pgconn.PgError
-		if errors.As(err, &perr) && perr.Code == "23505" {
-			return nil, entities.ErrDomainAlreadyExists
+	type checkedHost struct {
+		version time.Time
+		sponsor string
+	}
+	checked := map[int64]checkedHost{}
+	hostIDs := make([]int64, 0, len(d.Hosts))
+	for _, h := range d.Hosts {
+		id, err := h.RoID.Int64()
+		if err != nil {
+			return nil, err
 		}
+		if _, twice := checked[id]; twice {
+			continue
+		}
+		hostIDs = append(hostIDs, id)
+		// To the microsecond, as a version is stored: a host just created
+		// is returned with the clock's nanoseconds.
+		checked[id] = checkedHost{version: h.UpdatedAt.Truncate(time.Microsecond), sponsor: h.ClID.String()}
+	}
+	stored := &Domain{}
+	err := dbFrom(ctx, dr.db).Transaction(func(tx *gorm.DB) error {
+		// The host rows are not this write's to make or change: only the
+		// links are.
+		if err := tx.Omit("Hosts").Create(dbDomain).Error; err != nil {
+			return err
+		}
+		if len(hostIDs) > 0 {
+			var locked []struct {
+				RoID      int64
+				ClID      string
+				UpdatedAt time.Time
+			}
+			if err := tx.Raw("SELECT ro_id, cl_id, updated_at FROM hosts WHERE ro_id IN ? ORDER BY ro_id FOR UPDATE", hostIDs).Scan(&locked).Error; err != nil {
+				return err
+			}
+			if len(locked) != len(hostIDs) {
+				return errNotWritten // one was deleted since it was checked
+			}
+			for _, l := range locked {
+				if c := checked[l.RoID]; !l.UpdatedAt.Equal(c.version) || l.ClID != c.sponsor {
+					return errNotWritten // the host changed since it was checked
+				}
+			}
+			for _, id := range hostIDs {
+				if err := tx.Exec("INSERT INTO domain_hosts (domain_ro_id, host_ro_id) VALUES (?, ?)", dbDomain.RoID, id).Error; err != nil {
+					return err
+				}
+			}
+			if err := recomputeHostLinks(tx, hostIDs, time.Now().UTC()); err != nil {
+				return err
+			}
+		}
+		// Read back in the transaction: the hosts as this create left them,
+		// with their addresses, as the caller gave them and as the
+		// domain.registered event records them.
+		return tx.Preload("Hosts.Addresses").Preload("DSRecords", orderDS).First(stored, dbDomain.RoID).Error
+	})
+	switch {
+	case errors.Is(err, errNotWritten):
+		return nil, entities.ErrDomainChanged
+	case isUniqueViolation(err):
+		return nil, entities.ErrDomainAlreadyExists
+	case err != nil:
 		return nil, err
 	}
-	return ToDomain(dbDomain, dr.repository), nil
+	return ToDomain(stored, dr.repository), nil
 }
 
 // Bulk Create Creates multiple domains in the repository, useful when importing data. Does not persist Hosts if present
@@ -439,9 +511,17 @@ func (dr *DomainRepository) AddHostToDomain(ctx context.Context, domRoID int64, 
 	return dbFrom(ctx, dr.db).Model(&Domain{RoID: domRoID}).Association("Hosts").Append(&Host{RoID: hostRoid})
 }
 
-// RemoveHostFromDomain removes a domain_hosts association from the database
+// RemoveHostFromDomain removes a domain_hosts association from the
+// database, and recomputes the host's linked and in-bailiwick flags from the
+// links that are left: a create or an update stored them when it linked the
+// host, and a purge removes the domain's links through here.
 func (dr *DomainRepository) RemoveHostFromDomain(ctx context.Context, domRoID int64, hostRoid int64) error {
-	return dbFrom(ctx, dr.db).Model(&Domain{RoID: domRoID}).Association("Hosts").Delete(&Host{RoID: hostRoid})
+	return dbFrom(ctx, dr.db).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Model(&Domain{RoID: domRoID}).Association("Hosts").Delete(&Host{RoID: hostRoid}); err != nil {
+			return err
+		}
+		return recomputeHostLinks(tx, []int64{hostRoid}, time.Now().UTC())
+	})
 }
 
 // GetHostsForDomain retrieves the hosts associated with an active domain
