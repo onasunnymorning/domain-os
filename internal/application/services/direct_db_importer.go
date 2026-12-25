@@ -1339,6 +1339,49 @@ func (s *DirectDBImporter) ReconcileHostFlags(ctx context.Context, tld string) (
 //  3. else the oldest host of that name. A source whose registrar IDs are
 //     mapped only on import (JISC) has one host a name and ends at 2 or
 //     here.
+// stagedLinkBatchQuery reads the next batch of links after the cursor
+// (domain, nameserver), with the sponsor of the staged host each ends at.
+// Its arguments are the cursor's domain, the cursor's nameserver and the
+// batch size. The cursor is compared as a pair: that is the form SQLite
+// seeks on in the index on (domain_name, nameserver); written as "domain
+// after, or same domain and nameserver after" it walks the index from the
+// start to the cursor on every batch.
+const stagedLinkBatchQuery = `
+	SELECT dn.domain_name, dn.nameserver,
+		COALESCE(
+			(SELECT TRIM(h.clid) FROM hosts h WHERE h.name = dn.nameserver AND h.clid = d.clid),
+			(SELECT MIN(TRIM(h.clid)) FROM hosts h WHERE h.name = dn.nameserver),
+			'')
+	FROM domain_nameservers dn
+	LEFT JOIN domains d ON d.name = dn.domain_name
+	WHERE (dn.domain_name, dn.nameserver) > (?, ?)
+	ORDER BY dn.domain_name, dn.nameserver LIMIT ?`
+
+// stagedLinkIndexes are the indexes stagedLinkBatchQuery needs. A staged
+// table is a copy and may carry none; the escrow staging creates the same
+// ones under the same names.
+//
+// The first two find each link's domain and host by name. The third is the
+// order the links are read in: without it every batch scans all the links,
+// looks up the domain and host of each one after the cursor and sorts them
+// to keep one batch, so linking a deposit takes time that grows with the
+// square of its size.
+var stagedLinkIndexes = []string{
+	`CREATE INDEX IF NOT EXISTS idx_staged_hosts_name_clid ON hosts(name, clid)`,
+	`CREATE INDEX IF NOT EXISTS idx_staged_domains_name ON domains(name)`,
+	`CREATE INDEX IF NOT EXISTS idx_staged_domain_nameservers_domain_ns ON domain_nameservers(domain_name, nameserver)`,
+}
+
+// indexStagedLinks creates stagedLinkIndexes on a staging database.
+func indexStagedLinks(ctx context.Context, sqliteDB *sql.DB) error {
+	for _, stmt := range stagedLinkIndexes {
+		if _, err := sqliteDB.ExecContext(ctx, stmt); err != nil {
+			return fmt.Errorf("LinkDomainHosts: index staged database: %w", err)
+		}
+	}
+	return nil
+}
+
 func (s *DirectDBImporter) LinkDomainHosts(ctx context.Context, sqliteDB *sql.DB, lastKey string, heartbeat func(processed string)) (int64, int64, error) {
 	// Links are small rows, so the linker's own default batch is larger than
 	// the importer's; a batch size set on the importer (tests) applies here too.
@@ -1357,16 +1400,8 @@ func (s *DirectDBImporter) LinkDomainHosts(ctx context.Context, sqliteDB *sql.DB
 		}
 	}
 
-	// Every batch looks each link's domain and nameserver up among the staged
-	// domains and hosts by name. A staged table is a copy and may carry no
-	// index; the escrow staging creates these two under the same names.
-	for _, stmt := range []string{
-		`CREATE INDEX IF NOT EXISTS idx_staged_hosts_name_clid ON hosts(name, clid)`,
-		`CREATE INDEX IF NOT EXISTS idx_staged_domains_name ON domains(name)`,
-	} {
-		if _, err := sqliteDB.ExecContext(ctx, stmt); err != nil {
-			return 0, 0, fmt.Errorf("LinkDomainHosts: index staged database: %w", err)
-		}
+	if err := indexStagedLinks(ctx, sqliteDB); err != nil {
+		return 0, 0, err
 	}
 
 	// One connection of the shared pool for the whole linking, so that a
@@ -1376,16 +1411,7 @@ func (s *DirectDBImporter) LinkDomainHosts(ctx context.Context, sqliteDB *sql.DB
 	defer conn.Close()
 
 	for {
-		rows, err := sqliteDB.QueryContext(ctx, `
-			SELECT dn.domain_name, dn.nameserver,
-				COALESCE(
-					(SELECT TRIM(h.clid) FROM hosts h WHERE h.name = dn.nameserver AND h.clid = d.clid),
-					(SELECT MIN(TRIM(h.clid)) FROM hosts h WHERE h.name = dn.nameserver),
-					'')
-			FROM domain_nameservers dn
-			LEFT JOIN domains d ON d.name = dn.domain_name
-			WHERE (dn.domain_name > ?) OR (dn.domain_name = ? AND dn.nameserver > ?)
-			ORDER BY dn.domain_name, dn.nameserver LIMIT ?`, lastDomain, lastDomain, lastNS, batchSize)
+		rows, err := sqliteDB.QueryContext(ctx, stagedLinkBatchQuery, lastDomain, lastNS, batchSize)
 		if err != nil {
 			return total, inserted, err
 		}

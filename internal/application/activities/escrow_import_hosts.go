@@ -113,6 +113,8 @@ func indexStagedHosts(ctx context.Context, db sqliteRunner) error {
 		`CREATE INDEX IF NOT EXISTS idx_staged_domains_name ON domains(name)`,
 		`CREATE INDEX IF NOT EXISTS idx_staged_hosts_name_clid ON hosts(name, clid)`,
 		`CREATE INDEX IF NOT EXISTS idx_staged_domain_nameservers_nameserver ON domain_nameservers(nameserver)`,
+		// The order the linker reads links in (services.stagedLinkBatchQuery).
+		`CREATE INDEX IF NOT EXISTS idx_staged_domain_nameservers_domain_ns ON domain_nameservers(domain_name, nameserver)`,
 	} {
 		if _, err := db.ExecContext(ctx, stmt); err != nil {
 			return fmt.Errorf("index staged hosts: %w", err)
