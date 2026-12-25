@@ -40,7 +40,13 @@ type RunReport struct {
 	// The postal info imported with a required field (name, city, country
 	// code) blank, because the deposit has it blank. The reason names the
 	// fields. Nothing is made up for them.
-	ContactPostalInfoBlankFields []SkippedItem `json:"contact_postal_info_blank_fields"`
+	//
+	// The list stops at MaxReportedBlankPostalInfo: in a deposit that leaves a
+	// field blank for most contacts it would otherwise hold every one of
+	// them. ContactPostalInfoBlankFieldsTotal counts them all, and the QA
+	// gate's contact_postal_info_complete check gives the count by field.
+	ContactPostalInfoBlankFields      []SkippedItem `json:"contact_postal_info_blank_fields"`
+	ContactPostalInfoBlankFieldsTotal int64         `json:"contact_postal_info_blank_fields_total"`
 	// The contacts the deposit has in transfer, imported without their
 	// pendingTransfer status: see applyDepositContactStatus.
 	DroppedContactPendingTransfers []SkippedItem `json:"dropped_contact_pending_transfers"`
@@ -77,13 +83,31 @@ func (r *RunReport) Merge(other RunReport) {
 	r.ModifiedDomains = append(r.ModifiedDomains, other.ModifiedDomains...)
 	r.SkippedDSRecords = append(r.SkippedDSRecords, other.SkippedDSRecords...)
 	r.SkippedContactPostalInfo = append(r.SkippedContactPostalInfo, other.SkippedContactPostalInfo...)
-	r.ContactPostalInfoBlankFields = append(r.ContactPostalInfoBlankFields, other.ContactPostalInfoBlankFields...)
+	r.mergeBlankPostalInfo(other)
 	r.SkippedContactStatuses = append(r.SkippedContactStatuses, other.SkippedContactStatuses...)
 	r.DroppedContactPendingTransfers = append(r.DroppedContactPendingTransfers, other.DroppedContactPendingTransfers...)
 	r.ImportedTransfers += other.ImportedTransfers
 	r.CancelledTransfers += other.CancelledTransfers
 	r.DroppedPendingTransfers = append(r.DroppedPendingTransfers, other.DroppedPendingTransfers...)
 	r.SkippedTransfers = append(r.SkippedTransfers, other.SkippedTransfers...)
+}
+
+// MaxReportedBlankPostalInfo is how many postal forms with a blank required
+// field a report lists. The rest are counted only.
+const MaxReportedBlankPostalInfo = 1000
+
+// mergeBlankPostalInfo adds other's postal forms with blank fields to r: all
+// of them to the total, and to the list until it is full. A report that has
+// a list and no total (one saved before the total existed) counts its list.
+func (r *RunReport) mergeBlankPostalInfo(other RunReport) {
+	listed := int64(len(r.ContactPostalInfoBlankFields))
+	if r.ContactPostalInfoBlankFieldsTotal < listed {
+		r.ContactPostalInfoBlankFieldsTotal = listed
+	}
+	r.ContactPostalInfoBlankFieldsTotal += max(other.ContactPostalInfoBlankFieldsTotal, int64(len(other.ContactPostalInfoBlankFields)))
+	if room := MaxReportedBlankPostalInfo - len(r.ContactPostalInfoBlankFields); room > 0 {
+		r.ContactPostalInfoBlankFields = append(r.ContactPostalInfoBlankFields, other.ContactPostalInfoBlankFields[:min(room, len(other.ContactPostalInfoBlankFields))]...)
+	}
 }
 
 // DirectDBImporter handles high-speed imports directly into Postgres

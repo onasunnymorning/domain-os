@@ -97,8 +97,8 @@ const qaRuleContactPostalInfoComplete = "contact_postal_info_complete"
 // the registrar sends a whole one. That is what the operator is told before
 // confirming, with the size of it: the check warns and does not fail the
 // gate, because the deposit cannot be made to say more. Up to 50 contact IDs
-// are sampled, and never a name or an address; the importer report lists
-// every one.
+// are sampled, and never a name or an address; the importer report counts
+// them all and lists the first services.MaxReportedBlankPostalInfo.
 func checkStagedContactPostalInfoComplete(db *sql.DB, summary map[string]int64) (QACheck, error) {
 	check := QACheck{
 		Rule:        qaRuleContactPostalInfoComplete,
@@ -150,7 +150,7 @@ func checkStagedContactPostalInfoComplete(db *sql.DB, summary map[string]int64) 
 	check.SampledItems = sample
 	check.Message = fmt.Sprintf("%d postal info record(s) of %d contact(s) lack a required field: %d have no name, %d no city, %d no country code. "+
 		"They are imported with those fields blank, and nothing is made up for them. Such a record is not valid postal info: "+
-		"the contact is shown without that form until its registrar sends a whole one. The importer report lists every one",
-		incomplete, contacts, noName, noCity, noCountry)
+		"the contact is shown without that form until its registrar sends a whole one. The importer report counts them all and lists the first %d",
+		incomplete, contacts, noName, noCity, noCountry, services.MaxReportedBlankPostalInfo)
 	return check, nil
 }
