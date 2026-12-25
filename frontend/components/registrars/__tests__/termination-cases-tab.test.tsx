@@ -46,7 +46,7 @@ describe('TerminationCasesTab', () => {
     cases([]);
     render(<TerminationCasesTab />);
     expect(screen.getByText(/No open termination cases/)).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: /bulk transfers page/ })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: /ICANN bulk transfers/ })).toHaveAttribute(
       'href',
       'https://www.icann.org/en/contracted-parties/accredited-registrars/resources/bulk-transfers',
     );
@@ -80,8 +80,10 @@ describe('TerminationCasesTab', () => {
     cases([]);
     render(<TerminationCasesTab />);
     expect(hooks.useTerminationCases).toHaveBeenLastCalledWith(false);
-    fireEvent.click(screen.getByLabelText('Include closed cases'));
+    fireEvent.click(screen.getByRole('button', { name: 'Cases shown: Open cases' }));
+    fireEvent.click(screen.getByRole('option', { name: 'All cases' }));
     expect(hooks.useTerminationCases).toHaveBeenLastCalledWith(true);
+    expect(screen.getByText('No termination cases.')).toBeInTheDocument();
   });
 
   it('records one gaining registrar for every TLD', () => {
