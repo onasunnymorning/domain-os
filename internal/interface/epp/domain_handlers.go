@@ -150,6 +150,7 @@ var refusals = []struct {
 	{entities.ErrEPPEmptyPhone, epplib.StatusParameterPolicyError},
 	{entities.ErrEPPDuplicatePostalInfo, epplib.StatusParameterPolicyError},
 	{entities.ErrEPPPostalInfoIncomplete, epplib.StatusMissingParameter},
+	{entities.ErrEPPContactWithoutPostalInfo, epplib.StatusDataManagementPolicyViolation},
 	{entities.ErrInvalidASCIIInIntAddress, epplib.StatusValueSyntaxError},
 	{entities.ErrInvalidContactPostalInfo, epplib.StatusValueSyntaxError},
 	{entities.ErrInvalidPostalLineType, epplib.StatusValueSyntaxError},

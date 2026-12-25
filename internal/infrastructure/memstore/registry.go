@@ -211,6 +211,15 @@ func (r *Registry) Contact(id string) *entities.Contact {
 	return nil
 }
 
+// EditContact changes a stored contact in place, as an import that writes
+// past the contact rules would: fn can leave it with an incomplete postal
+// address.
+func (r *Registry) EditContact(id string, fn func(*entities.Contact)) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	fn(r.contacts[id])
+}
+
 // SetContactStatus changes a contact's statuses, as the registry's operator
 // would.
 func (r *Registry) SetContactStatus(id string, fn func(*entities.ContactStatus)) {

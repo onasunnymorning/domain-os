@@ -210,6 +210,11 @@ func redactionType(role rdappolicy.Role, f rdappolicy.Field) string {
 // postalInfo is the contact's postal information, the internationalised
 // form first (RFC 5733 int is ASCII-only, so it is the form every client can
 // show).
+//
+// A contact with no postal info but an incomplete form (one stored with a
+// blank name, city or country code) is shown from that form, int first: each
+// field it has goes through the policy as any other, and a blank one is
+// absent data (ADR 0021).
 func postalInfo(c *entities.Contact) *entities.ContactPostalInfo {
 	var loc *entities.ContactPostalInfo
 	for _, pi := range c.PostalInfo {
@@ -221,7 +226,15 @@ func postalInfo(c *entities.Contact) *entities.ContactPostalInfo {
 		}
 		loc = pi
 	}
-	return loc
+	if loc != nil {
+		return loc
+	}
+	for _, pi := range c.IncompletePostalInfo {
+		if pi != nil {
+			return &pi.ContactPostalInfo
+		}
+	}
+	return nil
 }
 
 func joinStreet(a entities.Address) string {

@@ -18,6 +18,11 @@ var (
 	// ErrEPPPostalInfoIncomplete: a postal address of a type the contact
 	// does not have yet, without a name and an address.
 	ErrEPPPostalInfoIncomplete = errors.New("a new postal address needs a name and an address")
+	// ErrEPPContactWithoutPostalInfo: an info of a contact that has no
+	// valid postal address, which RFC 5733 requires an info response to
+	// carry: a contact imported with none, or with only a form whose name,
+	// city or country code is blank. Its sponsor sends one in an update.
+	ErrEPPContactWithoutPostalInfo = errors.New("the contact has no complete postal address")
 	// ErrEPPContactLinked: a delete of a contact a domain uses
 	// (RFC 5733 §3.2.2).
 	ErrEPPContactLinked = errors.New("the contact is used by a domain")

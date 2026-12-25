@@ -160,7 +160,7 @@ func (p *TransferContactPlan) PollNote() string {
 }
 
 // TransferCopy is the contact the gaining registrar gets in place of c on
-// an approved transfer: c's postal data, voice, fax, email and disclosure
+// an approved transfer: c's postal data (an incomplete form included), voice, fax, email and disclosure
 // preferences as they stand, under the identity in tc, sponsored and
 // created by gaining at now. It carries none of c's authorization
 // information, client statuses or history, and nothing refers back to c.
@@ -186,6 +186,18 @@ func (c *Contact) TransferCopy(tc TransferContact, gaining ClIDType, now time.Ti
 			info.Address = &address
 		}
 		out.PostalInfo[i] = &info
+	}
+	for i, pi := range c.IncompletePostalInfo {
+		if pi == nil {
+			continue
+		}
+		info := *pi
+		if pi.Address != nil {
+			address := *pi.Address
+			info.Address = &address
+		}
+		info.Missing = append([]string(nil), pi.Missing...)
+		out.IncompletePostalInfo[i] = &info
 	}
 	out.SetOKStatusIfNeeded()
 	return out
