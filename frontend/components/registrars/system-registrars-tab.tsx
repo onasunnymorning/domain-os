@@ -36,6 +36,7 @@ import {
 } from "@/lib/types/registrar";
 import { cn } from "@/lib/utils";
 import { RegistrarConnectionText } from "./RegistrarConnectionBadge";
+import { csvCell, dash, textAction } from "./listParts";
 import { FAMILY_FILTER_ALL, FAMILY_FILTER_NONE } from "./RegistrarSearchFilters";
 
 const PAGE_SIZE = 50;
@@ -93,16 +94,6 @@ function listParams(f: Filters): RegistrarListParams {
   return params;
 }
 
-/**
- * A CSV cell. A spreadsheet runs a cell that starts with =, +, - or @ as a
- * formula, and these values (a registrar's name, a family's) come from outside:
- * such a value is led with an apostrophe so it stays text.
- */
-function csvCell(val: string | number): string {
-  const text = typeof val === "string" && /^[=+\-@\t\r]/.test(val) ? `'${val}` : String(val);
-  return `"${text.replace(/"/g, '""')}"`;
-}
-
 function toCSV(registrars: RegistrarListItem[]): string {
   const headers = ["Client ID", "Name", "IANA ID", "Family", "Status", "Auto-renew", "Domains", "TLDs"];
   const rows = registrars.map((r) => [
@@ -120,8 +111,6 @@ function toCSV(registrars: RegistrarListItem[]): string {
     ...rows.map((row) => row.map(csvCell).join(",")),
   ].join("\n");
 }
-
-const dash = <span className="text-muted-foreground">—</span>;
 
 const STATUS_TONE: Record<string, { dot: string; text: string }> = {
   ok: { dot: "bg-primary", text: "text-foreground" },
@@ -152,9 +141,6 @@ function TLDs({ list }: { list?: string[] }) {
     </span>
   );
 }
-
-const textAction =
-  "inline-flex items-center gap-1 rounded-sm transition-colors duration-(--duration-state-change) hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50";
 
 export function SystemRegistrarsTab() {
   const [searchQuery, setSearchQuery] = useState("");

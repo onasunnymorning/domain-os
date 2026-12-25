@@ -49,11 +49,13 @@ const FAMILY_SUGGESTIONS_KEY = ["epp", "family-suggestions"] as const;
 /**
  * Hook to fetch IANA Registrars with filtering and pagination
  */
-export function useIANARegistrars(params?: IANARegistrarListParams) {
+export function useIANARegistrars(params?: IANARegistrarListParams, options?: { keepPrevious?: boolean }) {
   return useQuery({
     queryKey: ["ianaRegistrars", params],
     queryFn: () => getIANARegistrars(params),
     staleTime: 5 * 60 * 1000, // 5 minutes
+    // A paged list keeps the page on screen until the next one arrives.
+    placeholderData: options?.keepPrevious ? keepPreviousData : undefined,
   });
 }
 

@@ -42,8 +42,8 @@ export interface IANARegistrarListParams {
 export interface IANARegistrarListResponse {
   Data: IANARegistrar[];
   Meta?: {
-    Cursor: string;
-    Count: number;
+    /** Where the next page starts, as the API encodes it. */
+    PageCursor?: string;
     PageSize: number;
     NextLink?: string;
   };
