@@ -8,6 +8,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/onasunnymorning/domain-os/internal/application/services"
 )
 
 // sharedHostsBase builds a base database (ryde.db) the way a deposit from a
@@ -376,5 +378,40 @@ func TestCheckStagedHosts(t *testing.T) {
 			assert.False(t, c.Passed, rule)
 			assert.Equal(t, -1, c.AffectedCount, rule)
 		}
+	})
+}
+
+func TestHostImportChecks(t *testing.T) {
+	byRule := func(checks []VerificationCheck) map[string]VerificationCheck {
+		out := map[string]VerificationCheck{}
+		for _, c := range checks {
+			out[c.Rule] = c
+		}
+		return out
+	}
+
+	t.Run("what is stored is what was staged", func(t *testing.T) {
+		checks := hostImportChecks(services.HostImportVerification{
+			StagedHosts: 7, LinkedHosts: 7, StagedLinks: 9, StoredLinks: 9, StagedAddresses: 1, StoredAddresses: 1,
+		})
+		require.Len(t, checks, 5)
+		for _, c := range checks {
+			assert.True(t, c.Passed, c.Rule)
+		}
+	})
+
+	t.Run("every difference is reported", func(t *testing.T) {
+		checks := byRule(hostImportChecks(services.HostImportVerification{
+			StagedHosts: 7, LinkedHosts: 6, StagedLinks: 9, StoredLinks: 8, CrossSponsorLinks: 2,
+			StagedAddresses: 3, StoredAddresses: 2, AddressesUnderAnothersDomain: 1,
+		}))
+		for _, rule := range []string{"host_links", "host_links_cross_sponsor", "hosts_linked", "host_addresses_under_anothers_domain"} {
+			assert.False(t, checks[rule].Passed, rule)
+			assert.Equal(t, "error", checks[rule].Severity, rule)
+		}
+		assert.False(t, checks["host_addresses"].Passed)
+		assert.Equal(t, "warning", checks["host_addresses"].Severity)
+		assert.Equal(t, "Link count mismatch — Staged: 9, Live: 8, Delta: -1", checks["host_links"].Message)
+		assert.Equal(t, "2 link(s) join a domain to a host of another registrar", checks["host_links_cross_sponsor"].Message)
 	})
 }

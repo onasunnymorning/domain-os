@@ -167,6 +167,21 @@ func TestLinkDomainHosts_LinksEachDomainToItsSponsorsHost(t *testing.T) {
 	require.NoError(t, err)
 	require.Zero(t, flagged)
 	require.Equal(t, []string{"true"}, storedKeys(t, db, `SELECT in_bailiwick::text FROM hosts WHERE ro_id = 710006`))
+
+	// What was staged against what is stored, for the TLD. One staged link
+	// names a nameserver no host has and is not counted; c.paco is linked
+	// to the catch-all's host; rar-two's ns1.a.paco, under rar-one's
+	// domain, was given an address above.
+	v, err := imp.VerifyHostImport(ctx, staged, "paco")
+	require.NoError(t, err)
+	require.Equal(t, services.HostImportVerification{
+		StagedHosts: 8, LinkedHosts: 8,
+		StagedLinks: 8, StoredLinks: 8,
+		CrossSponsorLinks:            1,
+		StagedAddresses:              0,
+		StoredAddresses:              2,
+		AddressesUnderAnothersDomain: 1,
+	}, v)
 }
 
 // Two linkers on one shared pool, and a linker whose batches outnumber the

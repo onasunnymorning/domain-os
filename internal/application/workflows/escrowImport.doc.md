@@ -279,7 +279,7 @@ type EscrowImportResult struct {
 - **Timeout**: Start-to-close 2h, Schedule-to-close 4h, Heartbeat 5m
 - **Retry**: Max 5 attempts, backoff coefficient 2.0
 - **Best-effort**: Verification failures are informational — they do **not** fail the workflow.
-- **Description**: Post-ingestion verification. Downloads the staged DB and compares it against the live system via admin API. Runs domain count reconciliation and a 20-domain random sample spot-check. Results are uploaded as `verification-report.json`. The result's `Passed` boolean and `ReportKey` are included in the final workflow output.
+- **Description**: Post-ingestion verification. Downloads the staged DB and compares it against the live system via admin API. Runs domain count reconciliation and a 20-domain random sample spot-check. It also compares the TLD's hosts as staged with what the database holds, read from the database directly (`VerifyHostImport`): `host_links` (every staged link is stored), `host_links_cross_sponsor` (no domain is linked to another registrar's host), `hosts_linked` (every staged host is stored and used by a domain of the TLD), `host_addresses_under_anothers_domain` (no host under another registrar's domain holds addresses), all severity `error`, and `host_addresses` (the address counts agree), a `warning` because an address the importer cannot parse is left out. Hosts are per registrar, so the import stages more hosts than the deposit holds; these checks say the database came out as staged. Results are uploaded as `verification-report.json`. The result's `Passed` boolean and `ReportKey` are included in the final workflow output.
 
 ## Signals
 
