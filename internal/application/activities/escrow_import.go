@@ -2655,6 +2655,15 @@ func (a *EscrowImportActivities) QAStagedDatabase(ctx context.Context, args QASt
 		}
 	}
 
+	// --- Host names the import will refuse ---
+	{
+		check, err := checkHostNamesRefused(db, report.Summary)
+		if err != nil {
+			return QAStagedDatabaseResult{}, err
+		}
+		report.AddCheck(check)
+	}
+
 	// --- The deposit's header counts ---
 	// After the hosts check, which says how many hosts the deposit had
 	// before they were made per registrar.
