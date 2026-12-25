@@ -89,7 +89,7 @@ func TestBuildStagedDatabase_StagesDSRecords(t *testing.T) {
 	dir := t.TempDir()
 	srcPath := baseDatabaseForStaging(t, dir, false)
 	stagedPath := filepath.Join(dir, "staged-ryde.db")
-	require.NoError(t, buildStagedDatabase(srcPath, stagedPath, discardLogger{}))
+	require.NoError(t, buildStagedDatabase(context.Background(), srcPath, stagedPath, "example", discardLogger{}))
 
 	db, err := sql.Open("sqlite", stagedPath)
 	require.NoError(t, err)
@@ -126,7 +126,7 @@ func TestBuildStagedDatabase_StagesContactPostalInfo(t *testing.T) {
 	dir := t.TempDir()
 	srcPath := baseDatabaseForStaging(t, dir, false)
 	stagedPath := filepath.Join(dir, "staged-ryde.db")
-	require.NoError(t, buildStagedDatabase(srcPath, stagedPath, discardLogger{}))
+	require.NoError(t, buildStagedDatabase(context.Background(), srcPath, stagedPath, "example", discardLogger{}))
 
 	db, err := sql.Open("sqlite", stagedPath)
 	require.NoError(t, err)
@@ -155,7 +155,7 @@ func TestBuildStagedDatabase_StagesEveryTable(t *testing.T) {
 	dir := t.TempDir()
 	srcPath := baseDatabaseForStaging(t, dir, false)
 	stagedPath := filepath.Join(dir, "staged-ryde.db")
-	require.NoError(t, buildStagedDatabase(srcPath, stagedPath, discardLogger{}))
+	require.NoError(t, buildStagedDatabase(context.Background(), srcPath, stagedPath, "example", discardLogger{}))
 
 	base := tableRowCounts(t, srcPath)
 	staged := tableRowCounts(t, stagedPath)
@@ -191,7 +191,7 @@ func TestBuildStagedDatabase_NoDSRecordsTableWhenNotStaged(t *testing.T) {
 	dir := t.TempDir()
 	srcPath := baseDatabaseForStaging(t, dir, true)
 	stagedPath := filepath.Join(dir, "staged-ryde.db")
-	require.NoError(t, buildStagedDatabase(srcPath, stagedPath, discardLogger{}))
+	require.NoError(t, buildStagedDatabase(context.Background(), srcPath, stagedPath, "example", discardLogger{}))
 
 	assert.NotContains(t, tableRowCounts(t, srcPath), services.StagedDSRecordsTable)
 	assert.NotContains(t, tableRowCounts(t, stagedPath), services.StagedDSRecordsTable)
@@ -201,7 +201,7 @@ func TestCheckStagedDSRecords(t *testing.T) {
 	t.Run("the staged database has the DS records", func(t *testing.T) {
 		dir := t.TempDir()
 		stagedPath := filepath.Join(dir, "staged-ryde.db")
-		require.NoError(t, buildStagedDatabase(baseDatabaseForStaging(t, dir, false), stagedPath, discardLogger{}))
+		require.NoError(t, buildStagedDatabase(context.Background(), baseDatabaseForStaging(t, dir, false), stagedPath, "example", discardLogger{}))
 		db, err := sql.Open("sqlite", stagedPath)
 		require.NoError(t, err)
 		defer db.Close()
@@ -217,7 +217,7 @@ func TestCheckStagedDSRecords(t *testing.T) {
 	t.Run("the staged database has no DS records table", func(t *testing.T) {
 		dir := t.TempDir()
 		stagedPath := filepath.Join(dir, "staged-ryde.db")
-		require.NoError(t, buildStagedDatabase(baseDatabaseForStaging(t, dir, true), stagedPath, discardLogger{}))
+		require.NoError(t, buildStagedDatabase(context.Background(), baseDatabaseForStaging(t, dir, true), stagedPath, "example", discardLogger{}))
 		db, err := sql.Open("sqlite", stagedPath)
 		require.NoError(t, err)
 		defer db.Close()
@@ -237,7 +237,7 @@ func TestCheckStagedContactPostalInfo(t *testing.T) {
 		t.Helper()
 		dir := t.TempDir()
 		stagedPath := filepath.Join(dir, "staged-ryde.db")
-		require.NoError(t, buildStagedDatabase(baseDatabaseForStaging(t, dir, false), stagedPath, discardLogger{}))
+		require.NoError(t, buildStagedDatabase(context.Background(), baseDatabaseForStaging(t, dir, false), stagedPath, "example", discardLogger{}))
 		db, err := sql.Open("sqlite", stagedPath)
 		require.NoError(t, err)
 		t.Cleanup(func() { _ = db.Close() })
@@ -255,6 +255,41 @@ func TestCheckStagedContactPostalInfo(t *testing.T) {
 		assert.True(t, check.Passed)
 		assert.Equal(t, "The deposit holds 1 postal info record(s) for 1 contact(s); 1 contact(s) have none", check.Message)
 		assert.Equal(t, map[string]int64{"contact_postal_info": 1, "contacts_without_postal_info": 1}, summary)
+	})
+
+	t.Run("every record is complete", func(t *testing.T) {
+		summary := map[string]int64{}
+		check, err := checkStagedContactPostalInfoComplete(staged(t), summary)
+		require.NoError(t, err)
+		assert.True(t, check.Passed)
+		assert.Equal(t, map[string]int64{"contact_postal_info_incomplete": 0, "contact_postal_info_without_name": 0,
+			"contact_postal_info_without_city": 0, "contact_postal_info_without_country": 0}, summary)
+	})
+
+	// Blank fields are imported blank; the gate says how many before the
+	// operator confirms, by contact ID and never by name or address.
+	t.Run("records with a blank name, city or country code are counted", func(t *testing.T) {
+		db := staged(t)
+		for _, row := range [][]any{
+			{"c-blank-1", "int", "A Registrant", "", nil},
+			{"c-blank-1", "loc", "  ", "Exampleville", "US"},
+			{"c-blank-2", "int", "A Registrant", "", "US"},
+			{"c-whole", "int", "A Registrant", "Exampleville", "US"},
+		} {
+			_, err := db.Exec(`INSERT INTO contact_postal_info (contact_id, type, name, city, country_code) VALUES (?, ?, ?, ?, ?)`, row...)
+			require.NoError(t, err)
+		}
+
+		summary := map[string]int64{}
+		check, err := checkStagedContactPostalInfoComplete(db, summary)
+		require.NoError(t, err)
+		assert.False(t, check.Passed)
+		assert.Equal(t, "warning", check.Severity, "it does not close the gate: the deposit cannot be made to say more")
+		assert.Equal(t, 2, check.AffectedCount)
+		assert.Equal(t, []string{"c-blank-1", "c-blank-2"}, check.SampledItems)
+		assert.Equal(t, map[string]int64{"contact_postal_info_incomplete": 3, "contact_postal_info_without_name": 1,
+			"contact_postal_info_without_city": 2, "contact_postal_info_without_country": 1}, summary)
+		assert.Contains(t, check.Message, "3 postal info record(s) of 2 contact(s) lack a required field: 1 have no name, 2 no city, 1 no country code")
 	})
 
 	// A staged database built before postal info was staged, and reused.

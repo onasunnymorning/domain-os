@@ -148,7 +148,7 @@ func TestDomainTransferApprove(t *testing.T) {
 	reg := creds.domains.registry
 	// A nameserver under the domain (it goes with it), an external one
 	// (the gaining registrar gets its own), and one under another of the
-	// losing registrar's domains (it keeps its link).
+	// losing registrar's domains (its own too, without addresses).
 	requireCode(t, losing.roundTrip(createXML("other.test", createOpts{})), "1000")
 	requireCode(t, losing.roundTrip(hostCreateXML("ns.other.test", addrXML("v4", testV4))), "1000")
 	requireCode(t, losing.roundTrip(createXML("app.test", createOpts{pw: testTransferCode,
@@ -188,15 +188,18 @@ func TestDomainTransferApprove(t *testing.T) {
 		}
 		assert.Equal(t, []string{"transferPeriod"}, rgp, "the add grace period of the losing registrar's registration ends")
 	})
-	t.Run("hosts: the subordinate one moves, the external one is the gaining registrar's own, the other keeps its link", func(t *testing.T) {
+	t.Run("hosts: the subordinate one moves, and every other nameserver is the gaining registrar's own (ADR 0006, one host model)", func(t *testing.T) {
 		assert.ElementsMatch(t, []string{"ns1.app.test", "ns1.registrar1.net", "ns.other.test"}, nameservers(info))
 		assert.Equal(t, []string{"ns1.app.test"}, texts(info.FindElements("//infData/host")), "the subordinate host is the gaining registrar's")
 		requireCode(t, gaining.roundTrip(hostInfoXML("ns1.app.test")), "1000")
 		requireCode(t, losing.roundTrip(hostInfoXML("ns1.app.test")), "2201") // another registrar's host (Phase 4e)
 		require.NotNil(t, reg.Host("ns1.registrar1.net", "registrar2"), "created for the gaining registrar")
 		require.NotNil(t, reg.Host("ns1.registrar1.net", testRegistrar), "the losing registrar's stays")
-		assert.Nil(t, reg.Host("ns.other.test", "registrar2"), "no copy of a host under another registrar's domain")
-		assert.Equal(t, entities.ClIDType(testRegistrar), linkedHost(t, reg, "app.test", "ns.other.test").ClID)
+		own := reg.Host("ns.other.test", "registrar2")
+		require.NotNil(t, own, "its own host of a name under another registrar's domain")
+		assert.Empty(t, own.Addresses, "which holds no addresses: the glue is the domain's sponsor's")
+		assert.NotEmpty(t, reg.Host("ns.other.test", testRegistrar).Addresses, "the losing registrar's host is left as it was")
+		assert.Equal(t, entities.ClIDType("registrar2"), linkedHost(t, reg, "app.test", "ns.other.test").ClID)
 		assert.Equal(t, entities.ClIDType("registrar2"), linkedHost(t, reg, "app.test", "ns1.registrar1.net").ClID)
 	})
 	t.Run("the gaining registrar is told to replace the contacts; the losing registrar is not told what it did", func(t *testing.T) {

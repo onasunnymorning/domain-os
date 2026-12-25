@@ -1203,7 +1203,9 @@ func (a *EscrowImportActivities) ApplyRegistrarMappings(ctx context.Context, arg
 	// Ensure we start fresh, especially if local storage emulator keeps stale files
 	_ = os.Remove(stagedPath)
 
-	if err := buildStagedDatabase(srcPath, stagedPath, activity.GetLogger(ctx)); err != nil {
+	if err := heartbeatWhile(ctx, "building the staged database", func() error {
+		return buildStagedDatabase(ctx, srcPath, stagedPath, args.TLD, activity.GetLogger(ctx))
+	}); err != nil {
 		return ApplyRegistrarMappingsResult{}, err
 	}
 
@@ -1286,6 +1288,8 @@ type IngestContactsResult struct {
 	// importer report.
 	SkippedPostalInfo int64
 	SkippedStatuses   int64
+	// Postal info imported with a required field blank, as the deposit has it.
+	PostalInfoBlankFields int64
 	// Contacts the deposit has in transfer, imported without pendingTransfer.
 	PendingTransfersDropped int64
 	ReportKey               string // the importer report, "" if it could not be saved
@@ -1342,6 +1346,7 @@ func (a *EscrowImportActivities) IngestContacts(ctx context.Context, args Ingest
 	})
 	res.SkippedPostalInfo = int64(len(destImporter.Report.SkippedContactPostalInfo))
 	res.SkippedStatuses = int64(len(destImporter.Report.SkippedContactStatuses))
+	res.PostalInfoBlankFields = int64(len(destImporter.Report.ContactPostalInfoBlankFields))
 	res.PendingTransfersDropped = int64(len(destImporter.Report.DroppedContactPendingTransfers))
 	return res, err
 }
@@ -1817,7 +1822,9 @@ func (a *EscrowImportActivities) LinkDomainHosts(ctx context.Context, args LinkD
 		return LinkDomainHostsResult{}, err
 	}
 
+	cursor := lastKey
 	heartbeat := func(processed string) {
+		cursor = processed
 		activity.RecordHeartbeat(ctx, processed)
 	}
 
@@ -1842,6 +1849,22 @@ func (a *EscrowImportActivities) LinkDomainHosts(ctx context.Context, args LinkD
 	total, linked, err := destImporter.LinkDomainHosts(ctx, db, lastKey, heartbeat)
 	if err != nil {
 		return LinkDomainHostsResult{Total: total, Inserted: linked, Cleaned: cleaned}, err
+	}
+
+	// The links are in: say of every host this TLD's domains use that it is
+	// linked, and whether it is a nameserver of the domain it is under, as
+	// the domain repository does when a domain's nameservers change.
+	if args.TLD != "" {
+		var flagged int64
+		// Heartbeats keep the cursor: a retry links nothing again.
+		if err := heartbeatWhile(ctx, cursor, func() error {
+			var err error
+			flagged, err = destImporter.ReconcileHostFlags(ctx, args.TLD)
+			return err
+		}); err != nil {
+			return LinkDomainHostsResult{Total: total, Inserted: linked, Cleaned: cleaned}, err
+		}
+		activity.GetLogger(ctx).Info("LinkDomainHosts: host flags set from links", "tld", args.TLD, "hosts", flagged)
 	}
 
 	return LinkDomainHostsResult{Total: total, Inserted: linked, Cleaned: cleaned}, nil
@@ -2608,6 +2631,21 @@ func (a *EscrowImportActivities) QAStagedDatabase(ctx context.Context, args QASt
 		}
 	}
 
+	// --- Hosts per registrar (ADR 0006) ---
+	{
+		var checks []QACheck
+		if err := heartbeatWhile(ctx, "checking the staged hosts", func() error {
+			var err error
+			checks, err = checkStagedHosts(ctx, db, args.TLD, report.Summary)
+			return err
+		}); err != nil {
+			return QAStagedDatabaseResult{}, err
+		}
+		for _, check := range checks {
+			report.AddCheck(check)
+		}
+	}
+
 	// --- DS records ---
 	{
 		check, err := checkStagedDSRecords(db, report.Summary)
@@ -2624,6 +2662,13 @@ func (a *EscrowImportActivities) QAStagedDatabase(ctx context.Context, args QASt
 			return QAStagedDatabaseResult{}, err
 		}
 		report.AddCheck(check)
+		if check.Passed {
+			complete, err := checkStagedContactPostalInfoComplete(db, report.Summary)
+			if err != nil {
+				return QAStagedDatabaseResult{}, err
+			}
+			report.AddCheck(complete)
+		}
 	}
 
 	// --- Registrars that are not ready (ADR 0028, decision 6) ---

@@ -305,3 +305,55 @@ func TestDirectDBImporter_ImportContacts_LeavesStoredDataAloneWhenNotStaged(t *t
 	require.Empty(t, importer.Report.SkippedContactPostalInfo)
 	require.Empty(t, importer.Report.SkippedContactStatuses)
 }
+
+// A name, city or country code the deposit left blank is stored blank:
+// nothing is made up for it ("NA" as a country code is Namibia) and the rest
+// of the form is kept. Each such form is in the report, by contact ID.
+func TestDirectDBImporter_ImportContacts_KeepsBlankFieldsBlank(t *testing.T) {
+	db := authInfoTestDB(t)
+	const tld = "cpblank"
+	clID := seedFixtures(t, db, tld, 91105)
+
+	staged := stageContactDeposit(t,
+		[]string{contactRow("bl-cc", clID), contactRow("bl-all", clID), contactRow("bl-bad", clID), contactRow("bl-whole", clID)},
+		[]string{
+			"bl-cc,int,A Registrant,An Organisation,1 Example Street,,,Exampleville,,1000,",
+			"bl-all,loc,,An Organisation,1 Example Street,,,,,1000,",
+			// A blank field does not excuse the others: this postal code is refused.
+			"bl-bad,int,A Registrant,,1 Example Street,,,,,this postal code is far too long,BE",
+			"bl-whole,int,A Registrant,,1 Example Street,,,Exampleville,,1000,BE",
+		},
+		nil,
+	)
+	importer := importContacts(t, staged)
+
+	cc := storedContact(t, db, "bl-cc")
+	require.Equal(t, [5]string{"A Registrant", "An Organisation", "1 Example Street", "Exampleville", ""},
+		[5]string{cc.NameInt, cc.OrgInt, cc.Street1Int, cc.CityInt, cc.CCInt})
+	all := storedContact(t, db, "bl-all")
+	require.Equal(t, [6]string{"", "An Organisation", "1 Example Street", "", "1000", ""},
+		[6]string{all.NameLoc, all.OrgLoc, all.Street1Loc, all.CityLoc, all.PCLoc, all.CCLoc})
+	bad := storedContact(t, db, "bl-bad")
+	require.Empty(t, bad.NameInt+bad.Street1Int+bad.CCInt)
+	require.Equal(t, "BE", storedContact(t, db, "bl-whole").CCInt)
+
+	blank := map[string]string{}
+	for _, s := range importer.Report.ContactPostalInfoBlankFields {
+		blank[s.Name] = s.Reason
+		require.NotContains(t, s.Reason, "Registrant", "the report names the row, not the person")
+		require.NotContains(t, s.Reason, "Example Street")
+	}
+	require.Equal(t, map[string]string{
+		"bl-cc":  `postal info of type "int" has no country code in the deposit: imported with it blank`,
+		"bl-all": `postal info of type "loc" has no name, city, country code in the deposit: imported with it blank`,
+	}, blank)
+	require.Len(t, importer.Report.SkippedContactPostalInfo, 1)
+	require.Equal(t, "bl-bad", importer.Report.SkippedContactPostalInfo[0].Name)
+
+	// What is stored is not valid postal info, so a read of the contact
+	// leaves that form out: nothing is shown as a made-up value.
+	repository, err := entities.NewRepositoryID("EXAMPLE")
+	require.NoError(t, err)
+	read := postgres.FromDBContact(&cc, repository)
+	require.Nil(t, read.PostalInfo[0])
+}

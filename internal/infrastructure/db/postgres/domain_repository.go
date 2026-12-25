@@ -6,6 +6,7 @@ import (
 	"flag"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgconn"
@@ -528,22 +529,63 @@ type GlueQueryResult struct {
 	Version int
 }
 
-// GetActiveDomainGlue gets the glue records for a given TLD
-func (dr *DomainRepository) GetActiveDomainGlue(ctx context.Context, tld string) ([]dns.RR, error) {
-	var queryResults []GlueQueryResult
-	err := dr.db.Raw(`
-		SELECT ho.name AS host, address, version
-		FROM public.domains dom
-		LEFT JOIN domain_hosts dh ON dh.domain_ro_id = dom.ro_id
-		LEFT JOIN hosts ho ON dh.host_ro_id = ho.ro_id
-		LEFT JOIN host_addresses ha ON ho.ro_id = ha.host_ro_id 
-		WHERE dom.tld_name = ?
-		AND COALESCE(dom.inactive, false) = false
+// glueDomainSQL is, for a host h and the TLD @tld, the name registered in
+// the TLD that the host is at or below, and NULL for a host that is not
+// below the TLD. It is entities.DomainName.GlueDomainIn in SQL, and a test
+// holds the two together. The condition is hostUnderDomainSQL's, so
+// idx_hosts_name_reverse serves it.
+const glueDomainSQL = `CASE WHEN reverse(h.name) LIKE reverse('.' || @tld) || '%'
+	THEN substring(left(h.name, length(h.name) - length(@tld) - 1) from '[^.]+$') || '.' || @tld END`
+
+// delegatedDomainSQL is the condition on the domains row alias that the
+// TLD's zone delegates it: active, not held, not pending delete and with at
+// least one nameserver, as GetActiveDomainDS reads it.
+func delegatedDomainSQL(alias string) string {
+	return strings.ReplaceAll(`COALESCE(dom.inactive, false) = false
 		AND COALESCE(dom.pending_delete, false) = false
 		AND COALESCE(dom.client_hold, false) = false
 		AND COALESCE(dom.server_hold, false) = false
-		AND COALESCE(ho.in_bailiwick, false) = true
-	`, tld).Scan(&queryResults).Error
+		AND EXISTS (SELECT 1 FROM domain_hosts l WHERE l.domain_ro_id = dom.ro_id)`, "dom.", alias+".")
+}
+
+// GetActiveDomainGlue returns the glue of a TLD's zone: the addresses of
+// the hosts that are in the zone's bailiwick, each once, in a stable order.
+//
+// A host's addresses are published when all four hold:
+//
+//  1. the host's name is below the TLD (in-bailiwick, RFC 9499 section 7);
+//  2. the name registered in the TLD that it is at or below
+//     (entities.DomainName.GlueDomainIn) is delegated in the zone, so the
+//     address sits below a zone cut and is glue, not authoritative data,
+//     and is not left behind when its domain leaves the zone (orphan glue,
+//     SAC048);
+//  3. a delegated domain of the TLD has the host as a nameserver, so the
+//     zone refers to it;
+//  4. the host is sponsored by the sponsor of that registered name. Host
+//     names are unique per registrar only, and no registrar publishes an
+//     address under another's domain (ADR 0020, the "wide glue" risk).
+//     It also leaves one host per name, so no record comes twice.
+//
+// That is in-domain glue and sibling glue in the terms of RFC 9471, and
+// nothing else. It is decided by name and by the zone as it is now: the
+// stored hosts.in_bailiwick flag is not read, because it belongs to the
+// host and not to a zone (a host of one TLD that a domain of another uses
+// carries it into both), and an import can leave it unset.
+func (dr *DomainRepository) GetActiveDomainGlue(ctx context.Context, tld string) ([]dns.RR, error) {
+	var queryResults []GlueQueryResult
+	err := dbFrom(ctx, dr.db).Raw(`
+		SELECT h.name AS host, ha.address, ha.version
+		FROM hosts h
+		JOIN host_addresses ha ON ha.host_ro_id = h.ro_id
+		JOIN domains cut ON cut.name = `+glueDomainSQL+` AND cut.cl_id = h.cl_id
+		WHERE reverse(h.name) LIKE reverse('.' || @tld) || '%'
+		AND cut.tld_name = @tld
+		AND `+delegatedDomainSQL("cut")+`
+		AND EXISTS (SELECT 1 FROM domain_hosts dh JOIN domains dom ON dom.ro_id = dh.domain_ro_id
+			WHERE dh.host_ro_id = h.ro_id AND dom.tld_name = @tld
+			AND `+delegatedDomainSQL("dom")+`)
+		ORDER BY h.name, ha.version, ha.address
+	`, map[string]any{"tld": tld}).Scan(&queryResults).Error
 	if err != nil {
 		return nil, err
 	}

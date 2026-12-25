@@ -3,7 +3,6 @@ package memstore
 import (
 	"context"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/onasunnymorning/domain-os/pkg/domain/entities"
@@ -38,9 +37,7 @@ func (r *Registry) RequestTransferAsRead(_ context.Context, dom *entities.Domain
 }
 
 // ResolveTransferAsRead stands in for DomainService.ResolveTransferAsRead,
-// moving and re-linking hosts as entities.TransferResolution describes, with
-// the nameservers planned as DomainService plans them: those under the
-// domain and the external ones.
+// moving and re-linking hosts as entities.PlanTransferHosts decides.
 func (r *Registry) ResolveTransferAsRead(_ context.Context, dom *entities.Domain, tr *entities.DomainTransfer, status entities.TransferStatus, actor entities.ClIDType) (*entities.Domain, *entities.DomainTransfer, error) {
 	phase, err := r.currentPhase(dom.Name.ParentDomain())
 	if err != nil {
@@ -75,7 +72,7 @@ func (r *Registry) ResolveTransferAsRead(_ context.Context, dom *entities.Domain
 		if err := dom.CompleteTransfer(tr, phase, now); err != nil {
 			return nil, nil, err
 		}
-		r.moveHosts(dom, tr, r.relinkPlan(dom))
+		r.moveHosts(dom, tr)
 	} else {
 		dom.EndTransfer()
 	}
@@ -88,63 +85,82 @@ func (r *Registry) ResolveTransferAsRead(_ context.Context, dom *entities.Domain
 	return stored, tr, nil
 }
 
-// moveHosts moves the losing registrar's hosts under dom to the gaining
-// registrar, and re-links the nameservers named in relink to the gaining
-// registrar's hosts, creating them. The caller holds the lock.
-func (r *Registry) moveHosts(dom *entities.Domain, tr *entities.DomainTransfer, relink []string) {
+// moveHosts makes dom's nameservers the gaining registrar's host objects,
+// as entities.PlanTransferHosts decides from the hosts as they are, and as
+// the Postgres repository writes it. The caller holds the lock.
+func (r *Registry) moveHosts(dom *entities.Domain, tr *entities.DomainTransfer) {
 	losing, gaining := tr.LosingClID.String(), tr.RequestingClID.String()
-	for key, h := range r.hosts {
-		under := key.name == dom.Name.String() || strings.HasSuffix(key.name, "."+dom.Name.String())
-		if key.clid != losing || !under {
-			continue
-		}
-		if _, taken := r.hosts[hostKey{key.name, gaining}]; taken {
-			continue
-		}
-		delete(r.hosts, key)
-		h.ClID, h.UpRr = tr.RequestingClID, tr.RequestingClID
-		r.hosts[hostKey{key.name, gaining}] = h
+	linked := map[string]*entities.Host{}
+	var names []string
+	for _, h := range dom.Hosts {
+		linked[h.Name.String()] = h
+		names = append(names, h.Name.String())
 	}
-	for i, h := range dom.Hosts {
-		name := h.Name.String()
-		if !slices.Contains(relink, name) {
-			continue
+	var under []string
+	for key := range r.hosts {
+		if _, isLink := linked[key.name]; key.clid == losing && !isLink && dom.Name.IsAtOrAbove(entities.DomainName(key.name)) {
+			under = append(under, key.name)
 		}
-		target, ok := r.hosts[hostKey{name, gaining}]
-		if !ok {
+	}
+	slices.Sort(under)
+	states := make([]entities.TransferHostState, 0, len(names)+len(under))
+	for _, name := range append(names, under...) {
+		s := entities.TransferHostState{Name: entities.DomainName(name)}
+		if h, ok := linked[name]; ok {
+			s.NameserverOf = h.ClID
+		}
+		if h, ok := r.hosts[hostKey{name, losing}]; ok && dom.Name.IsAtOrAbove(h.Name) {
+			s.LosingHolds = true
+			s.UsedElsewhere = r.usedBesides(h, dom)
+		}
+		_, s.GainingHolds = r.hosts[hostKey{name, gaining}]
+		states = append(states, s)
+	}
+	for _, step := range entities.PlanTransferHosts(tr, states) {
+		name := step.Name.String()
+		source := r.hosts[hostKey{name, losing}]
+		var target *entities.Host
+		switch step.Source {
+		case entities.TransferHostKept:
+			target = r.hosts[hostKey{name, gaining}]
+		case entities.TransferHostMoved:
+			delete(r.hosts, hostKey{name, losing})
+			source.ClID, source.UpRr = tr.RequestingClID, tr.RequestingClID
+			target = source
+		case entities.TransferHostCreated:
 			r.nextID++
 			roid, _ := entities.NewRoidType(r.nextID, entities.RoidTypeHost, r.repository)
 			target, _ = entities.NewHost(name, roid.String(), gaining)
 			target.CreatedAt = r.now().UTC()
-			r.hosts[hostKey{name, gaining}] = target
 		}
-		dom.Hosts[i] = target.DeepCopy()
+		r.hosts[hostKey{name, gaining}] = target
+		if step.TakeAddresses {
+			target.Addresses, source.Addresses = source.Addresses, nil
+		}
+		if step.Relink {
+			for i, h := range dom.Hosts {
+				if h.Name == step.Name {
+					dom.Hosts[i] = target.DeepCopy()
+				}
+			}
+		}
 	}
 }
 
-// relinkPlan names dom's nameservers under dom or under no TLD the
-// registry knows. The caller holds the lock.
-func (r *Registry) relinkPlan(dom *entities.Domain) []string {
-	var out []string
-	for _, h := range dom.Hosts {
-		name := h.Name.String()
-		if name == dom.Name.String() || strings.HasSuffix(name, "."+dom.Name.String()) {
-			out = append(out, name)
+// usedBesides reports whether a domain other than dom has h as a
+// nameserver. The caller holds the lock.
+func (r *Registry) usedBesides(h *entities.Host, dom *entities.Domain) bool {
+	for name, d := range r.domains {
+		if name == dom.Name.String() {
 			continue
 		}
-		internal := false
-		labels := strings.Split(name, ".")
-		for i := 1; i < len(labels); i++ {
-			if r.knownTLDs[strings.Join(labels[i:], ".")] {
-				internal = true
-				break
+		for _, used := range d.Hosts {
+			if used.RoID == h.RoID {
+				return true
 			}
 		}
-		if !internal {
-			out = append(out, name)
-		}
 	}
-	return out
+	return false
 }
 
 // sameNameservers reports whether a and b are the same host objects with

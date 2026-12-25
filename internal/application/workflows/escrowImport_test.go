@@ -44,7 +44,7 @@ func (s *EscrowImportWorkflowTestSuite) Test_EscrowImport_Success() {
 	const runPrefix = "escrow/com/20260624/test-wf"
 	s.env.OnActivity(acts.IngestContacts, mock.Anything, mock.MatchedBy(func(a activities.IngestContactsArgs) bool {
 		return a.RunPrefix == runPrefix
-	})).Return(activities.IngestContactsResult{Total: 10, Inserted: 8, Updated: 2, SkippedPostalInfo: 4, SkippedStatuses: 1, PendingTransfersDropped: 2, ReportKey: runPrefix + "/run-report-contacts.json"}, nil)
+	})).Return(activities.IngestContactsResult{Total: 10, Inserted: 8, Updated: 2, SkippedPostalInfo: 4, PostalInfoBlankFields: 3, SkippedStatuses: 1, PendingTransfersDropped: 2, ReportKey: runPrefix + "/run-report-contacts.json"}, nil)
 	s.env.OnActivity(acts.ValidateRegistrantRefs, mock.Anything, mock.Anything).Return(activities.ValidateRegistrantRefsResult{}, nil)
 	s.env.OnActivity(acts.IngestHosts, mock.Anything, mock.MatchedBy(func(a activities.IngestHostsArgs) bool {
 		return a.RunPrefix == runPrefix
@@ -88,6 +88,7 @@ func (s *EscrowImportWorkflowTestSuite) Test_EscrowImport_Success() {
 	s.Equal(int64(3), result.IngestedCounts["ds_records_skipped"])
 
 	s.Equal(int64(4), result.IngestedCounts["contact_postal_info_skipped"])
+	s.Equal(int64(3), result.IngestedCounts["contact_postal_info_blank_fields"])
 	s.Equal(int64(1), result.IngestedCounts["contact_statuses_skipped"])
 	s.Equal(int64(2), result.IngestedCounts["contact_pending_transfers_dropped"])
 

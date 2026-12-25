@@ -1,6 +1,7 @@
 package activities
 
 import (
+	"context"
 	"database/sql"
 	"fmt"
 	"strings"
@@ -26,7 +27,10 @@ var stagedAuxTables = []string{
 // buildStagedDatabase creates the staged database at stagedPath from the base
 // database at srcPath: the tables that name a registrar with the deposit's IDs
 // replaced by ClIDs from registrar_mapping, and stagedAuxTables as they are.
-func buildStagedDatabase(srcPath, stagedPath string, logger stagingLogger) error {
+// The hosts are then made to follow the per-registrar host model
+// (conformStagedHosts), which needs the TLD being imported to tell an
+// internal host from an external one.
+func buildStagedDatabase(ctx context.Context, srcPath, stagedPath, tld string, logger stagingLogger) error {
 	db, err := sql.Open("sqlite", stagedPath)
 	if err != nil {
 		return fmt.Errorf("open staged db failed: %w", err)
@@ -103,6 +107,19 @@ func buildStagedDatabase(srcPath, stagedPath string, logger stagingLogger) error
 			return fmt.Errorf("index staged %s failed: %w", t, err)
 		}
 	}
+
+	// Hosts are per registrar here, whatever the deposit's registry does.
+	conformed, err := conformStagedHosts(ctx, db, tld)
+	if err != nil {
+		return err
+	}
+	if err := recordHostConformance(ctx, db, conformed); err != nil {
+		return err
+	}
+	logger.Info("ApplyRegistrarMappings: hosts made per registrar",
+		"inDeposit", conformed.InDeposit, "created", conformed.Created,
+		"droppedUnused", conformed.Dropped, "withoutAddresses", conformed.WithoutAddresses,
+		"after", conformed.After)
 
 	// Detach
 	_, _ = db.Exec("DETACH DATABASE src") // best-effort cleanup of a scratch object

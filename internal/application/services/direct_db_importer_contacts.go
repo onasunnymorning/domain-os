@@ -2,7 +2,6 @@ package services
 
 import (
 	"database/sql"
-	"errors"
 	"fmt"
 	"log"
 	"strings"
@@ -63,15 +62,14 @@ func contactUpsertSet(postalStaged, statusesStaged bool) string {
 // the report rather than failing the batch; the contact is imported without
 // it. The reason names the row's type and what is wrong with it, never the
 // name or address, which the report has no need to hold.
-func readStagedContactPostalInfo(sqliteDB *sql.DB, first, last string) (map[string][2]*entities.ContactPostalInfo, []SkippedItem, error) {
+func readStagedContactPostalInfo(sqliteDB *sql.DB, first, last string) (out map[string][2]*entities.ContactPostalInfo, skipped, blank []SkippedItem, err error) {
 	rows, err := sqliteDB.Query(`SELECT contact_id, type, name, org, street1, street2, street3, city, state_province, postal_code, country_code FROM `+StagedContactPostalInfoTable+` WHERE contact_id >= ? AND contact_id <= ? ORDER BY contact_id, id`, first, last)
 	if err != nil {
-		return nil, nil, fmt.Errorf("IngestContacts: read staged postal info: %w", err)
+		return nil, nil, nil, fmt.Errorf("IngestContacts: read staged postal info: %w", err)
 	}
 	defer rows.Close()
 
-	out := make(map[string][2]*entities.ContactPostalInfo)
-	var skipped []SkippedItem
+	out = make(map[string][2]*entities.ContactPostalInfo)
 	skip := func(contactID, postalType string, err error) {
 		msg := fmt.Sprintf("postal info of type %q: %v", postalType, err)
 		log.Printf("SKIP CONTACT POSTAL INFO: %s - %s", contactID, msg)
@@ -80,7 +78,7 @@ func readStagedContactPostalInfo(sqliteDB *sql.DB, first, last string) (map[stri
 	for rows.Next() {
 		var id, typ, name, org, street1, street2, street3, city, sp, pc, cc sql.NullString
 		if err := rows.Scan(&id, &typ, &name, &org, &street1, &street2, &street3, &city, &sp, &pc, &cc); err != nil {
-			return nil, nil, fmt.Errorf("IngestContacts: scan staged postal info: %w", err)
+			return nil, nil, nil, fmt.Errorf("IngestContacts: scan staged postal info: %w", err)
 		}
 		staged := entities.RDEContactPostalInfo{
 			Type: typ.String,
@@ -94,28 +92,37 @@ func readStagedContactPostalInfo(sqliteDB *sql.DB, first, last string) (map[stri
 				CountryCode:   cc.String,
 			},
 		}
-		pi, err := staged.ToEntity()
+		// A required field the deposit left blank stays blank: nothing is
+		// made up for it, and the rest of the form is kept.
+		pi, missing, err := staged.ToDepositEntity()
 		if err != nil {
 			skip(id.String, typ.String, err)
 			continue
 		}
-		// The contact's own rule decides where a form goes and that there is
-		// one of each at most. ToEntity makes an int form that is not ASCII a
-		// loc one, so the type that is taken can differ from the row's.
-		holder := entities.Contact{PostalInfo: out[id.String]}
-		if err := holder.AddPostalInfo(pi); err != nil {
-			if errors.Is(err, entities.ErrPostalInfoTypeExistsAlready) {
-				err = fmt.Errorf("%w: the contact already has postal info of type %q", err, pi.Type)
-			}
-			skip(id.String, typ.String, err)
+		// An int form goes first and a loc form second, one of each at most,
+		// as Contact.AddPostalInfo has it; that rule refuses a form with a
+		// blank field, so the slot is chosen here. ToDepositEntity makes an
+		// int form that is not ASCII a loc one, so the type that is taken can
+		// differ from the row's.
+		slot := 0
+		if pi.Type == entities.PostalInfoEnumTypeLOC {
+			slot = 1
+		}
+		forms := out[id.String]
+		if forms[slot] != nil {
+			skip(id.String, typ.String, fmt.Errorf("%w: the contact already has postal info of type %q", entities.ErrPostalInfoTypeExistsAlready, pi.Type))
 			continue
 		}
-		out[id.String] = holder.PostalInfo
+		forms[slot] = pi
+		out[id.String] = forms
+		if len(missing) > 0 {
+			blank = append(blank, SkippedItem{Name: id.String, Reason: fmt.Sprintf("postal info of type %q has no %s in the deposit: imported with it blank", pi.Type, strings.Join(missing, ", "))})
+		}
 	}
 	if err := rows.Err(); err != nil {
-		return nil, nil, fmt.Errorf("IngestContacts: read staged postal info: %w", err)
+		return nil, nil, nil, fmt.Errorf("IngestContacts: read staged postal info: %w", err)
 	}
-	return out, skipped, nil
+	return out, skipped, blank, nil
 }
 
 // readStagedContactStatuses returns the staged statuses of the contacts with
