@@ -66,17 +66,22 @@ type Contact struct {
 	ID         ClIDType              `json:"ID" example:"sh8013" extensions:"x-order=0"`                          // The contact identifier as supplied by the registrar, this should be used by all references to the contact
 	RoID       RoidType              `json:"RoID" example:"1729468286778740736_CONT-APEX" extensions:"x-order=1"` // The generated id for the contact, has to be unique within the registry
 	PostalInfo [2]*ContactPostalInfo `json:"PostalInfo"`                                                          // 1 required, 2 maximum. I prefer the approach to have an array of two optional items over a map because it makes manipulating (updating) easier
-	Voice      E164Type              `json:"Voice" example:"+1.9567345623"`
-	Fax        E164Type              `json:"Fax" example:"+1.9567345623"`
-	Email      string                `json:"Email" example:"solutions@apex.domains"` // Required
-	ClID       ClIDType              `json:"ClID" example:"sh8013"`                  // Required
-	CrRr       ClIDType              `json:"CrRr" example:"sh8013"`
-	CreatedAt  time.Time             `json:"CrDate" example:"2023-04-03T22:00:00.0Z"`
-	UpRr       ClIDType              `json:"UpRr" example:"sh8013"`
-	UpdatedAt  time.Time             `json:"UpDate" example:"2023-04-03T22:00:00.0Z"`
-	AuthInfo   AuthInfoType          `json:"AuthInfo" example:"sTr0N5p@zzWqRD"` // Required
-	Status     ContactStatus         `json:"Status"`
-	Disclose   ContactDisclose       `json:"Disclose"`
+	// IncompletePostalInfo is what storage holds for a type (int first, loc
+	// second) when that is not valid postal info: see IncompletePostalInfo.
+	// A type has postal info, an incomplete form or neither.
+	IncompletePostalInfo [2]*IncompletePostalInfo `json:"IncompletePostalInfo"`
+
+	Voice     E164Type        `json:"Voice" example:"+1.9567345623"`
+	Fax       E164Type        `json:"Fax" example:"+1.9567345623"`
+	Email     string          `json:"Email" example:"solutions@apex.domains"` // Required
+	ClID      ClIDType        `json:"ClID" example:"sh8013"`                  // Required
+	CrRr      ClIDType        `json:"CrRr" example:"sh8013"`
+	CreatedAt time.Time       `json:"CrDate" example:"2023-04-03T22:00:00.0Z"`
+	UpRr      ClIDType        `json:"UpRr" example:"sh8013"`
+	UpdatedAt time.Time       `json:"UpDate" example:"2023-04-03T22:00:00.0Z"`
+	AuthInfo  AuthInfoType    `json:"AuthInfo" example:"sTr0N5p@zzWqRD"` // Required
+	Status    ContactStatus   `json:"Status"`
+	Disclose  ContactDisclose `json:"Disclose"`
 }
 
 // ContactStatus substruct of Contact
@@ -464,6 +469,37 @@ func (c *Contact) RemovePostalInfo(t string) error {
 	}
 	if t == "loc" {
 		c.PostalInfo[1] = nil
+	}
+	return nil
+}
+
+// KeepStoredPostalInfo puts postal info read from storage on the contact,
+// by its type (int or loc). Valid postal info becomes PostalInfo. A form
+// with no value at all is nothing. Any other form is kept as
+// IncompletePostalInfo, so that the next write stores it again: dropping it
+// here would erase it on any update of the contact.
+func (c *Contact) KeepStoredPostalInfo(pi *ContactPostalInfo) {
+	i := 0
+	if pi.Type == PostalInfoEnumTypeLOC {
+		i = 1
+	}
+	switch {
+	case pi.IsValid():
+		c.PostalInfo[i], c.IncompletePostalInfo[i] = pi, nil
+	case pi.hasValue():
+		c.PostalInfo[i], c.IncompletePostalInfo[i] = nil, &IncompletePostalInfo{ContactPostalInfo: *pi, Missing: pi.MissingFields()}
+	}
+}
+
+// PostalInfoToStore is what storage holds for the type at i (0 int, 1 loc):
+// the contact's postal info of that type, or else the incomplete form kept
+// for it. Postal info replaces an incomplete form of its type.
+func (c *Contact) PostalInfoToStore(i int) *ContactPostalInfo {
+	if c.PostalInfo[i] != nil {
+		return c.PostalInfo[i]
+	}
+	if c.IncompletePostalInfo[i] != nil {
+		return &c.IncompletePostalInfo[i].ContactPostalInfo
 	}
 	return nil
 }

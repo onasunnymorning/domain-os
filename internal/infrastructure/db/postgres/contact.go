@@ -110,31 +110,32 @@ func ToDBContact(c *entities.Contact) *Contact {
 	dbContact.ContactDiscloseColumns = toDiscloseColumns(c.Disclose)
 	dbContact.ContactStatus = c.Status
 
-	if c.PostalInfo[0] != nil {
-		dbContact.NameInt = c.PostalInfo[0].Name.String()
-		dbContact.OrgInt = c.PostalInfo[0].Org.String()
-		if c.PostalInfo[0].Address != nil {
-			dbContact.Street1Int = c.PostalInfo[0].Address.Street1.String()
-			dbContact.Street2Int = c.PostalInfo[0].Address.Street2.String()
-			dbContact.Street3Int = c.PostalInfo[0].Address.Street3.String()
-			dbContact.CityInt = c.PostalInfo[0].Address.City.String()
-			dbContact.SPInt = c.PostalInfo[0].Address.StateProvince.String()
-			dbContact.PCInt = c.PostalInfo[0].Address.PostalCode.String()
-			dbContact.CCInt = c.PostalInfo[0].Address.CountryCode.String()
+	// An incomplete form the contact was read with is written back as it is.
+	if pi := c.PostalInfoToStore(0); pi != nil {
+		dbContact.NameInt = pi.Name.String()
+		dbContact.OrgInt = pi.Org.String()
+		if pi.Address != nil {
+			dbContact.Street1Int = pi.Address.Street1.String()
+			dbContact.Street2Int = pi.Address.Street2.String()
+			dbContact.Street3Int = pi.Address.Street3.String()
+			dbContact.CityInt = pi.Address.City.String()
+			dbContact.SPInt = pi.Address.StateProvince.String()
+			dbContact.PCInt = pi.Address.PostalCode.String()
+			dbContact.CCInt = pi.Address.CountryCode.String()
 		}
 	}
 
-	if c.PostalInfo[1] != nil {
-		dbContact.NameLoc = c.PostalInfo[1].Name.String()
-		dbContact.OrgLoc = c.PostalInfo[1].Org.String()
-		if c.PostalInfo[1].Address != nil {
-			dbContact.Street1Loc = c.PostalInfo[1].Address.Street1.String()
-			dbContact.Street2Loc = c.PostalInfo[1].Address.Street2.String()
-			dbContact.Street3Loc = c.PostalInfo[1].Address.Street3.String()
-			dbContact.CityLoc = c.PostalInfo[1].Address.City.String()
-			dbContact.SPLoc = c.PostalInfo[1].Address.StateProvince.String()
-			dbContact.PCLoc = c.PostalInfo[1].Address.PostalCode.String()
-			dbContact.CCLoc = c.PostalInfo[1].Address.CountryCode.String()
+	if pi := c.PostalInfoToStore(1); pi != nil {
+		dbContact.NameLoc = pi.Name.String()
+		dbContact.OrgLoc = pi.Org.String()
+		if pi.Address != nil {
+			dbContact.Street1Loc = pi.Address.Street1.String()
+			dbContact.Street2Loc = pi.Address.Street2.String()
+			dbContact.Street3Loc = pi.Address.Street3.String()
+			dbContact.CityLoc = pi.Address.City.String()
+			dbContact.SPLoc = pi.Address.StateProvince.String()
+			dbContact.PCLoc = pi.Address.PostalCode.String()
+			dbContact.CCLoc = pi.Address.CountryCode.String()
 		}
 	}
 
@@ -182,7 +183,10 @@ func FromDBContact(c *Contact, repository entities.RepositoryID) *entities.Conta
 		Address: a0,
 	}
 
-	_ = domainContact.AddPostalInfo(p0) // FromDB* has no error return; invalid stored postal info is omitted from the mapped entity
+	// A stored form that is not valid postal info (an import keeps one with a
+	// blank name, city or country code) is kept beside the contact's postal
+	// info, never dropped: the next write stores what was read.
+	domainContact.KeepStoredPostalInfo(p0)
 
 	a1 := &entities.Address{
 		Street1:       entities.OptPostalLineType(c.Street1Loc),
@@ -201,7 +205,7 @@ func FromDBContact(c *Contact, repository entities.RepositoryID) *entities.Conta
 		Address: a1,
 	}
 
-	_ = domainContact.AddPostalInfo(p1) // FromDB* has no error return; invalid stored postal info is omitted from the mapped entity
+	domainContact.KeepStoredPostalInfo(p1)
 
 	return domainContact
 }

@@ -11402,6 +11402,13 @@ const docTemplate = `{
                     "type": "string",
                     "example": "+1.9567345623"
                 },
+                "IncompletePostalInfo": {
+                    "description": "IncompletePostalInfo is what storage holds for a type (int first, loc\nsecond) when that is not valid postal info: see IncompletePostalInfo.\nA type has postal info, an incomplete form or neither.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/entities.IncompletePostalInfo"
+                    }
+                },
                 "PostalInfo": {
                     "description": "1 required, 2 maximum. I prefer the approach to have an array of two optional items over a map because it makes manipulating (updating) easier",
                     "type": "array",
@@ -12493,6 +12500,45 @@ const docTemplate = `{
                 "IANARegistrarStatusTerminated",
                 "IANARegistrarStatusUnknown"
             ]
+        },
+        "entities.IncompletePostalInfo": {
+            "type": "object",
+            "properties": {
+                "Type": {
+                    "type": "string",
+                    "x-order": "0",
+                    "example": "loc"
+                },
+                "Name": {
+                    "type": "string",
+                    "x-order": "1",
+                    "example": "Gerardo Aguantis"
+                },
+                "Org": {
+                    "type": "string",
+                    "x-order": "2",
+                    "example": "Agua Britanica"
+                },
+                "Address": {
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/entities.Address"
+                        }
+                    ],
+                    "x-order": "3"
+                },
+                "Missing": {
+                    "description": "Missing names the required fields that are blank, in the order name,\ncity, country code. It is empty for a form that is not valid for\nanother reason, which nothing writes today.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "x-order": "4",
+                    "example": [
+                        "country code"
+                    ]
+                }
+            }
         },
         "entities.LaunchApplication": {
             "type": "object",

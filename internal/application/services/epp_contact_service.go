@@ -91,10 +91,19 @@ func (s *EPPContactService) Check(ctx context.Context, ids []string) ([]*queries
 
 // Info returns the registrar's contact. Its linked status says whether any
 // domain uses it now.
+//
+// An incomplete postal address (one an import stored with a blank name,
+// city or country code) is not part of the answer: the schema has no way to
+// show it. A contact with no other postal address cannot be answered at
+// all, since an info response carries at least one, and is refused with
+// what its sponsor has to send in an update.
 func (s *EPPContactService) Info(ctx context.Context, scope entities.RegistrarClID, id string) (*entities.Contact, error) {
 	c, err := s.sponsored(ctx, scope, id)
 	if err != nil {
 		return nil, err
+	}
+	if c.PostalInfo[0] == nil && c.PostalInfo[1] == nil {
+		return nil, fmt.Errorf("%w: %s; %s", entities.ErrEPPContactWithoutPostalInfo, c.ID, postalInfoRepair(c))
 	}
 	links, err := s.links(ctx, c)
 	if err != nil {
@@ -428,12 +437,23 @@ func applyPostalInfo(c *entities.Contact, pi commands.EPPPostalInfo) error {
 // changePostalInfo changes the parts of a postal address that are given. A
 // postal address of a type the contact does not have yet must be given
 // whole: a name and an address.
+//
+// An incomplete form the contact holds for the type (one an import stored
+// with a blank name, city or country code) is completed the same way: the
+// parts given are changed, the rest is kept, and the whole must then be
+// valid postal info, which replaces the incomplete form. It is not shown in
+// an info response, so what it still lacks is named.
 func changePostalInfo(c *entities.Contact, pi commands.EPPPostalInfo) error {
 	i := postalInfoIndex(pi.Type)
 	next := entities.ContactPostalInfo{Type: entities.PostalInfoEnumType(pi.Type)}
-	if cur := c.PostalInfo[i]; cur != nil {
+	incomplete := c.IncompletePostalInfo[i]
+	switch cur := c.PostalInfo[i]; {
+	case cur != nil:
 		next = *cur
-	} else if pi.Name == nil || pi.Addr == nil {
+	case incomplete != nil:
+		next = incomplete.ContactPostalInfo
+		next.Type = entities.PostalInfoEnumType(pi.Type)
+	case pi.Name == nil || pi.Addr == nil:
 		return fmt.Errorf("%w: %s", entities.ErrEPPPostalInfoIncomplete, pi.Type)
 	}
 	if pi.Name != nil {
@@ -449,14 +469,51 @@ func changePostalInfo(c *entities.Contact, pi commands.EPPPostalInfo) error {
 		}
 		next.Address = addr
 	}
+	if incomplete != nil && len(next.MissingFields()) > 0 {
+		return fmt.Errorf("%w: %s", entities.ErrEPPPostalInfoIncomplete, incompletePostalInfoRepair(pi.Type, next.MissingFields()))
+	}
 	if err := next.Address.Validate(next.Type); err != nil {
 		return fmt.Errorf("%w: %s postal address", err, pi.Type)
 	}
 	if !next.IsValid() {
 		return fmt.Errorf("%w: %s postal address; an int one is in 7-bit ASCII", entities.ErrInvalidContactPostalInfo, pi.Type)
 	}
-	c.PostalInfo[i] = &next
+	c.PostalInfo[i], c.IncompletePostalInfo[i] = &next, nil
 	return nil
+}
+
+// incompletePostalInfoRepair says what a postal address of type typ that
+// lacks the missing fields needs: the name its own element, and the city or
+// country code a whole address (the schema has no partial one). It names
+// fields, never their values.
+func incompletePostalInfoRepair(typ string, missing []string) string {
+	var parts []string
+	for _, f := range missing {
+		part := "<contact:addr>"
+		if f == entities.PostalInfoFieldName {
+			part = "<contact:name>"
+		}
+		if !slices.Contains(parts, part) {
+			parts = append(parts, part)
+		}
+	}
+	return fmt.Sprintf("the %s postal address the registry holds has no %s: send %s in an update", typ, strings.Join(missing, ", "), strings.Join(parts, " and "))
+}
+
+// postalInfoRepair says how the sponsor of a contact without valid postal
+// info gets one: by completing each incomplete form it holds, or else by
+// sending a whole one.
+func postalInfoRepair(c *entities.Contact) string {
+	var out []string
+	for _, pi := range c.IncompletePostalInfo {
+		if pi != nil {
+			out = append(out, incompletePostalInfoRepair(string(pi.Type), pi.MissingFields()))
+		}
+	}
+	if len(out) == 0 {
+		return "send a postal address, with a name and an address, in an update"
+	}
+	return strings.Join(out, "; ")
 }
 
 // postalInfoIndex is where a contact keeps a postal address of type t:
