@@ -1346,7 +1346,7 @@ func (a *EscrowImportActivities) IngestContacts(ctx context.Context, args Ingest
 	})
 	res.SkippedPostalInfo = int64(len(destImporter.Report.SkippedContactPostalInfo))
 	res.SkippedStatuses = int64(len(destImporter.Report.SkippedContactStatuses))
-	res.PostalInfoBlankFields = int64(len(destImporter.Report.ContactPostalInfoBlankFields))
+	res.PostalInfoBlankFields = destImporter.Report.ContactPostalInfoBlankFieldsTotal
 	res.PendingTransfersDropped = int64(len(destImporter.Report.DroppedContactPendingTransfers))
 	return res, err
 }
