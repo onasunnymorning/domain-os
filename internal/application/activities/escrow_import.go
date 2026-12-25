@@ -886,9 +886,26 @@ func (a *EscrowImportActivities) ResolveRegistrars(ctx context.Context, args Res
 			}
 		}
 
+		// 1b. The registry operator acting as registrar (IANA IDs 9998 and
+		// 9999). Every TLD has its own two accounts under these IDs, so the
+		// ID finds whichever TLD's account the platform returns first. The
+		// deposit's registrar is the account of the TLD being imported or
+		// nobody: it is not looked up by ID, provisioned or matched by name.
+		operatorAccount := false
+		if mappedID == "" {
+			var known bool
+			mappedID, provisionNote, known = resolveOperatorAccount(r.GurID, args.TLD, func(clid string) (bool, string) {
+				return verifyRegistrarExists(client, baseURL, token, clid)
+			})
+			operatorAccount = known
+			if operatorAccount {
+				activity.GetLogger(ctx).Info("Registry operator account", "gurid", r.GurID, "tld", args.TLD, "id", mappedID, "note", provisionNote)
+			}
+		}
+
 		// 2. Auto-map by GURID (Primary Strategy - "90% accurate")
 		noRegistrarWithGurID := false
-		if mappedID == "" && r.GurID > 0 {
+		if mappedID == "" && !operatorAccount && r.GurID > 0 {
 			rid, err := fetchRegistrarByGurID(client, baseURL, token, r.GurID)
 			if err == nil && rid != "" {
 				mappedID = rid
@@ -924,7 +941,7 @@ func (a *EscrowImportActivities) ResolveRegistrars(ctx context.Context, args Res
 		}
 
 		// 3. Auto-map by Name (Secondary Strategy - "Name Like")
-		if mappedID == "" {
+		if mappedID == "" && !operatorAccount {
 			rid, err := fetchRegistrarByNameLike(client, baseURL, token, sourceName)
 			if err == nil && rid != "" {
 				mappedID = rid
@@ -2691,6 +2708,12 @@ func (a *EscrowImportActivities) QAStagedDatabase(ctx context.Context, args QASt
 		report.AddCheck(check)
 
 		check, err = checkSponsorsNotConnected(db, lookup)
+		if err != nil {
+			return QAStagedDatabaseResult{}, err
+		}
+		report.AddCheck(check)
+
+		check, err = checkOperatorAccountsOfAnotherTLD(db, args.TLD, lookup)
 		if err != nil {
 			return QAStagedDatabaseResult{}, err
 		}

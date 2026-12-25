@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"sort"
 	"strings"
 	"unicode"
 
@@ -47,8 +48,9 @@ type QAAcknowledgement struct {
 }
 
 const (
-	qaRuleProvisionedByImport  = "registrars_provisioned_by_import"
-	qaRuleSponsorsNotConnected = "sponsors_not_connected"
+	qaRuleProvisionedByImport     = "registrars_provisioned_by_import"
+	qaRuleSponsorsNotConnected    = "sponsors_not_connected"
+	qaRuleOperatorAccountOtherTLD = "operator_account_of_another_tld"
 )
 
 // ensureProvisionedColumn adds registrar_mapping.provisioned to a staging
@@ -611,4 +613,144 @@ func acknowledgements(report *QAReport) []QAAcknowledgement {
 		out = append(out, QAAcknowledgement{Rule: c.Rule, Message: c.Message, AffectedCount: c.AffectedCount})
 	}
 	return out
+}
+
+// resolveOperatorAccount says which registrar a deposit's registrar is when
+// it carries one of the IANA IDs of the registry operator acting as registrar
+// (entities.TLDScopedReservedGurIDs). known is false for any other IANA ID,
+// and the caller then resolves the registrar as usual.
+//
+// For these IDs the answer is the account of the TLD being imported, when the
+// platform has it. Otherwise clid is empty and note says why, so the person
+// running the import maps the registrar by hand. Looking the ID up would
+// return another TLD's account, since every TLD has one under the same ID.
+func resolveOperatorAccount(gurID int, tld string, exists func(clid string) (bool, string)) (clid, note string, known bool) {
+	if _, ok := entities.TLDScopedReservedGurIDs[gurID]; !ok {
+		return "", "", false
+	}
+	want, ok := entities.OperatorRegistrarClID(gurID, tld)
+	if !ok {
+		return "", fmt.Sprintf("not mapped: IANA ID %d is the registry operator acting as registrar, and the import does not say which TLD it is for", gurID), true
+	}
+	if found, why := exists(want); !found {
+		note := fmt.Sprintf("not mapped: IANA ID %d is the registry operator acting as registrar, and %s has no registrar %s", gurID, tldForMessage(tld), want)
+		if why = strings.TrimSpace(why); why != "" {
+			// The lookup may have failed and not answered "no": say what it said.
+			note += " (" + why + ")"
+		}
+		return "", note, true
+	}
+	return want, "", true
+}
+
+// tldForMessage writes a TLD as people read it: ".co".
+func tldForMessage(tld string) string {
+	return "." + strings.ToLower(strings.Trim(strings.TrimSpace(tld), "."))
+}
+
+// checkOperatorAccountsOfAnotherTLD lists every account of a registry
+// operator acting as registrar (IANA ID 9998 or 9999) that the staged data
+// files objects under and that is not the account of the TLD being imported.
+//
+// Each TLD has its own two accounts, and its reports to ICANN count what
+// they sponsor. A domain of one TLD under another TLD's account is counted
+// for the wrong operator. The import no longer maps a deposit's registrar
+// there by itself; an override still can, and a staging database built
+// before that change may hold such a mapping. Somebody has to accept it, so
+// the finding is one to acknowledge and does not fail the gate.
+func checkOperatorAccountsOfAnotherTLD(db *sql.DB, tld string, lookup func(clid string) (registrarOnPlatform, error)) (QACheck, error) {
+	check := QACheck{
+		Rule:        qaRuleOperatorAccountOtherTLD,
+		Description: "Domains, hosts and contacts are not filed under another TLD's registry-operator account (IANA ID 9998 or 9999)",
+		Severity:    dataqa.SeverityAcknowledge,
+		Passed:      true,
+	}
+	type held struct{ domains, hosts, contacts int }
+	holders := map[string]*held{}
+	var order []string
+	for _, t := range []struct {
+		table string
+		add   func(h *held, n int)
+	}{
+		{"domains", func(h *held, n int) { h.domains = n }},
+		{"hosts", func(h *held, n int) { h.hosts = n }},
+		{"contacts", func(h *held, n int) { h.contacts = n }},
+	} {
+		// #nosec G202 -- the table name is one of three compile-time constants
+		rows, err := db.Query(`SELECT clID, COUNT(*) FROM ` + t.table + `
+			WHERE clID IN (SELECT registrar_clid FROM registrar_mapping WHERE registrar_clid IS NOT NULL AND registrar_clid != '')
+			GROUP BY clID ORDER BY 1`)
+		if err != nil {
+			return check, fmt.Errorf("read the registrars of %s: %w", t.table, err)
+		}
+		for rows.Next() {
+			var clid string
+			var n int
+			if err := rows.Scan(&clid, &n); err != nil {
+				rows.Close()
+				return check, fmt.Errorf("read the registrars of %s: %w", t.table, err)
+			}
+			h, ok := holders[clid]
+			if !ok {
+				h = &held{}
+				holders[clid] = h
+				order = append(order, clid)
+			}
+			t.add(h, n)
+		}
+		err = rows.Err()
+		rows.Close()
+		if err != nil {
+			return check, fmt.Errorf("read the registrars of %s: %w", t.table, err)
+		}
+	}
+	sort.Strings(order)
+
+	items := make([]map[string]any, 0)
+	var domains, hosts, contacts, notRead int64
+	for _, clid := range order {
+		rar, err := lookup(clid)
+		if err != nil {
+			// As in checkProvisionedByImport: a registrar that cannot be read
+			// fails the step only when it sponsors a domain. One that holds
+			// only hosts or contacts is counted and the report goes on.
+			if holders[clid].domains > 0 {
+				return check, err
+			}
+			notRead++
+			continue
+		}
+		own, ok := entities.OperatorRegistrarClID(rar.GurID, tld)
+		if _, operator := entities.TLDScopedReservedGurIDs[rar.GurID]; !operator || (ok && strings.EqualFold(own, clid)) {
+			continue
+		}
+		h := holders[clid]
+		domains += int64(h.domains)
+		hosts += int64(h.hosts)
+		contacts += int64(h.contacts)
+		items = append(items, map[string]any{
+			"clid": clid, "name": rar.Name, "gurid": rar.GurID, "accountOfThisTLD": own,
+			"domains": h.domains, "hosts": h.hosts, "contacts": h.contacts,
+		})
+	}
+	if len(items) == 0 {
+		check.Message = fmt.Sprintf("Nothing is filed under another TLD's registry-operator account; what the operator holds is under the accounts of %s", tldForMessage(tld))
+		if notRead > 0 {
+			check.Message += fmt.Sprintf(". %d registrar(s) that sponsor no domain could not be read from the platform and were not checked", notRead)
+			check.Detail = map[string]int64{"not_read_from_the_platform": notRead}
+		}
+		return check, nil
+	}
+	check.Passed = false
+	check.AffectedCount = len(items)
+	check.Detail = map[string]int64{
+		"accounts": int64(len(items)), "domains": domains, "hosts": hosts, "contacts": contacts,
+		"not_read_from_the_platform": notRead,
+	}
+	check.Message = fmt.Sprintf("%d registry-operator account(s) that are not those of %s hold %d domain(s), %d host(s) and %d contact(s) of this import. Each TLD has its own accounts under IANA IDs 9998 and 9999, and its reports count what they sponsor. To file these under the accounts of %s, run the import again and map the deposit's registrars to them", len(items), tldForMessage(tld), domains, hosts, contacts, tldForMessage(tld))
+	if len(items) > dataqa.MaxSampledItems {
+		items = items[:dataqa.MaxSampledItems]
+	}
+	check.SampledItems = items
+	return check, nil
 }
