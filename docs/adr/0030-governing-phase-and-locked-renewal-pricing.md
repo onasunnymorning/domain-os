@@ -35,7 +35,7 @@ Launch phases may overlap each other and the GA phase, each with its own contact
 
    A locked phase with no renewal price for the name in its base currency refuses the registration (`ErrRenewalPriceNotFound`): the promise could not be kept.
 
-7. **The lock covers the price, not the fees.** A grandfathered renewal still adds the governing phase's fees, as it did before this ADR.
+7. **A phase's fees are charged once, on the registration.** A fee is the phase's charge for taking a name in it, refundable or not with that registration. A renewal, auto-renewal, transfer or restore adds none, whether or not the domain's renewal price is locked. Before this ADR every quote added the fees of the phase it was priced in, so a name registered in a sunrise with a sunrise fee paid GA's fees again at every renewal.
 
 8. **A grandfathering record's void date is enforced: `Domain.IsGrandFatheredAt`.** From that instant the domain renews at its governing phase's price again. A renewal is priced as a whole at the moment it is made, so one made before the void date keeps the price for every year it adds.
 
@@ -44,6 +44,7 @@ Launch phases may overlap each other and the GA phase, each with its own contact
 - A name taken in a sunrise or landrush before General Registration can be deleted in its add grace period, renewed and transferred, under the launch phase's lifecycle and prices, and its contact policy applies to updates. RDAP publishes its contacts by the launch phase's contact policy during that time, where it published none; the TLD's publication policy (ADR 0021) still decides which roles are shown at all.
 - A phase roll that tightens the contact policy no longer blocks updates to the names already there. Nothing forces those names to comply; a registry that needs that has to ask its registrars.
 - An API client that named a phase in a renewal, transfer or restore quote now gets a 400.
+- A phase with fees bills less than it did on every renewal, transfer and restore: the price only. A registry that wants a recurring charge puts it in the renewal price.
 - Locked renewal pricing can be used for a founders' or landrush phase that promises a renewal price, for premium names without keeping one premium list on every later GA phase, and for a price rise that spares existing names (roll to a new GA phase; the old one was locked).
 - `phases` gains three columns (`renewal_pricing_mode`, `renewal_lock_ends`, `renewal_lock_years`); a phase from before them reads as `current`.
 
@@ -51,4 +52,3 @@ Launch phases may overlap each other and the GA phase, each with its own contact
 
 - **No UI.** Renewal pricing is set through `PUT /tlds/{tld}/phases/{phase}/renewal-pricing`; the phase page does not show it yet.
 - **GA-registered domains from before this ADR** are not governed in a quiet period. Backfilling their phase from the creation date is possible and was left out: no installation has a quiet period with such domains in it.
-- **Whether a lock should also fix fees.** Decision 7 keeps today's behaviour.

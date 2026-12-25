@@ -42,8 +42,14 @@ func (pe *PriceEngine) setQuoteParams() {
 	pe.Quote.Phase = &pe.Phase
 }
 
-// addPhaseFees gets the applicable fees from the phase and copies them tot he Quote and updates the Quote's total price
+// addPhaseFees copies the phase's fees to the Quote and adds them to its
+// total price, for a registration only (ADR 0030 decision 7): a fee is the
+// phase's charge for taking a name in it, paid once, by the registration
+// that creates the domain. A renewal, transfer or restore adds none.
 func (pe *PriceEngine) addPhaseFees() error {
+	if pe.QuoteRequest.TransactionType != TransactionTypeRegistration {
+		return nil
+	}
 	if pe.Phase.Fees != nil {
 		// Get the fees in the target currency
 		fees := pe.Phase.GetFees(pe.QuoteRequest.Currency)

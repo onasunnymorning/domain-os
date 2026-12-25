@@ -21,8 +21,8 @@ var (
 // DomainGrandFathering is the renewal price a domain keeps whatever the
 // phase that governs it charges: set by hand on the admin API, or at
 // registration in a phase that locks its renewal price
-// (Domain.LockRenewalPrice, ADR 0030). The amount is one year's price, fees
-// aside: the governing phase's fees are still added to a renewal.
+// (Domain.LockRenewalPrice, ADR 0030). The amount is one year's price and
+// the whole of what a renewal costs: a phase's fees are a registration's.
 type DomainGrandFathering struct {
 	GFAmount   uint64 `json:"Amount"`
 	GFCurrency string `json:"Currency"`

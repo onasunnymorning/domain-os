@@ -98,7 +98,7 @@ func (p *Phase) SetRenewalPricing(rp RenewalPricing, now time.Time) error {
 }
 
 // RenewalPriceFor is what the phase charges for one year's renewal of label
-// in its base currency, fees aside: the premium list's renewal amount when
+// in its base currency: the premium list's renewal amount when
 // label is among premium, the phase's renewal price otherwise. premium is
 // the phase's premium labels for label, in any currency. A phase that
 // has no such price in its base currency is ErrRenewalPriceNotFound.

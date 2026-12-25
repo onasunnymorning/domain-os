@@ -144,6 +144,26 @@ func TestLockedRenewalIsPricedByTheLock(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, int64(1500), quote.Price.Amount(), "the expiry loop's renewal keeps the lock too")
 
+	// The governing phase's fees are a registration's: no renewal adds
+	// them, locked or not, and a registration does.
+	ga.Fees = []Fee{{Name: "setup", Amount: 700, Currency: "USD"}}
+	quote, err = NewPriceEngine(ga, *d, fx, nil).GetQuote(req)
+	require.NoError(t, err)
+	assert.Equal(t, int64(3000), quote.Price.Amount(), "a locked renewal adds no phase fee")
+	for _, tx := range []TransactionType{TransactionTypeRenewal, TransactionTypeAutoRenewal, TransactionTypeTransfer, TransactionTypeRestore} {
+		plain := req
+		plain.TransactionType, plain.Years = tx, 1
+		quote, err = NewPriceEngine(ga, Domain{Name: "plain.test"}, fx, nil).GetQuote(plain)
+		require.NoError(t, err)
+		assert.Empty(t, quote.Fees[:len(quote.Fees)-1], "%s adds no phase fee", tx)
+	}
+	reg := req
+	reg.TransactionType, reg.Years = TransactionTypeRegistration, 1
+	quote, err = NewPriceEngine(ga, Domain{Name: "new.test"}, fx, nil).GetQuote(reg)
+	require.NoError(t, err)
+	assert.Equal(t, int64(3700), quote.Price.Amount(), "the registration pays the price and the fee")
+	ga.Fees = nil
+
 	passed := time.Now().UTC().AddDate(0, 0, -1)
 	d.GrandFathering.GFVoidDate = &passed
 	quote, err = NewPriceEngine(ga, *d, fx, nil).GetQuote(req)

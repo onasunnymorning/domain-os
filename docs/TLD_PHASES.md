@@ -81,9 +81,9 @@ Durations are whole days; unset means the default and `0` means zero days. Out-o
 **Money**
 
 - **Prices** (`…/prices`): one row per currency, with registration, renewal, transfer and restore amounts in minor units. Auto-renew uses the renewal amount; a missing currency falls back to the base currency through FX.
-- **Fees** (`…/fees`): named, per currency, flagged refundable; added to every quote on top of the price.
+- **Fees** (`…/fees`): named, per currency, flagged refundable; added on top of the price of a registration in the phase, and of nothing else. A renewal, transfer or restore pays the price only ([ADR 0030](adr/0030-governing-phase-and-locked-renewal-pricing.md)).
 - **Premium list** (`POST …/premium-list/{name}`): a label found on the list is priced from it instead of from the phase price. A grandfathered domain's renewal uses its fixed price ahead of both.
-- **Renewal pricing** (`PUT …/renewal-pricing`; [ADR 0030](adr/0030-governing-phase-and-locked-renewal-pricing.md)): `current` (default) or `locked`. In a locked phase every registration keeps the phase's renewal price for the name (the premium list's if it is on it, in the base currency, never the price paid) as the domain's grandfathering, until `lockEnds`: `transfer`, `delete` (the domain's life) or `date` with `lockYears` (1–100, from registration). It is a copy taken at registration: later price changes do not reach the domain, and changing the setting reaches only later registrations. The governing phase's fees are still added.
+- **Renewal pricing** (`PUT …/renewal-pricing`; [ADR 0030](adr/0030-governing-phase-and-locked-renewal-pricing.md)): `current` (default) or `locked`. In a locked phase every registration keeps the phase's renewal price for the name (the premium list's if it is on it, in the base currency, never the price paid) as the domain's grandfathering, until `lockEnds`: `transfer`, `delete` (the domain's life) or `date` with `lockYears` (1–100, from registration). It is a copy taken at registration: later price changes do not reach the domain, and changing the setting reaches only later registrations.
 - **Quotes** (`POST /domains/quote`): a phase may be named only for a registration and must not have ended. Every other transaction is priced by the phase that governs the domain.
 
 ## What is not configurable
