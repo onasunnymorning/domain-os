@@ -26,7 +26,7 @@ import type { RegistryOperator } from '@/lib/api/types';
 import type { TLD } from '@/lib/api/tlds';
 import { useAllRegistryOperators } from '@/lib/hooks/useRegistryOperators';
 import { useSearchShortcut } from '@/lib/hooks/useSearchShortcut';
-import { useTLDs } from '@/lib/hooks/useTLDs';
+import { useAllTLDs } from '@/lib/hooks/useTLDs';
 import { formatCount } from '@/lib/portfolio/format';
 import { cn } from '@/lib/utils';
 
@@ -59,8 +59,10 @@ export default function RegistryOperatorsPage() {
   const router = useRouter();
   // Every operator, not a first page: the search below only looks at what was read.
   const { data, isLoading, error, refetch } = useAllRegistryOperators();
-  // Every TLD in one read, shared out by operator, instead of a read per row.
-  const { data: tldData, isLoading: tldsLoading } = useTLDs({ pagesize: 1000 });
+  // Every TLD, shared out by operator, instead of a read per row.
+  const { data: tldData, isLoading: tldsLoading, error: tldError, refetch: refetchTLDs } = useAllTLDs();
+  // Without the TLDs there are no figures: a dash, never a zero that is not known.
+  const noFigures = tldsLoading || Boolean(tldError);
   const [query, setQuery] = useState('');
   const [createOpen, setCreateOpen] = useState(false);
 
@@ -70,7 +72,7 @@ export default function RegistryOperatorsPage() {
 
   const all: OperatorRow[] = useMemo(() => {
     const byOperator = new Map<string, TLD[]>();
-    for (const t of tldData?.Data ?? []) {
+    for (const t of tldData?.tlds ?? []) {
       const list = byOperator.get(t.RyID) ?? [];
       list.push(t);
       byOperator.set(t.RyID, list);
@@ -95,7 +97,7 @@ export default function RegistryOperatorsPage() {
       )
     : all;
 
-  const figure = (value: number) => (tldsLoading ? dash : formatCount(value));
+  const figure = (value: number) => (noFigures ? dash : formatCount(value));
 
   const columns: EditorialColumn<OperatorRow>[] = [
     {
@@ -121,7 +123,7 @@ export default function RegistryOperatorsPage() {
       cell: (r) => <span className="text-[15px] text-foreground">{figure(r.domains)}</span>,
     },
     { id: 'tldCount', header: 'TLDs', numeric: true, className: 'pr-8', cell: (r) => figure(r.tlds.length) },
-    { id: 'tlds', header: 'Largest TLDs', cell: (r) => (tldsLoading ? dash : <TLDLinks tlds={r.tlds} />) },
+    { id: 'tlds', header: 'Largest TLDs', cell: (r) => (noFigures ? dash : <TLDLinks tlds={r.tlds} />) },
     {
       id: 'email',
       header: 'Email',
@@ -163,6 +165,10 @@ export default function RegistryOperatorsPage() {
           </FilterBar>
         </Pinned>
 
+        {tldError && !error && (
+          <DataRefusal what="The domains and TLDs of each operator" reason={tldError.message} onRetry={() => void refetchTLDs()} />
+        )}
+
         {error ? (
           <DataRefusal what="The registry operators" reason={error.message} onRetry={() => void refetch()} />
         ) : (
@@ -198,6 +204,7 @@ export default function RegistryOperatorsPage() {
               {formatCount(rows.length)} {rows.length === 1 ? 'operator' : 'operators'}
             </span>
             {data?.complete === false && <span className="ml-3">There are more than this list reads.</span>}
+            {tldData?.complete === false && <span className="ml-3">The figures leave out TLDs past the first 50,000.</span>}
           </ListFooter>
         )}
       </PinnedRegion>

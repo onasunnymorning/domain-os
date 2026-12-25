@@ -36,7 +36,7 @@ describe('RegistryOperatorsPage', () => {
       error: null,
       refetch: vi.fn(),
     } as any);
-    vi.mocked(tldHooks.useTLDs).mockReturnValue({ data: { Data: TLDS }, isLoading: false } as any);
+    vi.mocked(tldHooks.useAllTLDs).mockReturnValue({ data: { tlds: TLDS, complete: true }, isLoading: false, error: null } as any);
   });
 
   it('lists operators by the domains under their TLDs, largest first', () => {
@@ -75,6 +75,21 @@ describe('RegistryOperatorsPage', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Create operator' }));
     expect(screen.getByRole('dialog')).toBeInTheDocument();
+  });
+
+  it('shows no figures, and says why, when the TLDs could not be read', () => {
+    vi.mocked(tldHooks.useAllTLDs).mockReturnValue({
+      data: undefined,
+      isLoading: false,
+      error: new Error('tlds forbidden'),
+      refetch: vi.fn(),
+    } as any);
+    render(<RegistryOperatorsPage />);
+
+    expect(screen.getByRole('alert')).toHaveTextContent('The domains and TLDs of each operator could not be shown.');
+    const row = screen.getAllByRole('row')[1];
+    expect(row).toHaveTextContent('Alpha Registry');
+    expect(row).not.toHaveTextContent('0');
   });
 
   it('says why when the list could not be read', () => {
