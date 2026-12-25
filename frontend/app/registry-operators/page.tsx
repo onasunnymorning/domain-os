@@ -24,7 +24,7 @@ import { ListFooter, dash, rowLink, textAction } from '@/components/editorial/li
 import { ROCreateDialog } from '@/components/registry-operators/ROCreateDialog';
 import type { RegistryOperator } from '@/lib/api/types';
 import type { TLD } from '@/lib/api/tlds';
-import { useRegistryOperators } from '@/lib/hooks/useRegistryOperators';
+import { useAllRegistryOperators } from '@/lib/hooks/useRegistryOperators';
 import { useSearchShortcut } from '@/lib/hooks/useSearchShortcut';
 import { useTLDs } from '@/lib/hooks/useTLDs';
 import { formatCount } from '@/lib/portfolio/format';
@@ -57,7 +57,8 @@ function TLDLinks({ tlds }: { tlds: TLD[] }) {
 
 export default function RegistryOperatorsPage() {
   const router = useRouter();
-  const { data, isLoading, error, refetch } = useRegistryOperators({ pagesize: 50 });
+  // Every operator, not a first page: the search below only looks at what was read.
+  const { data, isLoading, error, refetch } = useAllRegistryOperators();
   // Every TLD in one read, shared out by operator, instead of a read per row.
   const { data: tldData, isLoading: tldsLoading } = useTLDs({ pagesize: 1000 });
   const [query, setQuery] = useState('');
@@ -74,7 +75,7 @@ export default function RegistryOperatorsPage() {
       list.push(t);
       byOperator.set(t.RyID, list);
     }
-    return (data?.Data ?? [])
+    return (data?.operators ?? [])
       .map((operator) => {
         const tlds = [...(byOperator.get(operator.RyID) ?? [])].sort(
           (a, b) => (b.DomainCount ?? 0) - (a.DomainCount ?? 0)
@@ -196,6 +197,7 @@ export default function RegistryOperatorsPage() {
             <span className="font-mono text-mono-md tabular-nums" aria-live="polite">
               {formatCount(rows.length)} {rows.length === 1 ? 'operator' : 'operators'}
             </span>
+            {data?.complete === false && <span className="ml-3">There are more than this list reads.</span>}
           </ListFooter>
         )}
       </PinnedRegion>

@@ -30,8 +30,8 @@ const TLDS = [
 describe('RegistryOperatorsPage', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    vi.mocked(operatorHooks.useRegistryOperators).mockReturnValue({
-      data: { Data: OPERATORS },
+    vi.mocked(operatorHooks.useAllRegistryOperators).mockReturnValue({
+      data: { operators: OPERATORS, complete: true },
       isLoading: false,
       error: null,
       refetch: vi.fn(),
@@ -78,7 +78,7 @@ describe('RegistryOperatorsPage', () => {
   });
 
   it('says why when the list could not be read', () => {
-    vi.mocked(operatorHooks.useRegistryOperators).mockReturnValue({
+    vi.mocked(operatorHooks.useAllRegistryOperators).mockReturnValue({
       data: undefined,
       isLoading: false,
       error: new Error('forbidden'),
