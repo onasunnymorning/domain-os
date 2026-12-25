@@ -144,7 +144,7 @@ The next worker restart will create it. No CLI commands, no manual steps.
 
 Temporal keeps a schedule until it is deleted, so taking an entry out of `desiredSchedules()` does not stop it: the old schedule keeps firing, and if its workflow type was removed too, each run fails its first workflow task with `unable to find workflow type` and retries until someone terminates it.
 
-In the same change that removes or renames a schedule, add the old ID to `retiredSchedules()` in the same file. The next worker restart deletes it wherever it still exists. Set `TerminateRuns` when the workflow type is gone as well, so the runs the schedule left behind are terminated; leave it unset when the type is still registered, so a run in flight completes. Entries stay on the list for good, and a retired ID is never reused.
+In the same change that removes or renames a schedule, add the old ID to `retiredSchedules()` in the same file. The next worker restart deletes it wherever it still exists. Set `TerminateRuns` when the workflow type is gone as well (removed, or registered under another name), so the schedule is paused and the runs it left behind are terminated before it is deleted; leave it unset when the type is still registered, so a run in flight completes. Entries stay on the list for good, and a retired ID is never reused.
 
 ### Startup log output
 

@@ -382,11 +382,12 @@ type fakeTemporal struct {
 	client.Client
 
 	schedules    map[string][]string // schedule ID -> workflow IDs of its running runs
+	pauseErr     error
 	describeErr  error
 	terminateErr error
 	deleteErr    error
 
-	calls []string // "terminate <workflow id>" and "delete <schedule id>", in order
+	calls []string // "pause <schedule id>", "terminate <workflow id>" and "delete <schedule id>", in order
 }
 
 func (f *fakeTemporal) ScheduleClient() client.ScheduleClient { return &fakeScheduleClient{f: f} }
@@ -409,6 +410,17 @@ type fakeScheduleHandle struct {
 	client.ScheduleHandle
 	f  *fakeTemporal
 	id string
+}
+
+func (h *fakeScheduleHandle) Pause(context.Context, client.SchedulePauseOptions) error {
+	if h.f.pauseErr != nil {
+		return h.f.pauseErr
+	}
+	if _, ok := h.f.schedules[h.id]; !ok {
+		return serviceerror.NewNotFound("schedule not found")
+	}
+	h.f.calls = append(h.f.calls, "pause "+h.id)
+	return nil
 }
 
 func (h *fakeScheduleHandle) Describe(context.Context) (*client.ScheduleDescription, error) {
@@ -458,6 +470,18 @@ func Test_retiredSchedules_NotDesired(t *testing.T) {
 	}
 	require.Equal(t, "sync-registrars", sync.ID, "sync-registrars must stay on the retired list (ADR 0028)")
 	assert.True(t, sync.TerminateRuns)
+
+	// Every retired schedule whose workflow type no worker registers any more.
+	// dominos-restore-workflow fired "RestoreWorkflow", now registered as
+	// workflows.RestoreTypeName only.
+	for _, r := range retiredSchedules() {
+		switch r.ID {
+		case "sync-registrars", "dominos-sync-registrars", "dominos-restore-workflow":
+			assert.True(t, r.TerminateRuns, "%s starts a type that is no longer registered", r.ID)
+		default:
+			assert.False(t, r.TerminateRuns, "%s starts a type that still runs; decide deliberately", r.ID)
+		}
+	}
 }
 
 func Test_retireSchedule(t *testing.T) {
@@ -480,7 +504,8 @@ func Test_retireSchedule(t *testing.T) {
 		require.NoError(t, err)
 		assert.True(t, deleted)
 		// Empty run ID: the current run, whichever it is.
-		assert.Equal(t, []string{"terminate " + run + " run=", "delete sync-registrars"}, f.calls)
+		// Paused first: nothing may start between reading the runs and the delete.
+		assert.Equal(t, []string{"pause sync-registrars", "terminate " + run + " run=", "delete sync-registrars"}, f.calls)
 		assert.NotContains(t, f.schedules, "sync-registrars")
 	})
 
@@ -515,12 +540,20 @@ func Test_retireSchedule(t *testing.T) {
 		assert.Contains(t, f.schedules, "sync-registrars")
 	})
 
+	t.Run("a failed pause stops before anything is terminated", func(t *testing.T) {
+		f := &fakeTemporal{schedules: map[string][]string{"sync-registrars": {run}}, pauseErr: errors.New("unavailable")}
+		deleted, err := retireSchedule(ctx, f, gone)
+		require.Error(t, err)
+		assert.False(t, deleted)
+		assert.Empty(t, f.calls)
+	})
+
 	t.Run("describe and delete failures are reported", func(t *testing.T) {
 		f := &fakeTemporal{schedules: map[string][]string{"sync-registrars": nil}, describeErr: errors.New("unavailable")}
 		deleted, err := retireSchedule(ctx, f, gone)
 		require.Error(t, err)
 		assert.False(t, deleted)
-		assert.Empty(t, f.calls)
+		assert.Equal(t, []string{"pause sync-registrars"}, f.calls)
 
 		f = &fakeTemporal{schedules: map[string][]string{"sync-registrars": nil}, deleteErr: errors.New("unavailable")}
 		deleted, err = retireSchedule(ctx, f, gone)

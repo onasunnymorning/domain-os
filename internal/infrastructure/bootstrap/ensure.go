@@ -207,13 +207,16 @@ type retiredSchedule struct {
 // (Test_retiredSchedules_NotDesired).
 func retiredSchedules() []retiredSchedule {
 	const renamed = "renamed when the dominos- prefix was dropped from schedule IDs"
+	// dominos-restore-workflow fired the type "RestoreWorkflow", which workers
+	// have registered only as "Restore" since the Workflow suffix was dropped
+	// from type names: its runs are as stuck as SyncRegistrars ones.
 	const syncGone = "the SyncRegistrars workflow was replaced by reconcile-registrars (ADR 0028)"
 	return []retiredSchedule{
 		{ID: "sync-registrars", TerminateRuns: true, Reason: syncGone},
 		{ID: "dominos-sync-registrars", TerminateRuns: true, Reason: syncGone},
 		{ID: "dominos-expiry-loop", Reason: renamed},
 		{ID: "dominos-purge-loop", Reason: renamed},
-		{ID: "dominos-restore-workflow", Reason: renamed},
+		{ID: "dominos-restore-workflow", TerminateRuns: true, Reason: renamed},
 		{ID: "dominos-update-fx", Reason: renamed},
 	}
 }
@@ -276,9 +279,20 @@ func EnsureTemporalInfrastructure(c client.Client, opts Options) {
 //
 // Runs are terminated before the schedule is deleted: the schedule is the only
 // record of which runs it started, so if a termination fails the schedule is
-// left in place and the next startup tries again.
+// left in place and the next startup tries again. It is paused first, so that
+// it cannot start a run between the moment its runs are read and the moment it
+// is deleted; a schedule left paused by a failure here starts nothing more.
 func retireSchedule(ctx context.Context, c client.Client, r retiredSchedule) (bool, error) {
 	handle := c.ScheduleClient().GetHandle(ctx, r.ID)
+	if r.TerminateRuns {
+		err := handle.Pause(ctx, client.SchedulePauseOptions{Note: "retired: " + r.Reason})
+		if isNotFound(err) {
+			return false, nil
+		}
+		if err != nil {
+			return false, fmt.Errorf("pause retired schedule %q: %w", r.ID, err)
+		}
+	}
 	desc, err := handle.Describe(ctx)
 	if isNotFound(err) {
 		return false, nil
