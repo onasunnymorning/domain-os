@@ -22,10 +22,11 @@ type ExportRecord struct {
 	Kind   string `gorm:"size:32;not null"`
 	Filter string `gorm:"type:text;not null"`
 	// Criteria is the filter in words, as a JSON array. Added after the
-	// table (ADR 0010): a row from before it reads as no criteria.
-	Criteria    string `gorm:"type:text;not null;default:'[]'"`
-	RequestedBy string `gorm:"size:255;not null;index;index:idx_exports_requester_created,priority:1"`
-	State       string `gorm:"size:16;not null;check:state IN ('pending','running','completed','failed')"`
+	// table (ADR 0010), so it is nullable: a row from before it holds
+	// NULL, which reads as criteria that are not known, not as none.
+	Criteria    *string `gorm:"type:text"`
+	RequestedBy string  `gorm:"size:255;not null;index;index:idx_exports_requester_created,priority:1"`
+	State       string  `gorm:"size:16;not null;check:state IN ('pending','running','completed','failed')"`
 	// RowCount, PartCount and NextCursor are what a retry carries on from.
 	RowCount    int64     `gorm:"not null"`
 	ByteCount   int64     `gorm:"not null;default:0"`
@@ -56,10 +57,13 @@ type ExportRepository struct{ db *gorm.DB }
 func NewExportRepository(db *gorm.DB) *ExportRepository { return &ExportRepository{db: db} }
 
 func exportRecord(e *entities.Export) ExportRecord {
-	criteria := "[]"
-	// A list of strings always marshals.
-	if b, err := json.Marshal(e.Criteria); err == nil && len(e.Criteria) > 0 {
-		criteria = string(b)
+	// Nil criteria (not known) stay NULL; a list of strings always marshals.
+	var criteria *string
+	if e.Criteria != nil {
+		if b, err := json.Marshal(e.Criteria); err == nil {
+			text := string(b)
+			criteria = &text
+		}
 	}
 	return ExportRecord{
 		ID: e.ID, Kind: string(e.Kind), Filter: string(e.Filter), Criteria: criteria, RequestedBy: e.RequestedBy, State: string(e.State),
@@ -69,11 +73,15 @@ func exportRecord(e *entities.Export) ExportRecord {
 }
 
 func (r ExportRecord) export() *entities.Export {
-	// What is stored was written by exportRecord; anything else reads as
-	// no criteria rather than failing the read of the export.
-	criteria := []string{}
-	if err := json.Unmarshal([]byte(r.Criteria), &criteria); err != nil || criteria == nil {
-		criteria = []string{}
+	// NULL, or anything exportRecord did not write, reads as criteria that
+	// are not known rather than failing the read of the export.
+	var criteria []string
+	if r.Criteria != nil {
+		if err := json.Unmarshal([]byte(*r.Criteria), &criteria); err != nil {
+			criteria = nil
+		} else if criteria == nil {
+			criteria = []string{}
+		}
 	}
 	return &entities.Export{
 		ID: r.ID, Kind: entities.ExportKind(r.Kind), Filter: json.RawMessage(r.Filter), Criteria: criteria, RequestedBy: r.RequestedBy,

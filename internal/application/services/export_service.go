@@ -123,9 +123,10 @@ func (s *ExportService) Request(ctx context.Context, kind entities.ExportKind, f
 		return nil, fmt.Errorf("%w: the filter cannot be carried: %w", entities.ErrExportInvalid, err)
 	}
 
-	var criteria []string
+	// Known and empty for the whole list: nil would mean "not known".
+	criteria := []string{}
 	if filter != nil {
-		criteria = filter.Describe()
+		criteria = append(criteria, filter.Describe()...)
 	}
 	now := s.now()
 

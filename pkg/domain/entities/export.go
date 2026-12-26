@@ -83,7 +83,9 @@ type Export struct {
 	Filter json.RawMessage `json:"filter"`
 	// Criteria is the same filter in words, a phrase per criterion, as it
 	// was when the export was asked for: what the Exports menu and the
-	// first line of the file show. Empty for the whole list.
+	// first line of the file show. Empty for the whole list; nil (null in
+	// the API) on an export recorded before criteria were kept, whose
+	// filters are not known in words.
 	Criteria    []string    `json:"criteria"`
 	RequestedBy string      `json:"requestedBy"`
 	State       ExportState `json:"state"`
@@ -210,26 +212,41 @@ func ExportFileName(kind ExportKind, at time.Time) string {
 	return fmt.Sprintf("%s-%s.csv", kind, at.UTC().Format("20060102-150405"))
 }
 
+// exportNoteBreak reports the characters taken out of a criterion in an
+// export's note: what ends a line (control characters, and the Unicode line
+// and paragraph separators), what separates cells in a spreadsheet (comma,
+// semicolon; a tab is a control character), and the bar the note itself puts
+// between criteria.
+func exportNoteBreak(r rune) bool {
+	return unicode.IsControl(r) || unicode.Is(unicode.Zl, r) || unicode.Is(unicode.Zp, r) || r == ',' || r == ';' || r == '|'
+}
+
 // ExportNote is the first line of an export's file: which list it is, when
 // it was asked for and the filters it was made with, behind a "#" so that it
-// reads as a comment and not as a row. Criteria carry values that came from
-// outside (a name searched for). A spreadsheet opens the line as a row, so
-// such a value must not be able to end the line or start a cell of its own,
-// where it could be run as a formula: line breaks and the characters that
-// separate cells (comma, semicolon, tab) are taken out of it, and the line
-// itself has none.
+// reads as a comment and not as a row. Empty criteria are the whole list;
+// nil criteria are not known (an export recorded before they were kept), and
+// the note then says nothing about filters rather than that there were none.
+//
+// Criteria carry values that came from outside (a name searched for). A
+// spreadsheet opens the line as a row, so such a value must not be able to
+// end the line, start a cell of its own, where it could be run as a formula,
+// or pass for another criterion: exportNoteBreak names what is taken out of
+// it, and the line itself has no cell separator.
 func ExportNote(kind ExportKind, at time.Time, criteria []string) string {
-	filters := "none (the whole list)"
-	if len(criteria) > 0 {
+	note := fmt.Sprintf("# %s export. Asked for %s.", kind, at.UTC().Format("2006-01-02 15:04 UTC"))
+	switch {
+	case criteria == nil:
+	case len(criteria) == 0:
+		note += " Filters: none (the whole list)"
+	default:
 		clean := make([]string, len(criteria))
 		for i, c := range criteria {
-			clean[i] = strings.Join(strings.FieldsFunc(c, func(r rune) bool {
-				return unicode.IsControl(r) || r == ',' || r == ';'
-			}), " ")
+			// What is taken out leaves a space, and runs of spaces one.
+			clean[i] = strings.Join(strings.Fields(strings.Join(strings.FieldsFunc(c, exportNoteBreak), " ")), " ")
 		}
-		filters = strings.Join(clean, " | ")
+		note += " Filters: " + strings.Join(clean, " | ")
 	}
-	return fmt.Sprintf("# %s export. Asked for %s. Filters: %s\n", kind, at.UTC().Format("2006-01-02 15:04 UTC"), filters)
+	return note + "\n"
 }
 
 // ExportCell makes a value safe as a CSV cell. A spreadsheet runs a cell

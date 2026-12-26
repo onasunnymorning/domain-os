@@ -38,7 +38,7 @@ describe('ExportsMenu', () => {
         record({ id: 'e-4', kind: 'registrars', state: 'running', rows: 12000, criteria: [] }),
         record({ id: 'e-3', expiresAt: hours(48), criteria: ['TLD co', 'Status serverHold'] }),
         record({ id: 'e-2', state: 'failed', error: 'the export matches more rows than one export may hold' }),
-        record({ id: 'e-1', expiresAt: hours(-1) }),
+        record({ id: 'e-1', expiresAt: hours(-1), criteria: null }),
       ],
     });
     vi.mocked(exportsApi.getExportFile).mockResolvedValue(file);

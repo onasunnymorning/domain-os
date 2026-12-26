@@ -98,12 +98,15 @@ func (f ListRegistrarsFilter) Describe() []string {
 	add(f.TLD != "", "TLD %s", f.TLD)
 	add(f.FamilyEquals != "", "Family %s", f.FamilyEquals)
 	add(f.NoFamily, "In no family")
-	if f.SortBy != "" {
-		direction := "ascending"
-		if f.SortOrder == "desc" {
-			direction = "descending"
+	// The order as the list applies it: by domains, descending unless
+	// ascending is asked for. Any other order asked for is not one the list
+	// has, and its rows are in the usual order, by client ID.
+	if f.SortBy == "domain_count" {
+		direction := "descending"
+		if f.SortOrder == "asc" {
+			direction = "ascending"
 		}
-		add(true, "Sorted by %s, %s", f.SortBy, direction)
+		add(true, "Sorted by domains, %s", direction)
 	}
 	return out
 }

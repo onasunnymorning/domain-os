@@ -106,7 +106,7 @@ func TestExportCell(t *testing.T) {
 
 func TestExportNote(t *testing.T) {
 	at := time.Date(2026, 12, 26, 10, 0, 0, 0, time.UTC)
-	assert.Equal(t, "# domains export. Asked for 2026-12-26 10:00 UTC. Filters: none (the whole list)\n", ExportNote(ExportKindDomains, at, nil))
+	assert.Equal(t, "# domains export. Asked for 2026-12-26 10:00 UTC. Filters: none (the whole list)\n", ExportNote(ExportKindDomains, at, []string{}))
 	assert.Equal(t, "# registrars export. Asked for 2026-12-26 10:00 UTC. Filters: TLD example | Status ok\n",
 		ExportNote(ExportKindRegistrars, at, []string{"TLD example", "Status ok"}))
 	// A searched name is the caller's text: it cannot start a row of its
@@ -115,6 +115,11 @@ func TestExportNote(t *testing.T) {
 	assert.Equal(t, "# domains export. Asked for 2026-12-26 10:00 UTC. Filters: Name contains a =cmd() b =c() =d() =e()\n", note)
 	assert.NotContains(t, note, ",")
 	assert.NotContains(t, note, ";")
+	// Nor can it end the line with a Unicode separator, or pass for another filter.
+	assert.Equal(t, "# domains export. Asked for 2026-12-26 10:00 UTC. Filters: Name contains x Status ok =f() | TLD co\n",
+		ExportNote(ExportKindDomains, at, []string{"Name contains x | Status ok\u2028=f()\u2029", "TLD co"}))
+	// Filters that are not known are not said to be none.
+	assert.Equal(t, "# domains export. Asked for 2026-12-26 10:00 UTC.\n", ExportNote(ExportKindDomains, at, nil))
 }
 
 func TestNewExportKeepsCriteria(t *testing.T) {

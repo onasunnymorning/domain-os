@@ -86,6 +86,10 @@ func TestListDomainsFilterDescribe(t *testing.T) {
 
 func TestListRegistrarsFilterDescribe(t *testing.T) {
 	assert.Empty(t, ListRegistrarsFilter{}.Describe())
-	assert.Equal(t, []string{"Name contains acme", "IANA ID 146", "Connection connected", "In no family", "Sorted by name, ascending"},
-		ListRegistrarsFilter{NameLike: "acme", GuridEquals: 146, ConnectionEquals: "connected", NoFamily: true, SortBy: "name"}.Describe())
+	// An order the list does not have is not described: the rows are by client ID.
+	assert.Equal(t, []string{"Name contains acme", "IANA ID 146", "Connection connected", "In no family"},
+		ListRegistrarsFilter{NameLike: "acme", GuridEquals: 146, ConnectionEquals: "connected", NoFamily: true, SortBy: "name", SortOrder: "desc"}.Describe())
+	// By domains is descending unless ascending is asked for, as the list orders it.
+	assert.Equal(t, []string{"Sorted by domains, descending"}, ListRegistrarsFilter{SortBy: "domain_count"}.Describe())
+	assert.Equal(t, []string{"Sorted by domains, ascending"}, ListRegistrarsFilter{SortBy: "domain_count", SortOrder: "asc"}.Describe())
 }
