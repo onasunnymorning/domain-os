@@ -75,3 +75,35 @@ func (f ListRegistrarsFilter) ToQueryParams() string {
 	}
 	return queryString
 }
+
+// Describe says in words what the filter narrows the list to and how it is
+// ordered, a phrase per criterion. It is what an export is marked with
+// (ADR 0031); empty for the whole list in its default order.
+func (f ListRegistrarsFilter) Describe() []string {
+	var out []string
+	add := func(set bool, format string, args ...any) {
+		if set {
+			out = append(out, fmt.Sprintf(format, args...))
+		}
+	}
+	add(f.ClidLike != "", "Client ID contains %s", f.ClidLike)
+	add(f.NameLike != "", "Name contains %s", f.NameLike)
+	add(f.NickNameLike != "", "Nickname contains %s", f.NickNameLike)
+	add(f.GuridEquals != 0, "IANA ID %d", f.GuridEquals)
+	add(f.EmailLike != "", "Email contains %s", f.EmailLike)
+	add(f.StatusEquals != "", "Status %s", f.StatusEquals)
+	add(f.IANAStatusEquals != "", "IANA status %s", f.IANAStatusEquals)
+	add(f.ConnectionEquals != "", "Connection %s", f.ConnectionEquals)
+	add(f.AutorenewEquals != "", "Auto-renew %s", f.AutorenewEquals)
+	add(f.TLD != "", "TLD %s", f.TLD)
+	add(f.FamilyEquals != "", "Family %s", f.FamilyEquals)
+	add(f.NoFamily, "In no family")
+	if f.SortBy != "" {
+		direction := "ascending"
+		if f.SortOrder == "desc" {
+			direction = "descending"
+		}
+		add(true, "Sorted by %s, %s", f.SortBy, direction)
+	}
+	return out
+}

@@ -13,7 +13,7 @@ var exportNow = time.Date(2026, 12, 26, 10, 0, 0, 0, time.UTC)
 
 func newTestExport(t *testing.T) *Export {
 	t.Helper()
-	e, err := NewExport("e-1", ExportKindDomains, json.RawMessage(`{"TldEquals":"example"}`), "auth0|admin", exportNow)
+	e, err := NewExport("e-1", ExportKindDomains, json.RawMessage(`{"TldEquals":"example"}`), []string{"TLD example"}, "auth0|admin", exportNow)
 	require.NoError(t, err)
 	return e
 }
@@ -24,11 +24,11 @@ func TestNewExport(t *testing.T) {
 	assert.Equal(t, exportNow, e.CreatedAt)
 	assert.Equal(t, "domains-20261226-100000.csv", e.FileName())
 
-	_, err := NewExport(" ", ExportKindDomains, json.RawMessage(`{}`), "", exportNow)
+	_, err := NewExport(" ", ExportKindDomains, json.RawMessage(`{}`), nil, "", exportNow)
 	require.ErrorIs(t, err, ErrExportInvalid)
-	_, err = NewExport("e-1", ExportKind("hosts"), json.RawMessage(`{}`), "", exportNow)
+	_, err = NewExport("e-1", ExportKind("hosts"), json.RawMessage(`{}`), nil, "", exportNow)
 	require.ErrorIs(t, err, ErrExportKindUnknown)
-	_, err = NewExport("e-1", ExportKindDomains, json.RawMessage(`{`), "", exportNow)
+	_, err = NewExport("e-1", ExportKindDomains, json.RawMessage(`{`), nil, "", exportNow)
 	require.ErrorIs(t, err, ErrExportInvalid)
 }
 
@@ -102,4 +102,23 @@ func TestExportCell(t *testing.T) {
 	} {
 		assert.Equal(t, want, ExportCell(in), "%q", in)
 	}
+}
+
+func TestExportNote(t *testing.T) {
+	at := time.Date(2026, 12, 26, 10, 0, 0, 0, time.UTC)
+	assert.Equal(t, "# domains export. Asked for 2026-12-26 10:00 UTC. Filters: none (the whole list)\n", ExportNote(ExportKindDomains, at, nil))
+	assert.Equal(t, "# registrars export. Asked for 2026-12-26 10:00 UTC. Filters: TLD example | Status ok\n",
+		ExportNote(ExportKindRegistrars, at, []string{"TLD example", "Status ok"}))
+	// A searched name is the caller's text: it cannot start a row of its
+	// own, nor a cell of its own when a spreadsheet opens the line.
+	note := ExportNote(ExportKindDomains, at, []string{"Name contains a\r\n=cmd()\nb,=c();=d()\t=e()"})
+	assert.Equal(t, "# domains export. Asked for 2026-12-26 10:00 UTC. Filters: Name contains a =cmd() b =c() =d() =e()\n", note)
+	assert.NotContains(t, note, ",")
+	assert.NotContains(t, note, ";")
+}
+
+func TestNewExportKeepsCriteria(t *testing.T) {
+	e, err := NewExport("e-1", ExportKindDomains, json.RawMessage(`{}`), nil, "", exportNow)
+	require.NoError(t, err)
+	assert.Equal(t, []string{}, e.Criteria, "no criteria is an empty list, not null, in the API")
 }

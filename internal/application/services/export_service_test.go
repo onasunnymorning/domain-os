@@ -152,12 +152,23 @@ func exportService(repo *memExportRepo, src interfaces.ExportSource, starter int
 
 func csvRecords(t *testing.T, body []byte) [][]string {
 	t.Helper()
-	records, err := csv.NewReader(bytes.NewReader(body)).ReadAll()
+	r := csv.NewReader(bytes.NewReader(body))
+	// The file's first line is its note (entities.ExportNote).
+	r.Comment = '#'
+	records, err := r.ReadAll()
 	require.NoError(t, err)
 	return records
 }
 
+// firstLine is the note a file starts with.
+func firstLine(body []byte) string {
+	line, _, _ := bytes.Cut(body, []byte("\n"))
+	return string(line)
+}
+
 type exportTestFilter struct{ TLD string }
+
+func (f exportTestFilter) Describe() []string { return []string{"TLD " + f.TLD} }
 
 func TestExportRequestDirect(t *testing.T) {
 	ctx := context.Background()
@@ -176,6 +187,7 @@ func TestExportRequestDirect(t *testing.T) {
 		assert.Equal(t, []string{"Name", "N"}, records[0])
 		assert.Equal(t, []string{"row-0", "0"}, records[1])
 		assert.Equal(t, []string{"row-2499", "2499"}, records[2500])
+		assert.Equal(t, "# domains export. Asked for 2026-12-26 10:00 UTC. Filters: TLD example", firstLine(answer.File.Body), "the file says what it was made with")
 
 		assert.Equal(t, 3, src.reads)
 		assert.Equal(t, `{"TLD":"example"}`, src.filters[0], "the source reads the filter that was asked with")
@@ -196,6 +208,7 @@ func TestExportRequestDirect(t *testing.T) {
 		answer, err := exportService(newMemExportRepo(), &numberedSource{}, nil, 10).Request(ctx, entities.ExportKindDomains, nil, "admin")
 		require.NoError(t, err)
 		assert.Equal(t, [][]string{{"Name", "N"}}, csvRecords(t, answer.File.Body))
+		assert.Equal(t, "# domains export. Asked for 2026-12-26 10:00 UTC. Filters: none (the whole list)", firstLine(answer.File.Body))
 	})
 
 	t.Run("a list with no source is refused", func(t *testing.T) {
@@ -222,6 +235,7 @@ func TestExportRequestBackground(t *testing.T) {
 		assert.Equal(t, entities.ExportPending, answer.Export.State)
 		assert.Equal(t, "admin", answer.Export.RequestedBy)
 		assert.JSONEq(t, `{"TLD":"example"}`, string(answer.Export.Filter))
+		assert.Equal(t, []string{"TLD example"}, answer.Export.Criteria, "the filter is kept in words too")
 		assert.Equal(t, []string{"e-1"}, starter.started)
 		assert.Contains(t, repo.exports, "e-1")
 		assert.Equal(t, 3, src.reads, "it stops reading at the page that passes the cutoff")
@@ -246,7 +260,7 @@ func TestExportRunAndFetch(t *testing.T) {
 	ctx := context.Background()
 	repo, src := newMemExportRepo(), &numberedSource{n: 2300}
 	svc := exportService(repo, src, &fakeExportStarter{}, 1000)
-	_, err := svc.Request(ctx, entities.ExportKindDomains, nil, "admin")
+	_, err := svc.Request(ctx, entities.ExportKindDomains, exportTestFilter{TLD: "example"}, "admin")
 	require.NoError(t, err)
 
 	t.Run("the file cannot be fetched before it is written", func(t *testing.T) {
@@ -269,6 +283,8 @@ func TestExportRunAndFetch(t *testing.T) {
 		records := csvRecords(t, file.Bytes())
 		require.Len(t, records, 2301)
 		assert.Equal(t, []string{"Name", "N"}, records[0])
+		assert.Equal(t, "# domains export. Asked for 2026-12-26 10:00 UTC. Filters: TLD example", firstLine(file.Bytes()), "the note leads the file, once")
+		assert.Equal(t, 1, bytes.Count(file.Bytes(), []byte("# domains export")))
 		for i := 1; i <= 2300; i++ {
 			require.Equal(t, strconv.Itoa(i-1), records[i][1])
 		}
@@ -361,7 +377,7 @@ func TestExportDirectRowsBounds(t *testing.T) {
 
 func TestExportCellsAreNeutralised(t *testing.T) {
 	var out bytes.Buffer
-	require.NoError(t, exportCSV(&out, []string{"Name"}, [][]string{{"=cmd|' /C calc'!A0"}, {"Example, Inc."}}))
+	require.NoError(t, exportCSV(&out, "", []string{"Name"}, [][]string{{"=cmd|' /C calc'!A0"}, {"Example, Inc."}}))
 	records := csvRecords(t, out.Bytes())
 	assert.Equal(t, [][]string{{"Name"}, {"'=cmd|' /C calc'!A0"}, {"Example, Inc."}}, records)
 }

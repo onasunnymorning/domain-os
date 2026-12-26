@@ -68,3 +68,24 @@ func TestListDomainsFilterIsCarriedWhole(t *testing.T) {
 		f.ToQueryParams())
 	assert.Equal(t, "&no_nameservers=true", ListDomainsFilter{NoNameservers: true}.ToQueryParams())
 }
+
+func TestListDomainsFilterDescribe(t *testing.T) {
+	assert.Empty(t, ListDomainsFilter{}.Describe(), "the whole list in its default order has nothing to say")
+	got := ListDomainsFilter{
+		NameLike: "shop", TldEquals: "co", ClidEquals: "146-godaddy", Statuses: []string{"clientHold", "serverHold"},
+		Lifecycle: entities.DomainLifecycleRedemption, NoNameservers: true, IDN: true,
+		ExpiresBefore: time.Date(2027, 1, 25, 0, 0, 0, 0, time.UTC), CreatedAfter: time.Date(2026, 1, 2, 23, 59, 59, 0, time.UTC),
+		SortBy: entities.DomainSortExpiry, SortOrder: "desc",
+	}.Describe()
+	assert.Equal(t, []string{
+		"Name contains shop", "Registrar 146-godaddy", "TLD co", "Status clientHold and serverHold", "Lifecycle redemption",
+		"Created after 2026-01-02 23:59 UTC", "Expires before 2027-01-25", "No nameservers", "IDN only", "Sorted by expiry, descending",
+	}, got)
+	assert.Equal(t, []string{"Sorted by roid, descending"}, ListDomainsFilter{SortOrder: "desc"}.Describe())
+}
+
+func TestListRegistrarsFilterDescribe(t *testing.T) {
+	assert.Empty(t, ListRegistrarsFilter{}.Describe())
+	assert.Equal(t, []string{"Name contains acme", "IANA ID 146", "Connection connected", "In no family", "Sorted by name, ascending"},
+		ListRegistrarsFilter{NameLike: "acme", GuridEquals: 146, ConnectionEquals: "connected", NoFamily: true, SortBy: "name"}.Describe())
+}

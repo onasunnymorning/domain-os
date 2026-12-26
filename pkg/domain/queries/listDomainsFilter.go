@@ -179,6 +179,57 @@ func (df ListDomainsFilter) ToQueryParams() string {
 	return queryString
 }
 
+// describeTime writes a time of a filter: the day when it is midnight UTC,
+// the minute otherwise.
+func describeTime(t time.Time) string {
+	t = t.UTC()
+	if t.Hour() == 0 && t.Minute() == 0 && t.Second() == 0 {
+		return t.Format("2006-01-02")
+	}
+	return t.Format("2006-01-02 15:04 UTC")
+}
+
+// Describe says in words what the filter narrows the list to and how it is
+// ordered, a phrase per criterion, in the order the page shows them. It is
+// what an export is marked with (ADR 0031); empty for the whole list in its
+// default order.
+func (df ListDomainsFilter) Describe() []string {
+	var out []string
+	add := func(set bool, format string, args ...any) {
+		if set {
+			out = append(out, fmt.Sprintf(format, args...))
+		}
+	}
+	add(df.NameLike != "", "Name contains %s", df.NameLike)
+	add(df.NameEquals != "", "Name is %s", df.NameEquals)
+	add(df.ClidEquals != "", "Registrar %s", df.ClidEquals)
+	add(df.FamilyEquals != "", "Registrar family %s", df.FamilyEquals)
+	add(df.TldEquals != "", "TLD %s", df.TldEquals)
+	add(len(df.Statuses) > 0, "Status %s", strings.Join(df.Statuses, " and "))
+	add(df.Lifecycle != "", "Lifecycle %s", df.Lifecycle)
+	add(!df.CreatedAfter.IsZero(), "Created after %s", describeTime(df.CreatedAfter))
+	add(!df.CreatedBefore.IsZero(), "Created before %s", describeTime(df.CreatedBefore))
+	add(!df.ExpiresAfter.IsZero(), "Expires after %s", describeTime(df.ExpiresAfter))
+	add(!df.ExpiresBefore.IsZero(), "Expires before %s", describeTime(df.ExpiresBefore))
+	add(!df.TransferredAfter.IsZero(), "Transferred after %s", describeTime(df.TransferredAfter))
+	add(df.ContactID != "", "Contact %s", df.ContactID)
+	add(df.Nameserver != "", "Nameserver %s", df.Nameserver)
+	add(df.NoNameservers, "No nameservers")
+	add(df.DNSSEC != "", "DNSSEC %s", df.DNSSEC)
+	add(df.RegistrationPhase != "", "Registration phase %s", df.RegistrationPhase)
+	add(df.IDN, "IDN only")
+	add(df.RoidGreaterThan != "", "RoID above %s", df.RoidGreaterThan)
+	add(df.RoidLessThan != "", "RoID below %s", df.RoidLessThan)
+	if by, desc := df.Sort(); df.SortBy != "" || desc {
+		direction := "ascending"
+		if desc {
+			direction = "descending"
+		}
+		add(true, "Sorted by %s, %s", by, direction)
+	}
+	return out
+}
+
 // IsEmpty returns true if all filter criteria are zero/empty.
 func (df ListDomainsFilter) IsEmpty() bool {
 	return df.RoidGreaterThan == "" &&

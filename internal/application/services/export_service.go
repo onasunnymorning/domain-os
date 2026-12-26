@@ -85,8 +85,14 @@ func (s *ExportService) source(kind entities.ExportKind) (interfaces.ExportSourc
 	return src, nil
 }
 
-// exportCSV writes rows, with the header first when asked, as CSV.
-func exportCSV(w io.Writer, header []string, rows [][]string) error {
+// exportCSV writes rows as CSV. The first part of a file is given its note
+// (entities.ExportNote) and the header, which lead it; later parts neither.
+func exportCSV(w io.Writer, note string, header []string, rows [][]string) error {
+	if note != "" {
+		if _, err := io.WriteString(w, note); err != nil {
+			return err
+		}
+	}
 	cw := csv.NewWriter(w)
 	if header != nil {
 		if err := cw.Write(header); err != nil {
@@ -107,7 +113,7 @@ func exportCSV(w io.Writer, header []string, rows [][]string) error {
 }
 
 // Request implements interfaces.ExportService.
-func (s *ExportService) Request(ctx context.Context, kind entities.ExportKind, filter any, requestedBy string) (*entities.ExportAnswer, error) {
+func (s *ExportService) Request(ctx context.Context, kind entities.ExportKind, filter interfaces.ExportFilter, requestedBy string) (*entities.ExportAnswer, error) {
 	src, err := s.source(kind)
 	if err != nil {
 		return nil, err
@@ -117,6 +123,12 @@ func (s *ExportService) Request(ctx context.Context, kind entities.ExportKind, f
 		return nil, fmt.Errorf("%w: the filter cannot be carried: %w", entities.ErrExportInvalid, err)
 	}
 
+	var criteria []string
+	if filter != nil {
+		criteria = filter.Describe()
+	}
+	now := s.now()
+
 	// The direct attempt is the export when it fits (ADR 0031, decision 2).
 	var (
 		body   bytes.Buffer
@@ -124,7 +136,7 @@ func (s *ExportService) Request(ctx context.Context, kind entities.ExportKind, f
 		cursor string
 		fits   = true
 	)
-	if err := exportCSV(&body, src.Header(), nil); err != nil {
+	if err := exportCSV(&body, entities.ExportNote(kind, now, criteria), src.Header(), nil); err != nil {
 		return nil, fmt.Errorf("writing the export: %w", err)
 	}
 	for {
@@ -137,7 +149,7 @@ func (s *ExportService) Request(ctx context.Context, kind entities.ExportKind, f
 			fits = false
 			break
 		}
-		if err := exportCSV(&body, nil, rows); err != nil {
+		if err := exportCSV(&body, "", nil, rows); err != nil {
 			return nil, fmt.Errorf("writing the export: %w", err)
 		}
 		if next == "" {
@@ -148,7 +160,6 @@ func (s *ExportService) Request(ctx context.Context, kind entities.ExportKind, f
 		}
 		cursor = next
 	}
-	now := s.now()
 	if fits {
 		return &entities.ExportAnswer{File: &entities.ExportFile{Name: entities.ExportFileName(kind, now), Rows: total, Body: body.Bytes()}}, nil
 	}
@@ -156,7 +167,7 @@ func (s *ExportService) Request(ctx context.Context, kind entities.ExportKind, f
 	if s.starter == nil {
 		return nil, fmt.Errorf("%w: this process cannot reach the worker", entities.ErrExportNotStarted)
 	}
-	export, err := entities.NewExport(s.newID(), kind, raw, requestedBy, now)
+	export, err := entities.NewExport(s.newID(), kind, raw, criteria, requestedBy, now)
 	if err != nil {
 		return nil, err
 	}
@@ -254,12 +265,15 @@ func (s *ExportService) Run(ctx context.Context, id string, beat func(rows int64
 		if len(rows) == 0 && next != "" {
 			return nil, fmt.Errorf("reading %s for export %s: an empty page named a next page", export.Kind, export.ID)
 		}
-		var header []string
+		var (
+			note   string
+			header []string
+		)
 		if export.Parts == 0 {
-			header = src.Header()
+			note, header = entities.ExportNote(export.Kind, export.CreatedAt, export.Criteria), src.Header()
 		}
 		var plain, part bytes.Buffer
-		if err := exportCSV(&plain, header, rows); err != nil {
+		if err := exportCSV(&plain, note, header, rows); err != nil {
 			return nil, fmt.Errorf("writing export %s: %w", export.ID, err)
 		}
 		size := plain.Len()

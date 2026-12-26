@@ -16,7 +16,7 @@ import (
 func newStoredExport(t *testing.T, repo *ExportRepository, at time.Time) *entities.Export {
 	t.Helper()
 	id := fmt.Sprintf("export-test-%d", time.Now().UnixNano())
-	export, err := entities.NewExport(id, entities.ExportKindDomains, json.RawMessage(`{"TldEquals":"example"}`), "auth0|admin", at)
+	export, err := entities.NewExport(id, entities.ExportKindDomains, json.RawMessage(`{"TldEquals":"example"}`), []string{"TLD example", "Status clientHold"}, "auth0|admin", at)
 	require.NoError(t, err)
 	require.NoError(t, repo.Create(context.Background(), export))
 	t.Cleanup(func() {
@@ -38,6 +38,7 @@ func TestExportRepository(t *testing.T) {
 		assert.Equal(t, entities.ExportPending, got.State)
 		assert.Equal(t, entities.ExportKindDomains, got.Kind)
 		assert.JSONEq(t, `{"TldEquals":"example"}`, string(got.Filter))
+		assert.Equal(t, []string{"TLD example", "Status clientHold"}, got.Criteria)
 		assert.Equal(t, "auth0|admin", got.RequestedBy)
 		assert.True(t, got.CreatedAt.Equal(at))
 		assert.Nil(t, got.StartedAt)
@@ -62,7 +63,7 @@ func TestExportRepository(t *testing.T) {
 
 		// A second writer that still thinks no part is stored is refused,
 		// and leaves nothing behind.
-		stale, err := entities.NewExport(export.ID, entities.ExportKindDomains, json.RawMessage(`{}`), "", at)
+		stale, err := entities.NewExport(export.ID, entities.ExportKindDomains, json.RawMessage(`{}`), nil, "", at)
 		require.NoError(t, err)
 		require.NoError(t, stale.Begin(at))
 		require.NoError(t, stale.Wrote(999, 6, "other"))
@@ -153,7 +154,7 @@ func TestExportRepository(t *testing.T) {
 			id := fmt.Sprintf("export-list-%d-%d", time.Now().UnixNano(), i)
 			// Two share an instant: the ID keeps their order fixed.
 			created := at.Add(time.Duration(i/2) * time.Minute)
-			export, err := entities.NewExport(id, entities.ExportKindRegistrars, json.RawMessage(`{}`), who, created)
+			export, err := entities.NewExport(id, entities.ExportKindRegistrars, json.RawMessage(`{}`), nil, who, created)
 			require.NoError(t, err)
 			require.NoError(t, repo.Create(ctx, export))
 			ids = append(ids, id)

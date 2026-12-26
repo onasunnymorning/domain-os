@@ -35,8 +35,8 @@ describe('ExportsMenu', () => {
     const file = new Blob(['Domain Name\n']);
     vi.mocked(exportsApi.listExports).mockResolvedValue({
       Data: [
-        record({ id: 'e-4', kind: 'registrars', state: 'running', rows: 12000 }),
-        record({ id: 'e-3', expiresAt: hours(48) }),
+        record({ id: 'e-4', kind: 'registrars', state: 'running', rows: 12000, criteria: [] }),
+        record({ id: 'e-3', expiresAt: hours(48), criteria: ['TLD co', 'Status serverHold'] }),
         record({ id: 'e-2', state: 'failed', error: 'the export matches more rows than one export may hold' }),
         record({ id: 'e-1', expiresAt: hours(-1) }),
       ],
@@ -55,6 +55,10 @@ describe('ExportsMenu', () => {
     expect(items[1]).toHaveTextContent('250,000 rows · kept for');
     expect(items[2]).toHaveTextContent('Failed: the export matches more rows than one export may hold');
     expect(items[3]).toHaveTextContent('the file has expired');
+    // Each says what it was made with; one from before that was recorded says nothing.
+    expect(items[0]).toHaveTextContent('Whole list, no filters');
+    expect(items[1]).toHaveTextContent('TLD co · Status serverHold');
+    expect(items[3]).not.toHaveTextContent('no filters');
 
     // Only the ready, unexpired one can be downloaded.
     const downloads = screen.getAllByRole('button', { name: /^Download/ });

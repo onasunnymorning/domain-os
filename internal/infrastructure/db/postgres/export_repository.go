@@ -18,9 +18,12 @@ import (
 
 // ExportRecord is one background export: exports.
 type ExportRecord struct {
-	ID          string `gorm:"primaryKey;size:36"`
-	Kind        string `gorm:"size:32;not null"`
-	Filter      string `gorm:"type:text;not null"`
+	ID     string `gorm:"primaryKey;size:36"`
+	Kind   string `gorm:"size:32;not null"`
+	Filter string `gorm:"type:text;not null"`
+	// Criteria is the filter in words, as a JSON array. Added after the
+	// table (ADR 0010): a row from before it reads as no criteria.
+	Criteria    string `gorm:"type:text;not null;default:'[]'"`
 	RequestedBy string `gorm:"size:255;not null;index;index:idx_exports_requester_created,priority:1"`
 	State       string `gorm:"size:16;not null;check:state IN ('pending','running','completed','failed')"`
 	// RowCount, PartCount and NextCursor are what a retry carries on from.
@@ -53,16 +56,27 @@ type ExportRepository struct{ db *gorm.DB }
 func NewExportRepository(db *gorm.DB) *ExportRepository { return &ExportRepository{db: db} }
 
 func exportRecord(e *entities.Export) ExportRecord {
+	criteria := "[]"
+	// A list of strings always marshals.
+	if b, err := json.Marshal(e.Criteria); err == nil && len(e.Criteria) > 0 {
+		criteria = string(b)
+	}
 	return ExportRecord{
-		ID: e.ID, Kind: string(e.Kind), Filter: string(e.Filter), RequestedBy: e.RequestedBy, State: string(e.State),
+		ID: e.ID, Kind: string(e.Kind), Filter: string(e.Filter), Criteria: criteria, RequestedBy: e.RequestedBy, State: string(e.State),
 		RowCount: e.Rows, ByteCount: e.Bytes, PartCount: e.Parts, NextCursor: e.Cursor, Error: e.Error,
 		CreatedAt: e.CreatedAt, StartedAt: e.StartedAt, CompletedAt: e.CompletedAt, ExpiresAt: e.ExpiresAt,
 	}
 }
 
 func (r ExportRecord) export() *entities.Export {
+	// What is stored was written by exportRecord; anything else reads as
+	// no criteria rather than failing the read of the export.
+	criteria := []string{}
+	if err := json.Unmarshal([]byte(r.Criteria), &criteria); err != nil || criteria == nil {
+		criteria = []string{}
+	}
 	return &entities.Export{
-		ID: r.ID, Kind: entities.ExportKind(r.Kind), Filter: json.RawMessage(r.Filter), RequestedBy: r.RequestedBy,
+		ID: r.ID, Kind: entities.ExportKind(r.Kind), Filter: json.RawMessage(r.Filter), Criteria: criteria, RequestedBy: r.RequestedBy,
 		State: entities.ExportState(r.State), Rows: r.RowCount, Bytes: r.ByteCount, Parts: r.PartCount, Cursor: r.NextCursor, Error: r.Error,
 		CreatedAt: r.CreatedAt.UTC(), StartedAt: utcPtr(r.StartedAt), CompletedAt: utcPtr(r.CompletedAt), ExpiresAt: utcPtr(r.ExpiresAt),
 	}
