@@ -220,6 +220,7 @@ Versions are pinned in `.tool-versions` (asdf/mise), `go.mod`, and `frontend/.nv
 - Docker Desktop (with Compose v2)
 - Go 1.26.5 — backend
 - Node.js 22 — frontend only; the backend and the test suite do not need it
+- `dnsviz` — only for the DNSSEC page when the API runs on the host (`make local`); the Docker images carry their own. `make doctor` warns when it is missing and prints the install command
 
 No cloud accounts. Doppler is used for staging and production secrets, but nothing in the local boot or test path reads it.
 

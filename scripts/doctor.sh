@@ -130,6 +130,19 @@ else
   warn "lsof not available — skipping port checks" "ports will still fail loudly at 'make dev' if taken"
 fi
 
+# ── dnsviz (DNSSEC visualizer, native runs only) ─────────────────────────────
+# The admin API shells out to `dnsviz` for the DNSSEC page. The Docker images
+# install it, so `make dev` never needs it on the host; `make local` runs the
+# API on the host, where a missing dnsviz shows up only as an error on that
+# page. A warning, not a failure: nothing else depends on it. Silent in quiet
+# mode, which is `make dev`, where the host's dnsviz is never used.
+if command -v dnsviz >/dev/null 2>&1; then
+  ok "dnsviz is installed (DNSSEC visualizer under 'make local')"
+elif [[ $QUIET -eq 0 ]]; then
+  warn "dnsviz is not installed — the DNSSEC page fails when the API runs on the host ('make local'); 'make dev' is unaffected" \
+       "uv tool install dnsviz --with dnspython --with cryptography   (or: pip install dnsviz dnspython cryptography)"
+fi
+
 # ── Disk ─────────────────────────────────────────────────────────────────────
 # Images plus build cache for five Go services runs to a few GB.
 AVAIL_GB="$(df -Pg . 2>/dev/null | awk 'NR==2 {print $4}')"
