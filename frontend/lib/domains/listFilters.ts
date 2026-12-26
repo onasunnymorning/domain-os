@@ -178,27 +178,110 @@ export function isFiltered(f: DomainFilters): boolean {
   return KEYS.some((key) => key !== 'sort' && key !== 'exact' && f[key] !== EMPTY_FILTERS[key]);
 }
 
-/** The filters shown only in the second row. */
-const MORE_KEYS: (keyof DomainFilters)[] = [
-  'roidMin',
-  'roidMax',
-  'createdAfter',
-  'createdBefore',
-  'expiresAfter',
-  'expiresBefore',
-  'contact',
-  'nameserver',
-  'dnssec',
-  'family',
-  'phase',
-  'transferred',
-  'noNameservers',
-  'idn',
+/** A filter kept behind "Filter": shown as a chip once it is set. */
+export interface FilterChip {
+  id: string;
+  /** The heading it sits under in the menu. */
+  group: 'Name' | 'Dates' | 'Linked to' | 'State';
+  /** Its name in the menu. */
+  label: string;
+  /** The filter values it owns; clearing the chip unsets them. */
+  keys: (keyof DomainFilters)[];
+  /** On or off, with nothing to type: picking it in the menu sets it. */
+  toggle?: boolean;
+}
+
+/**
+ * Every filter that is not at hand in the bar, in menu order. The search,
+ * the registrar, the TLD and the status are in the bar and are not chips.
+ */
+export const FILTER_CHIPS: FilterChip[] = [
+  { id: 'exact', group: 'Name', label: 'Exact match', keys: ['exact'], toggle: true },
+  { id: 'idn', group: 'Name', label: 'IDN only', keys: ['idn'], toggle: true },
+  { id: 'created', group: 'Dates', label: 'Created', keys: ['createdAfter', 'createdBefore'] },
+  { id: 'expires', group: 'Dates', label: 'Expires', keys: ['expiresAfter', 'expiresBefore'] },
+  { id: 'transferred', group: 'Dates', label: 'Transferred', keys: ['transferred'] },
+  { id: 'contact', group: 'Linked to', label: 'Contact', keys: ['contact'] },
+  { id: 'nameserver', group: 'Linked to', label: 'Nameserver', keys: ['nameserver'] },
+  { id: 'family', group: 'Linked to', label: 'Registrar family', keys: ['family'] },
+  { id: 'phase', group: 'Linked to', label: 'Registration phase', keys: ['phase'] },
+  { id: 'lifecycle', group: 'State', label: 'Lifecycle', keys: ['lifecycle'] },
+  { id: 'dnssec', group: 'State', label: 'DNSSEC', keys: ['dnssec'] },
+  { id: 'noNameservers', group: 'State', label: 'No nameservers', keys: ['noNameservers'], toggle: true },
+  { id: 'roid', group: 'State', label: 'RoID range', keys: ['roidMin', 'roidMax'] },
 ];
 
-/** Whether a filter of the second row is set, so the row opens with it. */
-export function hasMoreFilters(f: DomainFilters): boolean {
-  return MORE_KEYS.some((key) => f[key] !== EMPTY_FILTERS[key]);
+/** Whether a chip's filter narrows the list as the filters stand. */
+export function chipIsSet(chip: FilterChip, f: DomainFilters): boolean {
+  return chip.keys.some((key) => {
+    const value = f[key];
+    return typeof value === 'string' ? value.trim() !== EMPTY_FILTERS[key] : value !== EMPTY_FILTERS[key];
+  });
+}
+
+/** The chips to show: the filters behind the menu that are set. */
+export function activeChips(f: DomainFilters): FilterChip[] {
+  return FILTER_CHIPS.filter((chip) => chipIsSet(chip, f));
+}
+
+/** The change that unsets a chip's filter. */
+export function clearChip(chip: FilterChip): Partial<DomainFilters> {
+  const patch: Record<string, string | boolean> = {};
+  for (const key of chip.keys) patch[key] = EMPTY_FILTERS[key];
+  return patch as Partial<DomainFilters>;
+}
+
+/** A range as words: "Created from … to …", "from …", "until …". */
+function rangePhrase(label: string, from: string, to: string, words: [string, string]): string {
+  if (from && to) return `${label} ${from} to ${to}`;
+  return from ? `${label} ${words[0]} ${from}` : `${label} ${words[1]} ${to}`;
+}
+
+/**
+ * A set chip as a phrase, so a row of chips reads as what the list is
+ * narrowed to. `familyName` gives a family's display name where it is known.
+ */
+export function chipPhrase(chip: FilterChip, f: DomainFilters, familyName: (name: string) => string = (n) => n): string {
+  switch (chip.id) {
+    case 'created':
+      return rangePhrase('Created', f.createdAfter, f.createdBefore, ['from', 'until']);
+    case 'expires':
+      return rangePhrase('Expires', f.expiresAfter, f.expiresBefore, ['from', 'until']);
+    case 'roid':
+      return rangePhrase('RoID', f.roidMin.trim(), f.roidMax.trim(), ['above', 'below']);
+    case 'transferred':
+      return `Transferred in the ${(TRANSFERRED_OPTIONS.find((o) => o.value === f.transferred)?.label ?? `last ${f.transferred} days`).toLowerCase()}`;
+    case 'contact':
+      return `Contact ${f.contact.trim()}`;
+    case 'nameserver':
+      return `Nameserver ${f.nameserver.trim()}`;
+    case 'family':
+      return `Family ${familyName(f.family)}`;
+    case 'phase':
+      return `Phase ${f.phase.trim()}`;
+    case 'lifecycle':
+      return LIFECYCLE_OPTIONS.find((o) => o.value === f.lifecycle)?.label ?? f.lifecycle;
+    case 'dnssec':
+      return f.dnssec === 'signed' ? 'DNSSEC signed' : 'DNSSEC unsigned';
+    default:
+      return chip.label;
+  }
+}
+
+/**
+ * The whole view in a line, for a pinned view's name: what is searched for,
+ * the registrar, the TLD, the status, then each chip.
+ */
+export function filterSummary(f: DomainFilters, familyName?: (name: string) => string): string {
+  const parts: string[] = [];
+  if (f.name.trim()) parts.push(`“${f.name.trim()}”`);
+  if (f.clid !== ALL) parts.push(f.clid);
+  if (f.tld !== ALL) parts.push(`.${f.tld}`);
+  if (f.status !== ALL) parts.push(STATUS_OPTIONS.find((o) => o.value === f.status)?.label ?? f.status);
+  for (const chip of activeChips(f)) parts.push(chipPhrase(chip, f, familyName));
+  const sort = SORT_OPTIONS.find((o) => o.value === f.sort);
+  if (sort && f.sort !== EMPTY_FILTERS.sort) parts.push(sort.label);
+  return parts.join(' · ');
 }
 
 /** Midnight UTC of the day `days` from today, as the API takes a time. */

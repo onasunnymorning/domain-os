@@ -2,12 +2,16 @@ import { describe, it, expect } from 'vitest';
 import {
   ALL,
   EMPTY_FILTERS,
+  FILTER_CHIPS,
+  activeChips,
+  chipPhrase,
+  clearChip,
+  filterSummary,
   countLabel,
   domainCountParams,
   domainListParams,
   filtersFromSearch,
   filtersToSearch,
-  hasMoreFilters,
   isFiltered,
   type DomainFilters,
 } from '../listFilters';
@@ -19,7 +23,7 @@ describe('domain list filters', () => {
   it('asks for nothing when nothing is set', () => {
     expect(domainListParams(EMPTY_FILTERS, today)).toEqual({});
     expect(isFiltered(EMPTY_FILTERS)).toBe(false);
-    expect(hasMoreFilters(EMPTY_FILTERS)).toBe(false);
+    expect(activeChips(EMPTY_FILTERS)).toEqual([]);
     expect(filtersToSearch(EMPTY_FILTERS).toString()).toBe('');
   });
 
@@ -104,12 +108,44 @@ describe('domain list filters', () => {
     expect(f.status).toBe(ALL);
   });
 
-  it('knows what narrows the list and what opens the second row', () => {
+  it('knows what narrows the list and which filters show as chips', () => {
     expect(isFiltered(withFilters({ sort: 'name_asc' }))).toBe(false);
     expect(isFiltered(withFilters({ status: 'ok' }))).toBe(true);
-    expect(hasMoreFilters(withFilters({ status: 'ok' }))).toBe(false);
-    expect(hasMoreFilters(withFilters({ idn: true }))).toBe(true);
-    expect(hasMoreFilters(withFilters({ contact: 'c-1' }))).toBe(true);
+    // The status is at hand in the bar, so it is not a chip.
+    expect(activeChips(withFilters({ status: 'ok' }))).toEqual([]);
+    expect(activeChips(withFilters({ idn: true, contact: 'c-1' })).map((c) => c.id)).toEqual(['idn', 'contact']);
+    // A field with only spaces in it asks for nothing, and shows nothing.
+    expect(activeChips(withFilters({ contact: '  ' }))).toEqual([]);
+  });
+
+  it('gives every filter behind the menu to exactly one chip', () => {
+    const owned = FILTER_CHIPS.flatMap((c) => c.keys).sort();
+    const atHand = ['name', 'clid', 'tld', 'status', 'sort'];
+    expect(owned).toEqual(Object.keys(EMPTY_FILTERS).filter((k) => !atHand.includes(k)).sort());
+  });
+
+  it('writes a chip as a phrase', () => {
+    const phrase = (id: string, patch: Partial<DomainFilters>, family?: (n: string) => string) =>
+      chipPhrase(FILTER_CHIPS.find((c) => c.id === id)!, withFilters(patch), family);
+    expect(phrase('created', { createdAfter: '2026-01-01', createdBefore: '2026-02-01' })).toBe('Created 2026-01-01 to 2026-02-01');
+    expect(phrase('expires', { expiresBefore: '2026-02-01' })).toBe('Expires until 2026-02-01');
+    expect(phrase('roid', { roidMin: '100' })).toBe('RoID above 100');
+    expect(phrase('transferred', { transferred: '30' })).toBe('Transferred in the last 30 days');
+    expect(phrase('lifecycle', { lifecycle: 'expiring_30' })).toBe('Expiring within 30 days');
+    expect(phrase('dnssec', { dnssec: 'unsigned' })).toBe('DNSSEC unsigned');
+    expect(phrase('family', { family: 'acme' }, () => 'Acme Group')).toBe('Family Acme Group');
+    expect(phrase('noNameservers', { noNameservers: true })).toBe('No nameservers');
+  });
+
+  it('clears a chip by unsetting everything it owns', () => {
+    const created = FILTER_CHIPS.find((c) => c.id === 'created')!;
+    expect(clearChip(created)).toEqual({ createdAfter: '', createdBefore: '' });
+  });
+
+  it('names a view by everything that is set', () => {
+    expect(filterSummary(withFilters({ name: 'shop', tld: 'co', status: 'serverHold', lifecycle: 'expiring_30', sort: 'expiry_asc' }))).toBe(
+      '“shop” · .co · Server hold · Expiring within 30 days · Expiring soonest'
+    );
   });
 
   it('writes a count as exact, capped or estimated', () => {
