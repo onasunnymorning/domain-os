@@ -44,6 +44,8 @@ describe('DomainsPage', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    // "Exact match" is remembered for the tab; each test starts without it.
+    sessionStorage.clear();
     mockReplace.mockReset();
     mockPush.mockReset();
     mockBack.mockReset();
@@ -103,8 +105,8 @@ describe('DomainsPage', () => {
 
     const input = screen.getByRole('searchbox', { name: 'Search domains' });
     fireEvent.change(input, { target: { value: 'bar.example' } });
-    const toggle = screen.getByLabelText('Exact match');
-    fireEvent.click(toggle);
+    fireEvent.click(screen.getByRole('button', { name: 'Filter' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Exact match' }));
 
     await waitFor(() => {
       expect(lastParams?.name_equals).toBe('bar.example');
@@ -148,23 +150,41 @@ describe('DomainsPage', () => {
     expect(screen.queryByRole('option', { name: /Example Registrar/ })).not.toBeInTheDocument();
   });
 
-  it('keeps the less used filters behind a toggle and sends them', async () => {
+  /** Picks a filter in the "Filter" menu; a typed one is left open. */
+  const addFilter = (name: string) => {
+    fireEvent.click(screen.getByRole('button', { name: 'Filter' }));
+    fireEvent.click(screen.getByRole('button', { name }));
+  };
+  /** Types into the open editor and closes it with Enter. */
+  const type = (label: string, value: string) => {
+    const input = screen.getByLabelText(label);
+    fireEvent.change(input, { target: { value } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+  };
+
+  it('keeps the less used filters behind Filter, sends them and shows each as a chip', async () => {
     render(<DomainsPage />, { wrapper: createWrapper() });
 
-    expect(screen.queryByLabelText('Created after')).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'More filters' }));
-    fireEvent.change(screen.getByLabelText('Created after'), { target: { value: '2025-01-02' } });
-    fireEvent.change(screen.getByLabelText('RoID less than'), { target: { value: '900' } });
+    expect(screen.queryByRole('group', { name: 'Filters in use' })).not.toBeInTheDocument();
+    addFilter('Created');
+    type('Created from', '2025-01-02');
+    addFilter('RoID range');
+    type('RoID below', '900');
 
     await waitFor(() => {
       expect(lastParams?.created_after).toBe('2025-01-02T00:00:00Z');
       expect(lastParams?.roid_less_than).toBe('900');
     });
+    const inUse = screen.getByRole('group', { name: 'Filters in use' });
+    expect(inUse).toHaveTextContent('Created from 2025-01-02');
+    expect(inUse).toHaveTextContent('RoID below 900');
 
-    fireEvent.change(screen.getByLabelText('Contact'), { target: { value: 'c-1' } });
-    fireEvent.change(screen.getByLabelText('Nameserver'), { target: { value: 'ns1.example.net' } });
-    fireEvent.click(screen.getByRole('checkbox', { name: 'IDN only' }));
-    fireEvent.click(screen.getByRole('button', { name: 'DNSSEC: Any' }));
+    addFilter('Contact');
+    type('Contact', 'c-1');
+    addFilter('Nameserver');
+    type('Nameserver', 'ns1.example.net');
+    addFilter('IDN only');
+    addFilter('DNSSEC');
     fireEvent.click(screen.getByRole('option', { name: 'Signed' }));
     await waitFor(() => {
       expect(lastParams?.contact_id).toBe('c-1');
@@ -174,12 +194,37 @@ describe('DomainsPage', () => {
     });
 
     // No nameservers and a nameserver cannot both be asked for.
-    fireEvent.click(screen.getByRole('checkbox', { name: 'No nameservers' }));
+    addFilter('No nameservers');
     await waitFor(() => {
       expect(lastParams?.no_nameservers).toBe('true');
       expect(lastParams?.nameserver).toBeUndefined();
     });
-    expect(screen.getByLabelText('Nameserver')).toBeDisabled();
+    expect(inUse).not.toHaveTextContent('Nameserver ns1.example.net');
+    expect(inUse).toHaveTextContent('No nameservers');
+  });
+
+  it('changes a filter from its chip and removes it by its cross', async () => {
+    render(<DomainsPage />, { wrapper: createWrapper() });
+
+    addFilter('Contact');
+    type('Contact', 'c-1');
+    await waitFor(() => expect(lastParams?.contact_id).toBe('c-1'));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Change filter: Contact c-1' }));
+    type('Contact', 'c-2');
+    await waitFor(() => expect(lastParams?.contact_id).toBe('c-2'));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Remove filter: Contact c-2' }));
+    await waitFor(() => expect(lastParams?.contact_id).toBeUndefined());
+    expect(screen.queryByRole('group', { name: 'Filters in use' })).not.toBeInTheDocument();
+  });
+
+  it('offers to pin the view once it differs from the whole list', async () => {
+    render(<DomainsPage />, { wrapper: createWrapper() });
+
+    expect(screen.queryByRole('button', { name: 'Pin view' })).not.toBeInTheDocument();
+    addFilter('IDN only');
+    expect(await screen.findByRole('button', { name: 'Pin view' })).toBeInTheDocument();
   });
 
   it('filters by status and lifecycle, sorts, and counts what the filters match', async () => {
@@ -187,7 +232,7 @@ describe('DomainsPage', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Status: All' }));
     fireEvent.click(screen.getByRole('option', { name: 'Client hold' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Lifecycle: All' }));
+    addFilter('Lifecycle');
     fireEvent.click(screen.getByRole('option', { name: /Redemption/ }));
     fireEvent.click(screen.getByRole('button', { name: 'Sort: RoID' }));
     fireEvent.click(screen.getByRole('option', { name: 'Expiring soonest' }));
@@ -317,8 +362,8 @@ describe('DomainsPage', () => {
     fireEvent.change(input, { target: { value: 'syncme' } });
 
     // Toggling exact match triggers an immediate URL update
-    const toggle = screen.getByLabelText('Exact match');
-    fireEvent.click(toggle);
+    fireEvent.click(screen.getByRole('button', { name: 'Filter' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Exact match' }));
 
     // Eventually, one of the replace calls should include the exact flag
     await waitFor(() => {
@@ -376,7 +421,8 @@ describe('DomainsPage', () => {
     const save = vi.spyOn(exportsApi, 'saveFile').mockImplementation(() => {});
 
     render(<DomainsPage />, { wrapper: createWrapper() });
-    fireEvent.click(screen.getByRole('checkbox', { name: /Exact match/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Filter' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Exact match' }));
     fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'alpha.example' } });
     await waitFor(() => expect(lastParams?.name_equals).toBe('alpha.example'));
     fireEvent.click(screen.getByRole('button', { name: 'Export CSV' }));
