@@ -10,7 +10,7 @@ import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { formatDistanceToNow } from "date-fns";
-import { Plus, SlidersHorizontal, X } from "lucide-react";
+import { Plus, X } from "lucide-react";
 import { DashboardLayout } from "@/components/layout/DashboardLayout";
 import {
   DataRefusal,
@@ -20,6 +20,7 @@ import {
   InlineSearch,
   InlineSelect,
   PageBar,
+  PinViewButton,
   Pinned,
   PinnedRegion,
   type EditorialColumn,
@@ -34,22 +35,22 @@ import {
   textAction,
   type DotTone,
 } from "@/components/editorial/listParts";
+import { AddFilterMenu, FilterChips, type FamilyChoice } from "@/components/domains/DomainFilterChips";
 import { WorkflowShortcuts } from "@/components/shared/WorkflowShortcuts";
 import { CopyButton } from "@/components/ui/copy-button";
 import { STATUS_LABELS, STATUS_DESCRIPTIONS, RGP_LABELS, RGP_DESCRIPTIONS } from "@/lib/constants/domainStatus";
 import {
   ALL,
   EMPTY_FILTERS,
-  LIFECYCLE_OPTIONS,
+  activeChips,
+  filterSummary,
   SORT_OPTIONS,
   STATUS_OPTIONS,
-  TRANSFERRED_OPTIONS,
   countLabel,
   domainCountParams,
   domainListParams,
   filtersFromSearch,
   filtersToSearch,
-  hasMoreFilters,
   isFiltered,
   type DomainFilters,
 } from "@/lib/domains/listFilters";
@@ -97,90 +98,6 @@ function ago(date?: string) {
   return date ? formatDistanceToNow(new Date(date), { addSuffix: true }) : dash;
 }
 
-const fieldLabel = "inline-flex items-center gap-1.5 text-muted-foreground/70";
-const fieldInput =
-  "border-b border-transparent bg-transparent pb-0.5 font-mono text-mono-md text-foreground outline-none transition-colors duration-(--duration-state-change) placeholder:font-sans placeholder:text-sm placeholder:text-muted-foreground/70 focus:border-primary";
-
-/** Two ends of a range, written as "Created: … to …". */
-function Range({
-  label,
-  type,
-  from,
-  to,
-  onFrom,
-  onTo,
-  fromLabel,
-  toLabel,
-}: {
-  label: string;
-  type: "date" | "text";
-  from: string;
-  to: string;
-  onFrom: (v: string) => void;
-  onTo: (v: string) => void;
-  fromLabel: string;
-  toLabel: string;
-}) {
-  const width = type === "date" ? "w-32" : "w-24";
-  return (
-    <span className={fieldLabel}>
-      {label}:
-      <input
-        type={type}
-        value={from}
-        onChange={(e) => onFrom(e.target.value)}
-        aria-label={fromLabel}
-        title={fromLabel}
-        placeholder={type === "text" ? "any" : undefined}
-        className={cn(fieldInput, width)}
-      />
-      to
-      <input
-        type={type}
-        value={to}
-        onChange={(e) => onTo(e.target.value)}
-        aria-label={toLabel}
-        title={toLabel}
-        placeholder={type === "text" ? "any" : undefined}
-        className={cn(fieldInput, width)}
-      />
-    </span>
-  );
-}
-
-/** One typed filter, written as "Contact: …". */
-function TextFilter({
-  label,
-  value,
-  onChange,
-  hint,
-  disabled,
-  wide,
-}: {
-  label: string;
-  value: string;
-  onChange: (v: string) => void;
-  hint: string;
-  disabled?: boolean;
-  wide?: boolean;
-}) {
-  return (
-    <span className={cn(fieldLabel, disabled && "opacity-50")}>
-      {label}:
-      <input
-        type="text"
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        aria-label={label}
-        title={hint}
-        placeholder="any"
-        disabled={disabled}
-        className={cn(fieldInput, wide ? "w-44" : "w-28")}
-      />
-    </span>
-  );
-}
-
 export default function DomainsPage() {
   return (
     <DashboardLayout>
@@ -211,10 +128,6 @@ function DomainsPageInner() {
       sessionStorage.setItem("domainExactMatch", f.exact ? "1" : "0");
     }
   }, [f.exact]);
-
-  // A link that carries a filter of the second row opens with it showing.
-  const [showMore, setShowMore] = useState(() => hasMoreFilters(f));
-  const more = hasMoreFilters(f);
 
   // "/" anywhere on the page puts the caret in the search field.
   const searchRef = useRef<HTMLDivElement>(null);
@@ -269,14 +182,15 @@ function DomainsPageInner() {
   if (f.tld !== ALL && !tldOptions.some((o) => o.value === f.tld)) {
     tldOptions.push({ value: f.tld, label: `.${f.tld}` });
   }
-  const familyOptions: InlineOption<string>[] = [
-    { value: ALL, label: "Any" },
-    ...(families ?? []).map((fam) => ({ value: fam.name, label: fam.display_name || fam.name })),
-  ];
-  if (f.family !== ALL && !familyOptions.some((o) => o.value === f.family)) {
-    familyOptions.push({ value: f.family, label: f.family });
+  const familyChoices: FamilyChoice[] = (families ?? []).map((fam) => ({ value: fam.name, label: fam.display_name || fam.name }));
+  // A family named in the address is offered even when it is not listed.
+  if (f.family !== ALL && !familyChoices.some((o) => o.value === f.family)) {
+    familyChoices.push({ value: f.family, label: f.family });
   }
+  const familyName = (name: string) => familyChoices.find((o) => o.value === name)?.label ?? name;
   const withAll = (label: string, options: InlineOption<string>[]): InlineOption<string>[] => [{ value: ALL, label }, ...options];
+  // The filters behind "Filter" that are set, each shown as a chip.
+  const chips = activeChips(f);
 
   // The order is a choice, not a filter: Reset leaves it.
   const reset = () => setF((prev) => ({ ...EMPTY_FILTERS, sort: prev.sort }));
@@ -420,15 +334,6 @@ function DomainsPageInner() {
             <div ref={searchRef}>
               <InlineSearch label="domains" value={f.name} onChange={(name) => set({ name })} shortcut="/" inset className="w-64" />
             </div>
-            <label className="inline-flex cursor-pointer items-center gap-1.5 text-muted-foreground" title="Find only the domain with exactly this name">
-              <input
-                type="checkbox"
-                checked={f.exact}
-                onChange={(e) => set({ exact: e.target.checked })}
-                className="size-3.5 accent-primary"
-              />
-              Exact match
-            </label>
             <InlineSelect
               label="Registrar"
               prefix="Registrar:"
@@ -446,24 +351,8 @@ function DomainsPageInner() {
               onChange={(status) => set({ status })}
               searchable
             />
-            <InlineSelect
-              label="Lifecycle"
-              prefix="Lifecycle:"
-              value={f.lifecycle}
-              options={withAll("All", LIFECYCLE_OPTIONS)}
-              onChange={(lifecycle) => set({ lifecycle })}
-            />
-            <button
-              type="button"
-              aria-expanded={showMore}
-              aria-controls="domain-more-filters"
-              onClick={() => setShowMore((v) => !v)}
-              className={cn(textAction, "gap-1.5", showMore || more ? "text-foreground" : "text-muted-foreground")}
-            >
-              <SlidersHorizontal aria-hidden="true" className="size-3.5" />
-              More filters
-            </button>
-            {filtered && (
+            <AddFilterMenu f={f} set={set} families={familyChoices} />
+            {(filtered || chips.length > 0) && (
               <button type="button" onClick={reset} className={cn(textAction, "text-muted-foreground")}>
                 <X aria-hidden="true" className="size-3.5" />
                 Reset
@@ -471,90 +360,10 @@ function DomainsPageInner() {
             )}
             <span className="ml-auto flex flex-wrap items-center gap-x-6 gap-y-3">
               <InlineSelect label="Sort" prefix="Sort:" value={f.sort} options={SORT_OPTIONS} onChange={(sort) => set({ sort })} />
+              {query && <PinViewButton href={`${pathname}?${query}`} label={`Domains · ${filterSummary(f, familyName)}`} />}
               <ExportButton list="domains" params={() => ({ ...domainListParams(f) })} disabled={rows.length === 0} />
             </span>
-            {showMore && (
-              <div id="domain-more-filters" className="flex basis-full flex-wrap items-center gap-x-6 gap-y-2 pb-1 pl-3.5">
-                <Range
-                  label="Created"
-                  type="date"
-                  from={f.createdAfter}
-                  to={f.createdBefore}
-                  onFrom={(createdAfter) => set({ createdAfter })}
-                  onTo={(createdBefore) => set({ createdBefore })}
-                  fromLabel="Created after"
-                  toLabel="Created before"
-                />
-                <Range
-                  label="Expires"
-                  type="date"
-                  from={f.expiresAfter}
-                  to={f.expiresBefore}
-                  onFrom={(expiresAfter) => set({ expiresAfter })}
-                  onTo={(expiresBefore) => set({ expiresBefore })}
-                  fromLabel="Expires after"
-                  toLabel="Expires before"
-                />
-                <Range
-                  label="RoID"
-                  type="text"
-                  from={f.roidMin}
-                  to={f.roidMax}
-                  onFrom={(roidMin) => set({ roidMin })}
-                  onTo={(roidMax) => set({ roidMax })}
-                  fromLabel="RoID greater than"
-                  toLabel="RoID less than"
-                />
-                <TextFilter label="Contact" value={f.contact} onChange={(contact) => set({ contact })} hint="A contact ID, in any role" />
-                <TextFilter
-                  label="Nameserver"
-                  value={f.nameserver}
-                  onChange={(nameserver) => set({ nameserver })}
-                  hint="A host name the domain is delegated to"
-                  disabled={f.noNameservers}
-                  wide
-                />
-                <TextFilter label="Phase" value={f.phase} onChange={(phase) => set({ phase })} hint="Name of the phase the domain was registered in" />
-                <InlineSelect
-                  label="DNSSEC"
-                  prefix="DNSSEC:"
-                  value={f.dnssec}
-                  options={withAll("Any", [
-                    { value: "signed", label: "Signed" },
-                    { value: "unsigned", label: "Unsigned" },
-                  ])}
-                  onChange={(dnssec) => set({ dnssec })}
-                />
-                <InlineSelect
-                  label="Registrar family"
-                  prefix="Family:"
-                  value={f.family}
-                  options={familyOptions}
-                  onChange={(family) => set({ family })}
-                  searchable
-                />
-                <InlineSelect
-                  label="Transferred"
-                  prefix="Transferred:"
-                  value={f.transferred}
-                  options={withAll("Any time", TRANSFERRED_OPTIONS)}
-                  onChange={(transferred) => set({ transferred })}
-                />
-                <label className="inline-flex cursor-pointer items-center gap-1.5 text-muted-foreground">
-                  <input
-                    type="checkbox"
-                    checked={f.noNameservers}
-                    onChange={(e) => set({ noNameservers: e.target.checked })}
-                    className="size-3.5 accent-primary"
-                  />
-                  No nameservers
-                </label>
-                <label className="inline-flex cursor-pointer items-center gap-1.5 text-muted-foreground" title="Internationalised names (xn--)">
-                  <input type="checkbox" checked={f.idn} onChange={(e) => set({ idn: e.target.checked })} className="size-3.5 accent-primary" />
-                  IDN only
-                </label>
-              </div>
-            )}
+            <FilterChips f={f} set={set} families={familyChoices} />
           </FilterBar>
         </Pinned>
 
