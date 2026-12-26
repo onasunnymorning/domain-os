@@ -52,7 +52,7 @@ func TestExportRepository(t *testing.T) {
 		require.NoError(t, err)
 		assert.Nil(t, old.Criteria)
 
-		whole, err := entities.NewExport(export.ID+"-whole", entities.ExportKindDomains, json.RawMessage(`{}`), nil, "auth0|admin", at)
+		whole, err := entities.NewExport(fmt.Sprintf("whole-%d", time.Now().UnixNano()), entities.ExportKindDomains, json.RawMessage(`{}`), nil, "auth0|admin", at)
 		require.NoError(t, err)
 		require.NoError(t, repo.Create(ctx, whole))
 		t.Cleanup(func() { getTestDB().Exec("DELETE FROM exports WHERE id = ?", whole.ID) })
