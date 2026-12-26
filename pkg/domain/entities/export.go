@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"unicode"
 )
 
 // A list export (ADR 0031): the rows a list's filter matches, as CSV. A
@@ -79,9 +80,15 @@ type Export struct {
 	ID   string     `json:"id"`
 	Kind ExportKind `json:"kind"`
 	// Filter is the list's own filter, as the JSON its source reads back.
-	Filter      json.RawMessage `json:"filter"`
-	RequestedBy string          `json:"requestedBy"`
-	State       ExportState     `json:"state"`
+	Filter json.RawMessage `json:"filter"`
+	// Criteria is the same filter in words, a phrase per criterion, as it
+	// was when the export was asked for: what the Exports menu and the
+	// first line of the file show. Empty for the whole list; nil (null in
+	// the API) on an export recorded before criteria were kept, whose
+	// filters are not known in words.
+	Criteria    []string    `json:"criteria"`
+	RequestedBy string      `json:"requestedBy"`
+	State       ExportState `json:"state"`
 	// Rows is how many rows have been written so far.
 	Rows int64 `json:"rows"`
 	// Bytes is the size of the file written so far, uncompressed.
@@ -110,8 +117,9 @@ func ParseExportKind(s string) (ExportKind, error) {
 }
 
 // NewExport records a request for a background export. filter is the list's
-// filter as JSON; requestedBy may be empty where requests carry no identity.
-func NewExport(id string, kind ExportKind, filter json.RawMessage, requestedBy string, now time.Time) (*Export, error) {
+// filter as JSON and criteria the same filter in words; requestedBy may be
+// empty where requests carry no identity.
+func NewExport(id string, kind ExportKind, filter json.RawMessage, criteria []string, requestedBy string, now time.Time) (*Export, error) {
 	if strings.TrimSpace(id) == "" {
 		return nil, fmt.Errorf("%w: no ID", ErrExportInvalid)
 	}
@@ -121,7 +129,10 @@ func NewExport(id string, kind ExportKind, filter json.RawMessage, requestedBy s
 	if !json.Valid(filter) {
 		return nil, fmt.Errorf("%w: the filter is not JSON", ErrExportInvalid)
 	}
-	return &Export{ID: id, Kind: kind, Filter: filter, RequestedBy: requestedBy, State: ExportPending, CreatedAt: now.UTC()}, nil
+	if criteria == nil {
+		criteria = []string{}
+	}
+	return &Export{ID: id, Kind: kind, Filter: filter, Criteria: criteria, RequestedBy: requestedBy, State: ExportPending, CreatedAt: now.UTC()}, nil
 }
 
 // Begin marks the export as being written. A running export may begin
@@ -199,6 +210,43 @@ func (e *Export) FileName() string {
 // ExportFileName names an export of kind made at a time.
 func ExportFileName(kind ExportKind, at time.Time) string {
 	return fmt.Sprintf("%s-%s.csv", kind, at.UTC().Format("20060102-150405"))
+}
+
+// exportNoteBreak reports the characters taken out of a criterion in an
+// export's note: what ends a line (control characters, and the Unicode line
+// and paragraph separators), what separates cells in a spreadsheet (comma,
+// semicolon; a tab is a control character), and the bar the note itself puts
+// between criteria.
+func exportNoteBreak(r rune) bool {
+	return unicode.IsControl(r) || unicode.Is(unicode.Zl, r) || unicode.Is(unicode.Zp, r) || r == ',' || r == ';' || r == '|'
+}
+
+// ExportNote is the first line of an export's file: which list it is, when
+// it was asked for and the filters it was made with, behind a "#" so that it
+// reads as a comment and not as a row. Empty criteria are the whole list;
+// nil criteria are not known (an export recorded before they were kept), and
+// the note then says nothing about filters rather than that there were none.
+//
+// Criteria carry values that came from outside (a name searched for). A
+// spreadsheet opens the line as a row, so such a value must not be able to
+// end the line, start a cell of its own, where it could be run as a formula,
+// or pass for another criterion: exportNoteBreak names what is taken out of
+// it, and the line itself has no cell separator.
+func ExportNote(kind ExportKind, at time.Time, criteria []string) string {
+	note := fmt.Sprintf("# %s export. Asked for %s.", kind, at.UTC().Format("2006-01-02 15:04 UTC"))
+	switch {
+	case criteria == nil:
+	case len(criteria) == 0:
+		note += " Filters: none (the whole list)"
+	default:
+		clean := make([]string, len(criteria))
+		for i, c := range criteria {
+			// What is taken out leaves a space, and runs of spaces one.
+			clean[i] = strings.Join(strings.Fields(strings.Join(strings.FieldsFunc(c, exportNoteBreak), " ")), " ")
+		}
+		note += " Filters: " + strings.Join(clean, " | ")
+	}
+	return note + "\n"
 }
 
 // ExportCell makes a value safe as a CSV cell. A spreadsheet runs a cell

@@ -13,6 +13,13 @@ const LIST_NAMES: Record<string, string> = { domains: "Domains", registrars: "Re
 
 const rows = (n: number) => `${n.toLocaleString("en-US")} ${n === 1 ? "row" : "rows"}`;
 
+/** What an export holds, in a line: its filters, or that it has none. */
+function madeWith(e: ExportRecord): string | null {
+  // An export from before filters were recorded says nothing either way.
+  if (!e.criteria) return null;
+  return e.criteria.length > 0 ? e.criteria.join(" · ") : "Whole list, no filters";
+}
+
 /** Whether a completed export's file can still be fetched. */
 function fetchable(e: ExportRecord, now: number): boolean {
   return e.state === "completed" && (!e.expiresAt || new Date(e.expiresAt).getTime() > now);
@@ -105,6 +112,11 @@ export function ExportsMenu({ className }: { className?: string }) {
                     {LIST_NAMES[e.kind] ?? e.kind}
                     <span className="text-muted-foreground"> · {formatDistanceToNow(new Date(e.createdAt), { addSuffix: true })}</span>
                   </span>
+                  {madeWith(e) && (
+                    <span className="block text-xs text-foreground/80" title="The filters this export was made with">
+                      {madeWith(e)}
+                    </span>
+                  )}
                   <span className={cn("block text-xs", e.state === "failed" ? "text-destructive" : "text-muted-foreground")}>
                     {failed === e.id ? "The file could not be downloaded." : standing(e, now)}
                   </span>

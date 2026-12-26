@@ -15,6 +15,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/onasunnymorning/domain-os/internal/appcontext"
+	"github.com/onasunnymorning/domain-os/internal/application/interfaces"
 	"github.com/onasunnymorning/domain-os/pkg/domain/entities"
 	"github.com/onasunnymorning/domain-os/pkg/domain/queries"
 )
@@ -36,7 +37,7 @@ type fakeExportService struct {
 	size      int
 }
 
-func (f *fakeExportService) Request(_ context.Context, kind entities.ExportKind, filter any, requestedBy string) (*entities.ExportAnswer, error) {
+func (f *fakeExportService) Request(_ context.Context, kind entities.ExportKind, filter interfaces.ExportFilter, requestedBy string) (*entities.ExportAnswer, error) {
 	f.kind, f.filter, f.requester = kind, filter, requestedBy
 	return f.answer, f.err
 }
@@ -109,7 +110,7 @@ func TestExportControllerRequest(t *testing.T) {
 	})
 
 	t.Run("a large export is accepted, and its record returned", func(t *testing.T) {
-		export, err := entities.NewExport("e-1", entities.ExportKindDomains, json.RawMessage(`{}`), "auth0|admin", time.Date(2026, 12, 26, 10, 0, 0, 0, time.UTC))
+		export, err := entities.NewExport("e-1", entities.ExportKindDomains, json.RawMessage(`{}`), []string{"TLD example"}, "auth0|admin", time.Date(2026, 12, 26, 10, 0, 0, 0, time.UTC))
 		require.NoError(t, err)
 		svc := &fakeExportService{answer: &entities.ExportAnswer{Export: export}}
 		w := exportDo(exportRouter(svc), http.MethodPost, "/domains/exports")

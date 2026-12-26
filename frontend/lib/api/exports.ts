@@ -17,6 +17,11 @@ export interface ExportRecord {
   id: string;
   kind: ExportList;
   state: ExportState;
+  /**
+   * The filters the export was made with, a phrase each ("TLD co"); empty for
+   * the whole list. Null on an export from before they were recorded.
+   */
+  criteria?: string[] | null;
   /** Rows written so far. */
   rows: number;
   /** Size of the file written so far. */
