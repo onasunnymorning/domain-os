@@ -52,12 +52,12 @@ func TestExportRepository(t *testing.T) {
 		// Not running yet: no part is taken.
 		early := *export
 		early.State = entities.ExportRunning
-		require.NoError(t, early.Wrote(10, "c1"))
+		require.NoError(t, early.Wrote(10, 6, "c1"))
 		require.ErrorIs(t, repo.AppendPart(ctx, &early, []byte("part-0")), entities.ErrExportPartOutOfOrder)
 
 		require.NoError(t, export.Begin(at))
 		require.NoError(t, repo.Save(ctx, export))
-		require.NoError(t, export.Wrote(1000, "c1"))
+		require.NoError(t, export.Wrote(1000, 6, "c1"))
 		require.NoError(t, repo.AppendPart(ctx, export, []byte("part-0")))
 
 		// A second writer that still thinks no part is stored is refused,
@@ -65,15 +65,16 @@ func TestExportRepository(t *testing.T) {
 		stale, err := entities.NewExport(export.ID, entities.ExportKindDomains, json.RawMessage(`{}`), "", at)
 		require.NoError(t, err)
 		require.NoError(t, stale.Begin(at))
-		require.NoError(t, stale.Wrote(999, "other"))
+		require.NoError(t, stale.Wrote(999, 6, "other"))
 		require.ErrorIs(t, repo.AppendPart(ctx, stale, []byte("stale")), entities.ErrExportPartOutOfOrder)
 
-		require.NoError(t, export.Wrote(7, ""))
+		require.NoError(t, export.Wrote(7, 6, ""))
 		require.NoError(t, repo.AppendPart(ctx, export, []byte("part-1")))
 
 		got, err := repo.Get(ctx, export.ID)
 		require.NoError(t, err)
 		assert.Equal(t, int64(1007), got.Rows)
+		assert.Equal(t, int64(12), got.Bytes)
 		assert.Equal(t, 2, got.Parts)
 		assert.Empty(t, got.Cursor)
 		assert.False(t, got.PagesLeft())
@@ -91,7 +92,7 @@ func TestExportRepository(t *testing.T) {
 		export := newStoredExport(t, repo, at)
 		require.NoError(t, export.Begin(at))
 		require.NoError(t, repo.Save(ctx, export))
-		require.NoError(t, export.Wrote(5, ""))
+		require.NoError(t, export.Wrote(5, 6, ""))
 		require.NoError(t, repo.AppendPart(ctx, export, []byte("p")))
 
 		// A caller holding an older copy completes it: rows and parts stay.
@@ -115,7 +116,7 @@ func TestExportRepository(t *testing.T) {
 			e := newStoredExport(t, repo, at)
 			require.NoError(t, e.Begin(at))
 			require.NoError(t, repo.Save(ctx, e))
-			require.NoError(t, e.Wrote(1, ""))
+			require.NoError(t, e.Wrote(1, 6, ""))
 			require.NoError(t, repo.AppendPart(ctx, e, []byte("p")))
 			finish(e)
 			require.NoError(t, repo.Save(ctx, e))

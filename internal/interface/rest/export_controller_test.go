@@ -54,7 +54,9 @@ func (f *fakeExportService) Run(context.Context, string, func(int64)) (*entities
 	return nil, errors.New("not used")
 }
 
-func (f *fakeExportService) Fail(context.Context, string, string) error { return errors.New("not used") }
+func (f *fakeExportService) Fail(context.Context, string, string) error {
+	return errors.New("not used")
+}
 
 func exportRouter(svc *fakeExportService) *gin.Engine {
 	gin.SetMode(gin.TestMode)
@@ -138,7 +140,7 @@ func TestExportControllerRead(t *testing.T) {
 	now := time.Now().UTC()
 	completed := func() *entities.Export {
 		expires := now.Add(time.Hour)
-		return &entities.Export{ID: "e-1", Kind: entities.ExportKindDomains, State: entities.ExportCompleted, Rows: 2, Parts: 1,
+		return &entities.Export{ID: "e-1", Kind: entities.ExportKindDomains, State: entities.ExportCompleted, Rows: 2, Bytes: 22, Parts: 1,
 			CreatedAt: time.Date(2026, 12, 26, 10, 0, 0, 0, time.UTC), CompletedAt: &now, ExpiresAt: &expires}
 	}
 
@@ -166,6 +168,7 @@ func TestExportControllerRead(t *testing.T) {
 		require.Equal(t, http.StatusOK, w.Code)
 		assert.Equal(t, "text/csv; charset=utf-8", w.Header().Get("Content-Type"))
 		assert.Equal(t, `attachment; filename="domains-20261226-100000.csv"`, w.Header().Get("Content-Disposition"))
+		assert.Equal(t, "22", w.Header().Get("Content-Length"))
 		assert.Equal(t, "Domain Name\na.example\n", w.Body.String())
 	})
 

@@ -19,6 +19,8 @@ export interface ExportRecord {
   state: ExportState;
   /** Rows written so far. */
   rows: number;
+  /** Size of the file written so far. */
+  bytes?: number;
   error?: string;
   createdAt: string;
   completedAt?: string;

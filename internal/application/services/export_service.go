@@ -253,15 +253,19 @@ func (s *ExportService) Run(ctx context.Context, id string, beat func(rows int64
 		if export.Parts == 0 {
 			header = src.Header()
 		}
-		var part bytes.Buffer
+		var plain, part bytes.Buffer
+		if err := exportCSV(&plain, header, rows); err != nil {
+			return nil, fmt.Errorf("writing export %s: %w", export.ID, err)
+		}
+		size := plain.Len()
 		zw := gzip.NewWriter(&part)
-		if err := exportCSV(zw, header, rows); err != nil {
+		if _, err := zw.Write(plain.Bytes()); err != nil {
 			return nil, fmt.Errorf("writing export %s: %w", export.ID, err)
 		}
 		if err := zw.Close(); err != nil {
 			return nil, fmt.Errorf("writing export %s: %w", export.ID, err)
 		}
-		if err := export.Wrote(len(rows), next); err != nil {
+		if err := export.Wrote(len(rows), size, next); err != nil {
 			return nil, err
 		}
 		if err := s.repo.AppendPart(ctx, export, part.Bytes()); err != nil {

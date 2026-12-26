@@ -24,6 +24,7 @@ type ExportRecord struct {
 	State       string `gorm:"size:16;not null;check:state IN ('pending','running','completed','failed')"`
 	// RowCount, PartCount and NextCursor are what a retry carries on from.
 	RowCount    int64  `gorm:"not null"`
+	ByteCount   int64  `gorm:"not null;default:0"`
 	PartCount   int    `gorm:"not null"`
 	NextCursor  string `gorm:"type:text;not null"`
 	Error       string `gorm:"type:text;not null"`
@@ -53,7 +54,7 @@ func NewExportRepository(db *gorm.DB) *ExportRepository { return &ExportReposito
 func exportRecord(e *entities.Export) ExportRecord {
 	return ExportRecord{
 		ID: e.ID, Kind: string(e.Kind), Filter: string(e.Filter), RequestedBy: e.RequestedBy, State: string(e.State),
-		RowCount: e.Rows, PartCount: e.Parts, NextCursor: e.Cursor, Error: e.Error,
+		RowCount: e.Rows, ByteCount: e.Bytes, PartCount: e.Parts, NextCursor: e.Cursor, Error: e.Error,
 		CreatedAt: e.CreatedAt, StartedAt: e.StartedAt, CompletedAt: e.CompletedAt, ExpiresAt: e.ExpiresAt,
 	}
 }
@@ -61,7 +62,7 @@ func exportRecord(e *entities.Export) ExportRecord {
 func (r ExportRecord) export() *entities.Export {
 	return &entities.Export{
 		ID: r.ID, Kind: entities.ExportKind(r.Kind), Filter: json.RawMessage(r.Filter), RequestedBy: r.RequestedBy,
-		State: entities.ExportState(r.State), Rows: r.RowCount, Parts: r.PartCount, Cursor: r.NextCursor, Error: r.Error,
+		State: entities.ExportState(r.State), Rows: r.RowCount, Bytes: r.ByteCount, Parts: r.PartCount, Cursor: r.NextCursor, Error: r.Error,
 		CreatedAt: r.CreatedAt.UTC(), StartedAt: utcPtr(r.StartedAt), CompletedAt: utcPtr(r.CompletedAt), ExpiresAt: utcPtr(r.ExpiresAt),
 	}
 }
@@ -114,7 +115,7 @@ func (r *ExportRepository) AppendPart(ctx context.Context, export *entities.Expo
 	return dbFrom(ctx, r.db).Transaction(func(tx *gorm.DB) error {
 		res := tx.Model(&ExportRecord{}).
 			Where("id = ? AND part_count = ? AND state = ?", export.ID, seq, string(entities.ExportRunning)).
-			Updates(map[string]any{"row_count": export.Rows, "part_count": export.Parts, "next_cursor": export.Cursor})
+			Updates(map[string]any{"row_count": export.Rows, "byte_count": export.Bytes, "part_count": export.Parts, "next_cursor": export.Cursor})
 		if res.Error != nil {
 			return fmt.Errorf("recording part %d of export %s: %w", seq, export.ID, res.Error)
 		}

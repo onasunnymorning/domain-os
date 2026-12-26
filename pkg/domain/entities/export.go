@@ -84,6 +84,8 @@ type Export struct {
 	State       ExportState     `json:"state"`
 	// Rows is how many rows have been written so far.
 	Rows int64 `json:"rows"`
+	// Bytes is the size of the file written so far, uncompressed.
+	Bytes int64 `json:"bytes"`
 	// Parts is how many parts of the file are stored, and Cursor where the
 	// next page starts: what a retry carries on from.
 	Parts  int    `json:"-"`
@@ -136,9 +138,9 @@ func (e *Export) Begin(now time.Time) error {
 	return nil
 }
 
-// Wrote records one more stored part of rows rows, and where the page after
-// it starts (empty after the last page).
-func (e *Export) Wrote(rows int, nextCursor string) error {
+// Wrote records one more stored part of rows rows and size bytes of file,
+// and where the page after it starts (empty after the last page).
+func (e *Export) Wrote(rows int, size int, nextCursor string) error {
 	if e.State != ExportRunning {
 		return fmt.Errorf("%w: %s", ErrExportTransition, e.State)
 	}
@@ -146,6 +148,7 @@ func (e *Export) Wrote(rows int, nextCursor string) error {
 		return fmt.Errorf("%w (%d)", ErrExportTooLarge, ExportMaxRows)
 	}
 	e.Rows += int64(rows)
+	e.Bytes += int64(size)
 	e.Parts++
 	e.Cursor = nextCursor
 	return nil

@@ -67,7 +67,7 @@ func (r *memExportRepo) AppendPart(_ context.Context, e *entities.Export, data [
 	if stored.Parts != e.Parts-1 {
 		return entities.ErrExportPartOutOfOrder
 	}
-	stored.Rows, stored.Parts, stored.Cursor = e.Rows, e.Parts, e.Cursor
+	stored.Rows, stored.Bytes, stored.Parts, stored.Cursor = e.Rows, e.Bytes, e.Parts, e.Cursor
 	r.exports[e.ID] = stored
 	r.parts[e.ID] = append(r.parts[e.ID], data)
 	return nil
@@ -255,6 +255,7 @@ func TestExportRunAndFetch(t *testing.T) {
 	t.Run("the file is the header once and every row in order", func(t *testing.T) {
 		var file bytes.Buffer
 		require.NoError(t, svc.WriteFile(ctx, "e-1", "admin", &file))
+		assert.Equal(t, int64(file.Len()), export.Bytes, "the recorded size is the size of the file")
 		records := csvRecords(t, file.Bytes())
 		require.Len(t, records, 2301)
 		assert.Equal(t, []string{"Name", "N"}, records[0])
@@ -315,6 +316,7 @@ func TestExportRunResumes(t *testing.T) {
 
 	var file bytes.Buffer
 	require.NoError(t, svc.WriteFile(ctx, "e-1", "admin", &file))
+	assert.Equal(t, int64(file.Len()), export.Bytes, "a retry neither loses nor doubles bytes")
 	records := csvRecords(t, file.Bytes())
 	require.Len(t, records, 3501)
 	for i := 1; i <= 3500; i++ {

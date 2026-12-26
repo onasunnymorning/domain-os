@@ -34,13 +34,13 @@ func TestNewExport(t *testing.T) {
 
 func TestExportLifecycle(t *testing.T) {
 	e := newTestExport(t)
-	require.ErrorIs(t, e.Wrote(10, ""), ErrExportTransition, "nothing is written before it begins")
+	require.ErrorIs(t, e.Wrote(10, 64, ""), ErrExportTransition, "nothing is written before it begins")
 	require.ErrorIs(t, e.Complete(exportNow), ErrExportTransition)
 	require.ErrorIs(t, e.Fetchable(exportNow), ErrExportNotReady)
 
 	require.NoError(t, e.Begin(exportNow))
 	assert.True(t, e.PagesLeft(), "a new export has its first page to read")
-	require.NoError(t, e.Wrote(1000, "cursor-1"))
+	require.NoError(t, e.Wrote(1000, 64, "cursor-1"))
 	assert.True(t, e.PagesLeft())
 
 	// A retry begins again and keeps both the progress and the first start.
@@ -48,10 +48,11 @@ func TestExportLifecycle(t *testing.T) {
 	assert.Equal(t, exportNow, *e.StartedAt)
 	assert.Equal(t, int64(1000), e.Rows)
 
-	require.NoError(t, e.Wrote(12, ""))
+	require.NoError(t, e.Wrote(12, 64, ""))
 	assert.False(t, e.PagesLeft())
 	assert.Equal(t, 2, e.Parts)
 	assert.Equal(t, int64(1012), e.Rows)
+	assert.Equal(t, int64(128), e.Bytes)
 
 	done := exportNow.Add(2 * time.Minute)
 	require.NoError(t, e.Complete(done))
@@ -66,7 +67,7 @@ func TestExportLifecycle(t *testing.T) {
 func TestExportWithNoRowsHasOnePart(t *testing.T) {
 	e := newTestExport(t)
 	require.NoError(t, e.Begin(exportNow))
-	require.NoError(t, e.Wrote(0, ""))
+	require.NoError(t, e.Wrote(0, 64, ""))
 	assert.False(t, e.PagesLeft(), "an empty list is one part, the header")
 }
 
@@ -74,8 +75,8 @@ func TestExportStopsAtTheMaximum(t *testing.T) {
 	e := newTestExport(t)
 	require.NoError(t, e.Begin(exportNow))
 	e.Rows = ExportMaxRows - 5
-	require.NoError(t, e.Wrote(5, "c"))
-	require.ErrorIs(t, e.Wrote(1, "c"), ErrExportTooLarge)
+	require.NoError(t, e.Wrote(5, 64, "c"))
+	require.ErrorIs(t, e.Wrote(1, 64, "c"), ErrExportTooLarge)
 	assert.Equal(t, int64(ExportMaxRows), e.Rows, "a refused part changes nothing")
 }
 

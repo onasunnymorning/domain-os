@@ -169,15 +169,13 @@ func (ctrl *ExportController) File(ctx *gin.Context) {
 	}
 	exportFileHeaders(ctx, export.FileName())
 	ctx.Header("Content-Type", "text/csv; charset=utf-8")
+	// The length is declared: if the stream breaks off, the status is
+	// already sent, and a body shorter than its length is what tells the
+	// caller the file is not whole.
+	ctx.Header("Content-Length", strconv.FormatInt(export.Bytes, 10))
 	ctx.Status(http.StatusOK)
 	if err := ctrl.svc.WriteFile(ctx.Request.Context(), export.ID, requester, ctx.Writer); err != nil {
-		// The status is sent, so the failure cannot be answered. The
-		// connection is cut instead of ended, where the protocol allows, so
-		// a short file is not taken for a whole one.
 		_ = ctx.Error(err)
 		ctx.Abort()
-		if conn, _, hijackErr := ctx.Writer.Hijack(); hijackErr == nil {
-			_ = conn.Close()
-		}
 	}
 }
