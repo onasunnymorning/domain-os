@@ -26,6 +26,9 @@ func (f *fakeExportService) Request(context.Context, entities.ExportKind, any, s
 func (f *fakeExportService) Get(context.Context, string, string) (*entities.Export, error) {
 	return nil, errors.New("not used")
 }
+func (f *fakeExportService) List(context.Context, string, string, int) ([]*entities.Export, string, error) {
+	return nil, "", errors.New("not used")
+}
 func (f *fakeExportService) WriteFile(context.Context, string, string, io.Writer) error {
 	return errors.New("not used")
 }

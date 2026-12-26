@@ -111,6 +111,20 @@ export interface DomainListParams {
   created_before?: string;
   expires_after?: string;
   expires_before?: string;
+  /** EPP statuses the domain carries, comma-separated (all must hold). */
+  status?: string;
+  lifecycle?: string;
+  contact_id?: string;
+  nameserver?: string;
+  no_nameservers?: string;
+  dnssec?: string;
+  registration_phase?: string;
+  transferred_after?: string;
+  family_equals?: string;
+  idn?: string;
+  /** roid (default), name, expiry or created. */
+  sort_by?: string;
+  sort_order?: 'asc' | 'desc';
 }
 
 export interface DomainListResponse {
@@ -126,6 +140,10 @@ export interface DomainListResponse {
 export interface DomainCountResponse {
   ObjectType: string;
   Count: number;
+  /** There are more than Count: counting stopped there. */
+  Capped?: boolean;
+  /** Count is an estimate of the whole table. */
+  Estimated?: boolean;
   Timestamp: string;
   Filter?: Record<string, unknown>;
 }

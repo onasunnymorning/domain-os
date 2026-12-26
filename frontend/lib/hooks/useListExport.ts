@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   exportFileName,
   getExport,
   getExportFile,
+  listExports,
   requestExport,
   saveFile,
   type ExportList,
@@ -18,15 +20,35 @@ export type ListExportStatus =
   | { phase: 'preparing'; rows: number }
   | { phase: 'failed'; message: string };
 
+/** The query that holds the caller's background exports. */
+export const exportsKey = ['exports'] as const;
+
+/**
+ * The caller's recent background exports, newest first. While one is being
+ * written the list is read again every few seconds, so its progress shows
+ * wherever the list does.
+ */
+export function useExports(options?: { pollEveryMs?: number }) {
+  const pollEveryMs = options?.pollEveryMs ?? 3000;
+  return useQuery({
+    queryKey: exportsKey,
+    queryFn: () => listExports({ pagesize: 10 }),
+    refetchInterval: (query) =>
+      query.state.data?.Data?.some((e) => e.state === 'pending' || e.state === 'running') ? pollEveryMs : false,
+  });
+}
+
 const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 /**
  * Exports a list as CSV (ADR 0031) and saves the file. A small list comes back
  * in the request; a large one is written in the background, and the hook
- * follows it until its file can be fetched. Leaving the page stops following.
+ * follows it until its file can be fetched. Leaving the page stops following;
+ * the export carries on, and is found again in the list of exports.
  */
 export function useListExport(list: ExportList, options?: { pollEveryMs?: number }) {
   const pollEveryMs = options?.pollEveryMs ?? 2000;
+  const queryClient = useQueryClient();
   const [status, setStatus] = useState<ListExportStatus>({ phase: 'idle' });
   const mounted = useRef(true);
   const running = useRef(false);
@@ -54,12 +76,15 @@ export function useListExport(list: ExportList, options?: { pollEveryMs?: number
           return;
         }
         let record = answer.export;
+        // It is on the list of exports from now on, whatever happens here.
+        void queryClient.invalidateQueries({ queryKey: exportsKey });
         while (record.state === 'pending' || record.state === 'running') {
           set({ phase: 'preparing', rows: record.rows });
           await wait(pollEveryMs);
           if (!mounted.current) return;
           record = await getExport(record.id);
         }
+        void queryClient.invalidateQueries({ queryKey: exportsKey });
         if (record.state === 'failed') {
           set({ phase: 'failed', message: record.error || 'The export failed.' });
           return;
@@ -72,7 +97,7 @@ export function useListExport(list: ExportList, options?: { pollEveryMs?: number
         running.current = false;
       }
     },
-    [list, pollEveryMs],
+    [list, pollEveryMs, queryClient],
   );
 
   return { status, start, busy: status.phase === 'requesting' || status.phase === 'preparing' };

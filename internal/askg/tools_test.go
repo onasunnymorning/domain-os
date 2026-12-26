@@ -236,6 +236,10 @@ func (m *mockDomainSvc) RemoveHostFromDomainByHostName(context.Context, string, 
 	panic("not used")
 }
 func (m *mockDomainSvc) DropCatchDomain(context.Context, string, bool) error { panic("not used") }
+func (m *mockDomainSvc) CountMatching(context.Context, queries.ListDomainsFilter) (queries.DomainCount, error) {
+	return queries.DomainCount{}, nil
+}
+
 func (m *mockDomainSvc) Count(context.Context, queries.ListDomainsFilter) (int64, error) {
 	panic("not used")
 }

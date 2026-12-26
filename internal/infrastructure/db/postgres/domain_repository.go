@@ -440,72 +440,6 @@ func (dr *DomainRepository) DeleteDomainByName(ctx context.Context, scope entiti
 	return deletedOrNotFound(q.Delete(&Domain{}), entities.ErrDomainNotFound)
 }
 
-// ListDomains retrieves domains from the database applying optional filters and cursor-based pagination.
-// It constructs a query that orders domain records by their primary key (ro_id) in ascending order.
-// It supports filtering by various domain attributes such as client ID, TLD name, domain name (both exact and partial matches),
-// ROID, and by creation or expiry dates (before/after).
-//
-// If a page cursor is provided, the query starts after the given ro_id. The query limits the results to
-// (PageSize + 1) records to determine if there is an additional page. If more results exist than PageSize,
-// a new cursor is set to the ro_id of the last returned domain, enabling further pagination.
-func (dr *DomainRepository) ListDomains(ctx context.Context, params queries.ListItemsQuery) ([]*entities.Domain, string, error) {
-	// Create a query and order by our pk
-	dbQuery := dbFrom(ctx, dr.db).Preload("DSRecords", orderDS).Order("ro_id ASC")
-
-	// Add cursor pagination if a cursor is provided
-	if params.PageCursor != "" {
-		cursor, err := getInt64RoidFromDomainRoidString(params.PageCursor)
-		if err != nil {
-			return nil, "", fmt.Errorf("invalid page cursor: %w", err)
-		}
-		dbQuery = dbQuery.Where("ro_id > ?", cursor)
-	}
-
-	// Add filters if provided
-	var err error
-	if params.Filter != nil {
-		// cast interface to ListDomainsQueryFilter
-		if filter, ok := params.Filter.(queries.ListDomainsFilter); !ok {
-			return nil, "", ErrInvalidFilterType
-		} else {
-			if dbQuery, err = setDomainFilters(dbQuery, filter); err != nil {
-				return nil, "", err
-			}
-		}
-	}
-
-	// Limit the number of results
-	dbQuery = dbQuery.Limit(params.PageSize + 1) // Fetch one more than the page size to determine if there is a next page
-
-	// Execute the query
-	dbDomains := []*Domain{}
-	err = dbQuery.Find(&dbDomains).Error
-	if err != nil {
-		return nil, "", err
-	}
-
-	// Check if there is a next page
-	hasMore := len(dbDomains) == params.PageSize+1
-	if hasMore {
-		// Return up to PageSize
-		dbDomains = dbDomains[:params.PageSize]
-	}
-
-	// Map the DBDomains to Domains
-	domains := make([]*entities.Domain, len(dbDomains))
-	for i, d := range dbDomains {
-		domains[i] = ToDomain(d, dr.repository)
-	}
-
-	// Set the cursor to the last element if needed
-	var newCursor string
-	if hasMore {
-		newCursor = domains[len(domains)-1].RoID.String()
-	}
-
-	return domains, newCursor, nil
-}
-
 // AddHostToDomain adds a domain_hosts association to the database
 func (dr *DomainRepository) AddHostToDomain(ctx context.Context, domRoID int64, hostRoid int64) error {
 	return dbFrom(ctx, dr.db).Model(&Domain{RoID: domRoID}).Association("Hosts").Append(&Host{RoID: hostRoid})
@@ -705,7 +639,7 @@ func (dr *DomainRepository) Count(ctx context.Context, filter queries.ListDomain
 
 	// Add filters
 	var err error
-	if dbQuery, err = setDomainFilters(dbQuery, filter); err != nil {
+	if dbQuery, err = setDomainFilters(dbQuery, filter, time.Now().UTC()); err != nil {
 		return 0, err
 	}
 
@@ -864,50 +798,6 @@ func getInt64RoidFromDomainRoidString(roidString string) (int64, error) {
 		return 0, entities.ErrInvalidRoid
 	}
 	return roid.Int64()
-}
-
-func setDomainFilters(dbQuery *gorm.DB, filter queries.ListDomainsFilter) (*gorm.DB, error) {
-
-	if filter.ClidEquals != "" {
-		dbQuery = dbQuery.Where("cl_id = ?", filter.ClidEquals)
-	}
-	if filter.TldEquals != "" {
-		dbQuery = dbQuery.Where("tld_name = ?", filter.TldEquals)
-	}
-	if filter.NameLike != "" {
-		dbQuery = dbQuery.Where("name ILIKE ?", "%"+filter.NameLike+"%")
-	}
-	if filter.NameEquals != "" {
-		dbQuery = dbQuery.Where("name = ?", filter.NameEquals)
-	}
-	if filter.RoidGreaterThan != "" {
-		roidInt, err := getInt64RoidFromDomainRoidString(filter.RoidGreaterThan)
-		if err != nil {
-			return nil, fmt.Errorf("invalid RoId for greater than filter: %w", err)
-		}
-		dbQuery = dbQuery.Where("ro_id > ?", roidInt)
-	}
-	if filter.RoidLessThan != "" {
-		roidInt, err := getInt64RoidFromDomainRoidString(filter.RoidLessThan)
-		if err != nil {
-			return nil, fmt.Errorf("invalid RoId for less than filter: %w", err)
-		}
-		dbQuery = dbQuery.Where("ro_id < ?", roidInt)
-	}
-	if !filter.ExpiresBefore.IsZero() {
-		dbQuery = dbQuery.Where("expiry_date < ?", filter.ExpiresBefore)
-	}
-	if !filter.ExpiresAfter.IsZero() {
-		dbQuery = dbQuery.Where("expiry_date > ?", filter.ExpiresAfter)
-	}
-	if !filter.CreatedBefore.IsZero() {
-		dbQuery = dbQuery.Where("created_at < ?", filter.CreatedBefore)
-	}
-	if !filter.CreatedAfter.IsZero() {
-		dbQuery = dbQuery.Where("created_at > ?", filter.CreatedAfter)
-	}
-
-	return dbQuery, nil
 }
 
 // ListEventsByDomain lists events matching the subject (domain name) in reverse chronological order.

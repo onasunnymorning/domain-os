@@ -188,6 +188,11 @@ func (s *ExportService) Get(ctx context.Context, id, requestedBy string) (*entit
 	return export, nil
 }
 
+// List implements interfaces.ExportService.
+func (s *ExportService) List(ctx context.Context, requestedBy, cursor string, size int) ([]*entities.Export, string, error) {
+	return s.repo.ListByRequester(ctx, requestedBy, cursor, size)
+}
+
 // WriteFile implements interfaces.ExportService.
 func (s *ExportService) WriteFile(ctx context.Context, id, requestedBy string, w io.Writer) error {
 	export, err := s.Get(ctx, id, requestedBy)

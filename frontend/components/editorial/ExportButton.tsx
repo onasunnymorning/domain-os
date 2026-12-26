@@ -4,12 +4,14 @@ import { Download } from "lucide-react";
 import type { ExportList, ExportParams } from "@/lib/api/exports";
 import { useListExport } from "@/lib/hooks/useListExport";
 import { cn } from "@/lib/utils";
+import { ExportsMenu } from "./ExportsMenu";
 import { textAction } from "./listParts";
 
 /**
  * Exports the rows a list's filters match as CSV (ADR 0031). The API writes
  * the file: at once for a small list, in the background for a large one, in
- * which case the button says how far it is.
+ * which case the button says how far it is. Beside it is the list of the
+ * caller's background exports, where one is picked up after leaving the page.
  */
 export function ExportButton({
   list,
@@ -48,6 +50,7 @@ export function ExportButton({
         <Download aria-hidden="true" className="size-4" />
         <span aria-live="polite">{label}</span>
       </button>
+      <ExportsMenu />
     </span>
   );
 }

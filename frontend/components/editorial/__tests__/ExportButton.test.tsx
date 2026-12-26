@@ -1,13 +1,27 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render as rtlRender, screen, waitFor } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import type { ReactElement } from 'react';
 import { ExportButton } from '../ExportButton';
 import * as exportsApi from '@/lib/api/exports';
 import * as exportHook from '@/lib/hooks/useListExport';
 
 vi.mock('@/lib/api/exports', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/lib/api/exports')>();
-  return { ...actual, requestExport: vi.fn(), getExport: vi.fn(), getExportFile: vi.fn(), saveFile: vi.fn() };
+  return {
+    ...actual,
+    requestExport: vi.fn(),
+    getExport: vi.fn(),
+    getExportFile: vi.fn(),
+    listExports: vi.fn(),
+    saveFile: vi.fn(),
+  };
 });
+
+const render = (ui: ReactElement) => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return rtlRender(<QueryClientProvider client={client}>{ui}</QueryClientProvider>);
+};
 
 const record = (over: Partial<exportsApi.ExportRecord>): exportsApi.ExportRecord => ({
   id: 'e-1',
@@ -21,6 +35,7 @@ const record = (over: Partial<exportsApi.ExportRecord>): exportsApi.ExportRecord
 describe('ExportButton', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.mocked(exportsApi.listExports).mockResolvedValue({ Data: [] });
   });
 
   it('saves the file of a small export, asked for with the filters as they are when pressed', async () => {
@@ -70,6 +85,17 @@ describe('ExportButton', () => {
     expect(exportsApi.getExport).toHaveBeenCalledTimes(2);
     await waitFor(() => expect(screen.getByRole('button')).toHaveTextContent('idle'));
     spy.mockRestore();
+  });
+
+  it('puts a background export on the list of exports as soon as it exists', async () => {
+    vi.mocked(exportsApi.requestExport).mockResolvedValue({ export: record({ state: 'failed', error: 'x' }) });
+
+    render(<ExportButton list="domains" params={() => ({})} />);
+    await waitFor(() => expect(exportsApi.listExports).toHaveBeenCalledTimes(1));
+    fireEvent.click(screen.getByRole('button', { name: 'Export CSV' }));
+
+    // The menu beside the button reads the list again.
+    await waitFor(() => expect(vi.mocked(exportsApi.listExports).mock.calls.length).toBeGreaterThanOrEqual(2));
   });
 
   it('says why a background export failed, and saves nothing', async () => {

@@ -8,6 +8,7 @@ export { DataRefusal } from './DataRefusal';
 export { Delta, toneOf, type Tone } from './Delta';
 export { EditorialTable, type EditorialColumn } from './EditorialTable';
 export { ExportButton } from './ExportButton';
+export { ExportsMenu } from './ExportsMenu';
 export { FilterBar } from './FilterBar';
 export { InlineSearch } from './InlineSearch';
 export { InlineSelect, type InlineOption } from './InlineSelect';

@@ -145,4 +145,47 @@ func TestExportRepository(t *testing.T) {
 		require.NoError(t, err)
 		require.ErrorIs(t, got.Fetchable(now), entities.ErrExportExpired)
 	})
+
+	t.Run("a requester's exports are listed newest first, a page at a time, and nobody else's", func(t *testing.T) {
+		who := fmt.Sprintf("lister-%d", time.Now().UnixNano())
+		var ids []string
+		for i := 0; i < 5; i++ {
+			id := fmt.Sprintf("export-list-%d-%d", time.Now().UnixNano(), i)
+			// Two share an instant: the ID keeps their order fixed.
+			created := at.Add(time.Duration(i/2) * time.Minute)
+			export, err := entities.NewExport(id, entities.ExportKindRegistrars, json.RawMessage(`{}`), who, created)
+			require.NoError(t, err)
+			require.NoError(t, repo.Create(ctx, export))
+			ids = append(ids, id)
+		}
+		other := newStoredExport(t, repo, at.Add(time.Hour))
+		t.Cleanup(func() { getTestDB().Exec("DELETE FROM exports WHERE requested_by = ?", who) })
+
+		var got []string
+		cursor := ""
+		for page := 0; page < 5; page++ {
+			exports, next, err := repo.ListByRequester(ctx, who, cursor, 2)
+			require.NoError(t, err)
+			require.LessOrEqual(t, len(exports), 2)
+			for _, e := range exports {
+				got = append(got, e.ID)
+				assert.Equal(t, who, e.RequestedBy)
+			}
+			if next == "" {
+				break
+			}
+			cursor = next
+		}
+		// Newest first; within one instant, the larger ID first.
+		assert.Equal(t, []string{ids[4], ids[3], ids[2], ids[1], ids[0]}, got)
+		assert.NotContains(t, got, other.ID)
+
+		_, _, err := repo.ListByRequester(ctx, who, "not a cursor", 2)
+		require.ErrorIs(t, err, entities.ErrExportInvalid)
+
+		none, next, err := repo.ListByRequester(ctx, "nobody-asked", "", 2)
+		require.NoError(t, err)
+		assert.Empty(t, none)
+		assert.Empty(t, next)
+	})
 }

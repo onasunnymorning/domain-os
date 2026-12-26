@@ -43,6 +43,10 @@ type DomainRepository interface {
 	// domains: active, not pending delete, with at least one nameserver.
 	GetActiveDomainDS(ctx context.Context, tld string) ([]dns.RR, error)
 	Count(ctx context.Context, filter queries.ListDomainsFilter) (int64, error)
+	// CountMatching counts the domains a filter matches, as far as it is
+	// worth counting: capped at entities.DomainCountCap, and an estimate
+	// when there is no filter.
+	CountMatching(ctx context.Context, filter queries.ListDomainsFilter) (queries.DomainCount, error)
 	ListExpiringDomains(ctx context.Context, before time.Time, pageSize int, clid, tld, cursor string, held entities.HeldFilter) ([]*entities.Domain, error)
 	CountExpiringDomains(ctx context.Context, before time.Time, clid, tld string, held entities.HeldFilter) (int64, error)
 	ListPurgeableDomains(ctx context.Context, before time.Time, pageSize int, clid, tld, cursor string) ([]*entities.Domain, error)
@@ -171,6 +175,12 @@ func (m *MockDomainRepository) GetActiveDomainDS(ctx context.Context, tld string
 func (m *MockDomainRepository) Count(ctx context.Context, filter queries.ListDomainsFilter) (int64, error) {
 	args := m.Called(ctx)
 	return args.Get(0).(int64), args.Error(1)
+}
+
+// CountMatching counts the domains a filter matches
+func (m *MockDomainRepository) CountMatching(ctx context.Context, filter queries.ListDomainsFilter) (queries.DomainCount, error) {
+	args := m.Called(ctx, filter)
+	return args.Get(0).(queries.DomainCount), args.Error(1)
 }
 
 // ListExpiringDomains lists expiring domains

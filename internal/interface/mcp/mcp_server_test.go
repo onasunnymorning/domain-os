@@ -57,6 +57,10 @@ func (m *mockDomainService) RemoveHostFromDomainByHostName(context.Context, stri
 func (m *mockDomainService) DropCatchDomain(context.Context, string, bool) error {
 	panic("not implemented")
 }
+func (m *mockDomainService) CountMatching(context.Context, queries.ListDomainsFilter) (queries.DomainCount, error) {
+	return queries.DomainCount{}, nil
+}
+
 func (m *mockDomainService) Count(context.Context, queries.ListDomainsFilter) (int64, error) {
 	panic("not implemented")
 }

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"gorm.io/gorm"
@@ -20,15 +21,15 @@ type ExportRecord struct {
 	ID          string `gorm:"primaryKey;size:36"`
 	Kind        string `gorm:"size:32;not null"`
 	Filter      string `gorm:"type:text;not null"`
-	RequestedBy string `gorm:"size:255;not null;index"`
+	RequestedBy string `gorm:"size:255;not null;index;index:idx_exports_requester_created,priority:1"`
 	State       string `gorm:"size:16;not null;check:state IN ('pending','running','completed','failed')"`
 	// RowCount, PartCount and NextCursor are what a retry carries on from.
-	RowCount    int64  `gorm:"not null"`
-	ByteCount   int64  `gorm:"not null;default:0"`
-	PartCount   int    `gorm:"not null"`
-	NextCursor  string `gorm:"type:text;not null"`
-	Error       string `gorm:"type:text;not null"`
-	CreatedAt   time.Time
+	RowCount    int64     `gorm:"not null"`
+	ByteCount   int64     `gorm:"not null;default:0"`
+	PartCount   int       `gorm:"not null"`
+	NextCursor  string    `gorm:"type:text;not null"`
+	Error       string    `gorm:"type:text;not null"`
+	CreatedAt   time.Time `gorm:"index:idx_exports_requester_created,priority:2"`
 	StartedAt   *time.Time
 	CompletedAt *time.Time
 	ExpiresAt   *time.Time `gorm:"index"`
@@ -87,6 +88,38 @@ func (r *ExportRepository) Get(ctx context.Context, id string) (*entities.Export
 		return nil, fmt.Errorf("reading export %s: %w", id, err)
 	}
 	return rec.export(), nil
+}
+
+// exportCursorSep separates the creation time from the ID in a list cursor.
+const exportCursorSep = "|"
+
+// ListByRequester implements repositories.ExportRepository. Newest first;
+// the ID breaks ties, so exports made in the same instant keep one order.
+func (r *ExportRepository) ListByRequester(ctx context.Context, requestedBy, cursor string, size int) ([]*entities.Export, string, error) {
+	q := dbFrom(ctx, r.db).Where("requested_by = ?", requestedBy).Order("created_at DESC").Order("id DESC")
+	if cursor != "" {
+		at, id, ok := strings.Cut(cursor, exportCursorSep)
+		created, err := time.Parse(time.RFC3339Nano, at)
+		if !ok || err != nil {
+			return nil, "", fmt.Errorf("%w: the cursor is not one of this list", entities.ErrExportInvalid)
+		}
+		q = q.Where("(created_at, id) < (?, ?)", created, id)
+	}
+	var recs []ExportRecord
+	if err := q.Limit(size + 1).Find(&recs).Error; err != nil {
+		return nil, "", fmt.Errorf("listing exports: %w", err)
+	}
+	next := ""
+	if len(recs) > size {
+		recs = recs[:size]
+		last := recs[size-1]
+		next = last.CreatedAt.UTC().Format(time.RFC3339Nano) + exportCursorSep + last.ID
+	}
+	exports := make([]*entities.Export, 0, len(recs))
+	for _, rec := range recs {
+		exports = append(exports, rec.export())
+	}
+	return exports, next, nil
 }
 
 // Save implements repositories.ExportRepository.

@@ -30,13 +30,15 @@ Search and export of domains is a main tool for an administrator, and the same n
 
 7. **Cells are text.** A cell that starts with `=`, `+`, `-`, `@`, a tab or a carriage return is written with a leading apostrophe (`entities.ExportCell`), so a spreadsheet does not run a registrar's name as a formula.
 
+8. **A person can list their own background exports.** `GET /exports` answers the caller's exports, newest first, a page at a time by cursor (INV-11). It is scoped as reading one export is: only the requester's rows, so it needs no permission of its own. The Export button on every exportable list carries the list beside it ("Exports"), which shows each one's state, rows written and, while the file is kept, a download. That is where a background export is picked up after leaving the page that asked for it. Added 2026-12-26.
+
 ## Consequences
 
 - An export is not a snapshot. It pages by the list's cursor over a live table, so a row created while a long export runs may or may not be in it. That is what the list itself does.
 - The direct path buffers up to the cutoff in memory. That is the reason for the 50,000 ceiling.
 - Page reads go through the list's repository method, which for domains loads whole rows. A source may later get a slimmer reader without changing its contract.
 - The file columns are decided by the API, not by the page that asked. A page no longer builds CSV.
-- There is no list of past exports yet: a person who leaves the page before a background export finishes finds it only through the workflow run, which carries the export's ID. Listing one's own exports is the obvious next route.
+- A direct export leaves no record: it was answered in the request that asked for it. Only background exports are listed (decision 8).
 
 ## What a new list needs
 

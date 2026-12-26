@@ -30,6 +30,10 @@ type fakeExportService struct {
 	body      string
 	err       error
 	writeErr  error
+	exports   []*entities.Export
+	next      string
+	cursor    string
+	size      int
 }
 
 func (f *fakeExportService) Request(_ context.Context, kind entities.ExportKind, filter any, requestedBy string) (*entities.ExportAnswer, error) {
@@ -40,6 +44,11 @@ func (f *fakeExportService) Request(_ context.Context, kind entities.ExportKind,
 func (f *fakeExportService) Get(_ context.Context, _ string, requestedBy string) (*entities.Export, error) {
 	f.requester = requestedBy
 	return f.export, f.err
+}
+
+func (f *fakeExportService) List(_ context.Context, requestedBy, cursor string, size int) ([]*entities.Export, string, error) {
+	f.requester, f.cursor, f.size = requestedBy, cursor, size
+	return f.exports, f.next, f.err
 }
 
 func (f *fakeExportService) WriteFile(_ context.Context, _ string, _ string, w io.Writer) error {
@@ -181,5 +190,47 @@ func TestExportControllerRead(t *testing.T) {
 		past := now.Add(-time.Minute)
 		expired.ExpiresAt = &past
 		assert.Equal(t, http.StatusGone, exportDo(exportRouter(&fakeExportService{export: expired}), http.MethodGet, "/exports/e-1/file").Code)
+	})
+}
+
+func TestExportControllerList(t *testing.T) {
+	created := time.Date(2026, 12, 26, 10, 0, 0, 0, time.UTC)
+
+	t.Run("lists the caller's exports, with a cursor when more follow", func(t *testing.T) {
+		svc := &fakeExportService{
+			exports: []*entities.Export{{ID: "e-2", Kind: entities.ExportKindDomains, State: entities.ExportRunning, Rows: 4000, CreatedAt: created}},
+			next:    "2026-12-26T10:00:00Z|e-2",
+		}
+		w := exportDo(exportRouter(svc), http.MethodGet, "/exports?pagesize=1")
+		require.Equal(t, http.StatusOK, w.Code)
+		assert.Equal(t, "auth0|admin", svc.requester)
+		assert.Equal(t, 1, svc.size)
+		assert.Empty(t, svc.cursor)
+
+		var got struct {
+			Data []map[string]any
+			Meta struct{ PageCursor string }
+		}
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &got))
+		require.Len(t, got.Data, 1)
+		assert.Equal(t, "e-2", got.Data[0]["id"])
+		assert.Equal(t, "running", got.Data[0]["state"])
+		require.NotEmpty(t, got.Meta.PageCursor)
+
+		// The cursor comes back as the service gave it.
+		w = exportDo(exportRouter(svc), http.MethodGet, "/exports?cursor="+got.Meta.PageCursor)
+		require.Equal(t, http.StatusOK, w.Code)
+		assert.Equal(t, "2026-12-26T10:00:00Z|e-2", svc.cursor)
+	})
+
+	t.Run("no exports is an empty list, not null", func(t *testing.T) {
+		w := exportDo(exportRouter(&fakeExportService{}), http.MethodGet, "/exports")
+		require.Equal(t, http.StatusOK, w.Code)
+		assert.Contains(t, w.Body.String(), `"Data":[]`)
+	})
+
+	t.Run("a page size over the maximum, or a cursor that is not one, is refused", func(t *testing.T) {
+		assert.Equal(t, http.StatusBadRequest, exportDo(exportRouter(&fakeExportService{}), http.MethodGet, "/exports?pagesize=5000").Code)
+		assert.Equal(t, http.StatusBadRequest, exportDo(exportRouter(&fakeExportService{err: entities.ErrExportInvalid}), http.MethodGet, "/exports?cursor=eA==").Code)
 	})
 }
