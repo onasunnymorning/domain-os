@@ -279,4 +279,21 @@ describe('DomainsPage', () => {
     expect(regLink).toBeTruthy();
     expect(regLink.getAttribute('href')).toBe('/registrars/REG1');
   });
+
+  it('asks the API for an export of the domains the filters match', async () => {
+    const exportsApi = await import('@/lib/api/exports');
+    const request = vi.spyOn(exportsApi, 'requestExport').mockResolvedValue({ file: new Blob(['Domain Name\n']) });
+    const save = vi.spyOn(exportsApi, 'saveFile').mockImplementation(() => {});
+
+    render(<DomainsPage />, { wrapper: createWrapper() });
+    fireEvent.click(screen.getByRole('checkbox', { name: /Exact match/ }));
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'alpha.example' } });
+    await waitFor(() => expect(lastParams?.name_equals).toBe('alpha.example'));
+    fireEvent.click(screen.getByRole('button', { name: 'Export CSV' }));
+
+    await waitFor(() => expect(save).toHaveBeenCalled());
+    // The list's own parameters, and no page size: the API pages it.
+    expect(request).toHaveBeenCalledWith('domains', { name_equals: 'alpha.example' });
+    expect(save.mock.calls[0][0]).toMatch(/^domains-.*\.csv$/);
+  });
 });

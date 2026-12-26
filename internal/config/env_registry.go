@@ -317,6 +317,10 @@ var Registry = []EnvVar{
 	{Name: "ICANN_REGISTRY_REPORTS_SPACING", Services: []Service{ServiceWorker}, Default: "10s", Description: "The time left between two requests for a registry report (Go duration, 10s to 5m). 10s is the Crawl-delay of ICANN's robots.txt: the setting can raise the spacing and never lower it. Kept across the installation's workers through the database"},
 	{Name: "ICANN_REGISTRY_REPORTS_INTERVAL", Services: []Service{ServiceWorker}, Default: "168h", Description: "How often refresh-registry-reports asks for the monthly reports that are due, for the TLDs that already have one stored (Go duration, at least 24h). Applied to the schedule when the worker starts"},
 
+	// List exports (ADR 0031): small ones are answered by the API, large
+	// ones written by the worker.
+	{Name: "EXPORT_DIRECT_ROWS", Services: []Service{ServiceAPI}, Default: "10000", Description: "The most rows of a list (domains, registrars) the admin API exports in the request itself (1 to 50000). An export that matches more is handed to the worker and fetched when it has completed. A value out of range is ignored and the default used"},
+
 	{Name: "ESCROW_INTAKE_SWEEP_INTERVAL", Services: []Service{ServiceWorker}, Default: "2m", Description: "How often the sFTP intake sweep looks for new deposits (Go duration, at least 30s). Applied to the schedule when the worker starts"},
 
 	// ─── Escrow key store (EVE key registry, issue #429, ADR-0009) ───

@@ -10,11 +10,12 @@ import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { formatDistanceToNow } from "date-fns";
-import { Download, Plus, SlidersHorizontal, X } from "lucide-react";
+import { Plus, SlidersHorizontal, X } from "lucide-react";
 import { DashboardLayout } from "@/components/layout/DashboardLayout";
 import {
   DataRefusal,
   EditorialTable,
+  ExportButton,
   FilterBar,
   InlineSearch,
   InlineSelect,
@@ -28,7 +29,6 @@ import {
   DotText,
   ListFooter,
   Pager,
-  csvCell,
   dash,
   rowLink,
   textAction,
@@ -36,7 +36,6 @@ import {
 } from "@/components/editorial/listParts";
 import { WorkflowShortcuts } from "@/components/shared/WorkflowShortcuts";
 import { CopyButton } from "@/components/ui/copy-button";
-import { getDomains } from "@/lib/api/domains";
 import { STATUS_LABELS, STATUS_DESCRIPTIONS, RGP_LABELS, RGP_DESCRIPTIONS } from "@/lib/constants/domainStatus";
 import { useDebounce } from "@/lib/hooks/useDebounce";
 import { useDomains, useDomainCount } from "@/lib/hooks/useDomains";
@@ -44,7 +43,6 @@ import { useRegistrars } from "@/lib/hooks/useRegistrars";
 import { useSearchShortcut } from "@/lib/hooks/useSearchShortcut";
 import { useTLDs } from "@/lib/hooks/useTLDs";
 import { formatCount } from "@/lib/portfolio/format";
-import { downloadCSV } from "@/lib/portfolio/table";
 import type { DomainListItem, DomainListParams } from "@/lib/types/domain";
 import { cn } from "@/lib/utils";
 import { formatCompactNumber } from "@/lib/utils/numberUtils";
@@ -110,22 +108,6 @@ function statusTone(key: string): DotTone {
   if (key.includes("Hold")) return "danger";
   if (key.startsWith("Pending")) return "warning";
   return "muted";
-}
-
-function toCSV(domains: DomainListItem[]): string {
-  const headers = ["Domain Name", "TLD", "Registrar (ClID)", "Created At", "Expiry Date", "Status", "Grace periods"];
-  const rows = domains.map((d) => [
-    d.Name,
-    d.TLDName,
-    d.ClID,
-    d.CreatedAt || "",
-    d.ExpiryDate || "",
-    statusKeys(d).map(statusLabel).join("; "),
-    activeGraceKeys(d)
-      .map((key) => RGP_LABELS[key])
-      .join("; "),
-  ]);
-  return [headers.join(","), ...rows.map((row) => row.map(csvCell).join(","))].join("\n");
 }
 
 function ago(date?: string) {
@@ -227,7 +209,6 @@ function DomainsPageInner() {
   const [showMore, setShowMore] = useState(ranged);
   const [cursor, setCursor] = useState<string | undefined>(undefined);
   const [cursorStack, setCursorStack] = useState<string[]>([]);
-  const [exporting, setExporting] = useState(false);
 
   // "/" anywhere on the page puts the caret in the search field.
   const searchRef = useRef<HTMLDivElement>(null);
@@ -316,19 +297,6 @@ function DomainsPageInner() {
     setCreatedBefore("");
     setExpiresAfter("");
     setExpiresBefore("");
-  };
-
-  const handleExportCSV = async () => {
-    setExporting(true);
-    try {
-      // The domains the filters match, not only the page shown.
-      const res = await getDomains({ pagesize: 10000, ...listParams({ ...filters, name: nameQuery }) });
-      downloadCSV("domains_export.csv", toCSV(res.Data || []));
-    } catch (err) {
-      console.error("Failed to export domains CSV:", err);
-    } finally {
-      setExporting(false);
-    }
   };
 
   const open = (d: DomainListItem) => router.push(`/domains/${encodeURIComponent(d.Name)}`);
@@ -501,16 +469,12 @@ function DomainsPageInner() {
                 Reset
               </button>
             )}
-            <button
-              type="button"
-              onClick={handleExportCSV}
-              disabled={exporting || rows.length === 0}
-              title="Export the domains these filters match, up to 10,000"
-              className={cn(textAction, "ml-auto gap-1.5 text-muted-foreground")}
-            >
-              <Download aria-hidden="true" className="size-4" />
-              {exporting ? "Exporting…" : "Export CSV"}
-            </button>
+            <ExportButton
+              list="domains"
+              params={() => ({ ...listParams({ ...filters, name: nameQuery }) })}
+              disabled={rows.length === 0}
+              className="ml-auto"
+            />
             {showMore && (
               <div id="domain-range-filters" className="flex basis-full flex-wrap items-center gap-x-6 gap-y-2 pb-1 pl-3.5">
                 <Range

@@ -103,6 +103,8 @@ func AutoMigrate(db *gorm.DB) error {
 		&RegistryReportActivityRecord{},
 		&RegistryReportOriginalRecord{},
 		&PeerLinkRecord{},
+		&ExportRecord{},
+		&ExportPartRecord{},
 	)
 	if err != nil {
 		return err
