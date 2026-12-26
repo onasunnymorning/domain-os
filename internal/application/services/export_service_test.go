@@ -46,6 +46,16 @@ func (r *memExportRepo) Get(_ context.Context, id string) (*entities.Export, err
 	return &e, nil
 }
 
+func (r *memExportRepo) ListByRequester(_ context.Context, requestedBy, _ string, _ int) ([]*entities.Export, string, error) {
+	var out []*entities.Export
+	for _, e := range r.exports {
+		if e.RequestedBy == requestedBy {
+			out = append(out, &e)
+		}
+	}
+	return out, "", nil
+}
+
 func (r *memExportRepo) Save(_ context.Context, e *entities.Export) error {
 	stored, ok := r.exports[e.ID]
 	if !ok {

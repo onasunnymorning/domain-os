@@ -502,6 +502,7 @@ describe('SystemRegistrarsTab', () => {
 
     it('asks the API for an export of the registrars the filters match', async () => {
       const exportsApi = await import('@/lib/api/exports');
+      vi.spyOn(exportsApi, 'listExports').mockResolvedValue({ Data: [] });
       const request = vi.spyOn(exportsApi, 'requestExport').mockResolvedValue({ file: new Blob(['Client ID\n']) });
       const save = vi.spyOn(exportsApi, 'saveFile').mockImplementation(() => {});
       vi.mocked(registrarHooks.useRegistrars).mockReturnValue({

@@ -9,6 +9,11 @@ import * as tldHooks from '@/lib/hooks/useTLDs';
 vi.mock('@/lib/hooks/useDomains');
 vi.mock('@/lib/hooks/useRegistrars');
 vi.mock('@/lib/hooks/useTLDs');
+vi.mock('@/lib/hooks/useEPP', () => ({ useRegistrarFamilies: () => ({ data: [{ name: 'acme', display_name: 'Acme Group' }] }) }));
+vi.mock('@/lib/hooks/useListExport', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/hooks/useListExport')>();
+  return { ...actual, useExports: () => ({ data: { Data: [] }, isLoading: false, error: null }) };
+});
 
 // Mock the DashboardLayout to avoid layout complexity in tests
 vi.mock('@/components/layout/DashboardLayout', () => ({
@@ -143,11 +148,11 @@ describe('DomainsPage', () => {
     expect(screen.queryByRole('option', { name: /Example Registrar/ })).not.toBeInTheDocument();
   });
 
-  it('keeps the date and RoID ranges behind a toggle and sends them', async () => {
+  it('keeps the less used filters behind a toggle and sends them', async () => {
     render(<DomainsPage />, { wrapper: createWrapper() });
 
     expect(screen.queryByLabelText('Created after')).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Dates and RoID' }));
+    fireEvent.click(screen.getByRole('button', { name: 'More filters' }));
     fireEvent.change(screen.getByLabelText('Created after'), { target: { value: '2025-01-02' } });
     fireEvent.change(screen.getByLabelText('RoID less than'), { target: { value: '900' } });
 
@@ -155,6 +160,64 @@ describe('DomainsPage', () => {
       expect(lastParams?.created_after).toBe('2025-01-02T00:00:00Z');
       expect(lastParams?.roid_less_than).toBe('900');
     });
+
+    fireEvent.change(screen.getByLabelText('Contact'), { target: { value: 'c-1' } });
+    fireEvent.change(screen.getByLabelText('Nameserver'), { target: { value: 'ns1.example.net' } });
+    fireEvent.click(screen.getByRole('checkbox', { name: 'IDN only' }));
+    fireEvent.click(screen.getByRole('button', { name: 'DNSSEC: Any' }));
+    fireEvent.click(screen.getByRole('option', { name: 'Signed' }));
+    await waitFor(() => {
+      expect(lastParams?.contact_id).toBe('c-1');
+      expect(lastParams?.nameserver).toBe('ns1.example.net');
+      expect(lastParams?.idn).toBe('true');
+      expect(lastParams?.dnssec).toBe('signed');
+    });
+
+    // No nameservers and a nameserver cannot both be asked for.
+    fireEvent.click(screen.getByRole('checkbox', { name: 'No nameservers' }));
+    await waitFor(() => {
+      expect(lastParams?.no_nameservers).toBe('true');
+      expect(lastParams?.nameserver).toBeUndefined();
+    });
+    expect(screen.getByLabelText('Nameserver')).toBeDisabled();
+  });
+
+  it('filters by status and lifecycle, sorts, and counts what the filters match', async () => {
+    render(<DomainsPage />, { wrapper: createWrapper() });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Status: All' }));
+    fireEvent.click(screen.getByRole('option', { name: 'Client hold' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Lifecycle: All' }));
+    fireEvent.click(screen.getByRole('option', { name: /Redemption/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Sort: RoID' }));
+    fireEvent.click(screen.getByRole('option', { name: 'Expiring soonest' }));
+
+    await waitFor(() => {
+      expect(lastParams?.status).toBe('clientHold');
+      expect(lastParams?.lifecycle).toBe('redemption');
+      expect(lastParams?.sort_by).toBe('expiry');
+      expect(lastParams?.sort_order).toBe('asc');
+    });
+    // The count is asked with the same filters, and without the order.
+    await waitFor(() => {
+      const counted = vi.mocked(domainHooks.useDomainCount).mock.calls.at(-1)?.[0];
+      expect(counted).toEqual({ status: 'clientHold', lifecycle: 'redemption' });
+    });
+
+    // Reset clears the filters and keeps the order.
+    fireEvent.click(screen.getByRole('button', { name: 'Reset' }));
+    await waitFor(() => {
+      expect(lastParams?.status).toBeUndefined();
+      expect(lastParams?.sort_by).toBe('expiry');
+    });
+  });
+
+  it('says when a count stopped at its cap', () => {
+    vi.mocked(domainHooks.useDomainCount).mockReturnValue({
+      data: { ObjectType: 'Domain', Count: 100000, Capped: true, Timestamp: '2024-01-01T00:00:00Z' },
+    } as any);
+    render(<DomainsPage />, { wrapper: createWrapper() });
+    expect(screen.getByText(/of 100,000\+/)).toBeInTheDocument();
   });
 
   it('shows statuses and only the grace periods still running', () => {

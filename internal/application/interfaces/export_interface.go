@@ -39,6 +39,9 @@ type ExportService interface {
 	// Get reads a background export. An export someone else asked for is
 	// entities.ErrExportNotFound.
 	Get(ctx context.Context, id, requestedBy string) (*entities.Export, error)
+	// List reads the background exports a requester asked for, newest
+	// first, a page at a time.
+	List(ctx context.Context, requestedBy, cursor string, size int) ([]*entities.Export, string, error)
 	// WriteFile writes a completed export's file to w, in order.
 	// entities.ErrExportNotReady or entities.ErrExportExpired when it
 	// cannot be fetched; nothing is written then.

@@ -37,8 +37,25 @@ import {
 import { WorkflowShortcuts } from "@/components/shared/WorkflowShortcuts";
 import { CopyButton } from "@/components/ui/copy-button";
 import { STATUS_LABELS, STATUS_DESCRIPTIONS, RGP_LABELS, RGP_DESCRIPTIONS } from "@/lib/constants/domainStatus";
+import {
+  ALL,
+  EMPTY_FILTERS,
+  LIFECYCLE_OPTIONS,
+  SORT_OPTIONS,
+  STATUS_OPTIONS,
+  TRANSFERRED_OPTIONS,
+  countLabel,
+  domainCountParams,
+  domainListParams,
+  filtersFromSearch,
+  filtersToSearch,
+  hasMoreFilters,
+  isFiltered,
+  type DomainFilters,
+} from "@/lib/domains/listFilters";
 import { useDebounce } from "@/lib/hooks/useDebounce";
 import { useDomains, useDomainCount } from "@/lib/hooks/useDomains";
+import { useRegistrarFamilies } from "@/lib/hooks/useEPP";
 import { useRegistrars } from "@/lib/hooks/useRegistrars";
 import { useSearchShortcut } from "@/lib/hooks/useSearchShortcut";
 import { useTLDs } from "@/lib/hooks/useTLDs";
@@ -48,40 +65,6 @@ import { cn } from "@/lib/utils";
 import { formatCompactNumber } from "@/lib/utils/numberUtils";
 
 const PAGE_SIZE = 50;
-const ALL = "all";
-
-interface Filters {
-  name: string;
-  exact: boolean;
-  clid: string;
-  tld: string;
-  roidMin: string;
-  roidMax: string;
-  createdAfter: string;
-  createdBefore: string;
-  expiresAfter: string;
-  expiresBefore: string;
-}
-
-/** The list parameters a set of filters asks for, shared by the page and the export. */
-function listParams(f: Filters): DomainListParams {
-  const p: DomainListParams = {};
-  const q = f.name.trim();
-  if (q) {
-    if (f.exact) p.name_equals = q;
-    else p.name_like = q;
-  }
-  if (f.clid !== ALL) p.clid_equals = f.clid;
-  if (f.tld !== ALL) p.tld_equals = f.tld;
-  if (f.roidMin) p.roid_greater_than = f.roidMin;
-  if (f.roidMax) p.roid_less_than = f.roidMax;
-  if (f.createdAfter) p.created_after = `${f.createdAfter}T00:00:00Z`;
-  if (f.createdBefore) p.created_before = `${f.createdBefore}T23:59:59Z`;
-  if (f.expiresAfter) p.expires_after = `${f.expiresAfter}T00:00:00Z`;
-  if (f.expiresBefore) p.expires_before = `${f.expiresBefore}T23:59:59Z`;
-  return p;
-}
-
 /** The statuses a domain has, by their key. */
 function statusKeys(d: DomainListItem): string[] {
   return Object.entries(d.Status ?? {})
@@ -165,6 +148,39 @@ function Range({
   );
 }
 
+/** One typed filter, written as "Contact: …". */
+function TextFilter({
+  label,
+  value,
+  onChange,
+  hint,
+  disabled,
+  wide,
+}: {
+  label: string;
+  value: string;
+  onChange: (v: string) => void;
+  hint: string;
+  disabled?: boolean;
+  wide?: boolean;
+}) {
+  return (
+    <span className={cn(fieldLabel, disabled && "opacity-50")}>
+      {label}:
+      <input
+        type="text"
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        aria-label={label}
+        title={hint}
+        placeholder="any"
+        disabled={disabled}
+        className={cn(fieldInput, wide ? "w-44" : "w-28")}
+      />
+    </span>
+  );
+}
+
 export default function DomainsPage() {
   return (
     <DashboardLayout>
@@ -180,33 +196,25 @@ function DomainsPageInner() {
   const pathname = usePathname();
   const urlSearch = useSearchParams();
 
-  const [nameQuery, setNameQuery] = useState(() => urlSearch.get("q") || "");
-  const debouncedName = useDebounce(nameQuery, 300);
-  const [exactMatch, setExactMatch] = useState(() => {
-    const urlVal = urlSearch.get("exact");
-    if (urlVal !== null) return urlVal === "1";
-    if (typeof window !== "undefined") {
-      return sessionStorage.getItem("domainExactMatch") === "1";
+  // Every filter in one value, read from the address once.
+  const [f, setF] = useState<DomainFilters>(() => {
+    const fromUrl = filtersFromSearch(new URLSearchParams(urlSearch.toString()));
+    // "Exact match" is remembered for the tab unless the address says.
+    if (urlSearch.get("exact") === null && typeof window !== "undefined") {
+      fromUrl.exact = sessionStorage.getItem("domainExactMatch") === "1";
     }
-    return false;
+    return fromUrl;
   });
+  const set = (patch: Partial<DomainFilters>) => setF((prev) => ({ ...prev, ...patch }));
   useEffect(() => {
     if (typeof window !== "undefined") {
-      sessionStorage.setItem("domainExactMatch", exactMatch ? "1" : "0");
+      sessionStorage.setItem("domainExactMatch", f.exact ? "1" : "0");
     }
-  }, [exactMatch]);
+  }, [f.exact]);
 
-  const [clidFilter, setClidFilter] = useState(() => urlSearch.get("clid") || ALL);
-  const [tldFilter, setTldFilter] = useState(() => urlSearch.get("tld") || ALL);
-  const [roidMin, setRoidMin] = useState(() => urlSearch.get("roidMin") || "");
-  const [roidMax, setRoidMax] = useState(() => urlSearch.get("roidMax") || "");
-  const [createdAfter, setCreatedAfter] = useState(() => urlSearch.get("createdAfter") || "");
-  const [createdBefore, setCreatedBefore] = useState(() => urlSearch.get("createdBefore") || "");
-  const [expiresAfter, setExpiresAfter] = useState(() => urlSearch.get("expiresAfter") || "");
-  const [expiresBefore, setExpiresBefore] = useState(() => urlSearch.get("expiresBefore") || "");
-  const ranged = Boolean(roidMin || roidMax || createdAfter || createdBefore || expiresAfter || expiresBefore);
-  // A link that carries a date or RoID range opens with those fields showing.
-  const [showMore, setShowMore] = useState(ranged);
+  // A link that carries a filter of the second row opens with it showing.
+  const [showMore, setShowMore] = useState(() => hasMoreFilters(f));
+  const more = hasMoreFilters(f);
   const [cursor, setCursor] = useState<string | undefined>(undefined);
   const [cursorStack, setCursorStack] = useState<string[]>([]);
 
@@ -215,59 +223,36 @@ function DomainsPageInner() {
   useSearchShortcut(searchRef);
 
   // The address follows the filters; replaced, so typing stacks no history.
+  const query = filtersToSearch(f).toString();
   useEffect(() => {
-    const sp = new URLSearchParams();
-    if (nameQuery) sp.set("q", nameQuery);
-    if (exactMatch) sp.set("exact", "1");
-    if (clidFilter !== ALL) sp.set("clid", clidFilter);
-    if (tldFilter !== ALL) sp.set("tld", tldFilter);
-    if (roidMin) sp.set("roidMin", roidMin);
-    if (roidMax) sp.set("roidMax", roidMax);
-    if (createdAfter) sp.set("createdAfter", createdAfter);
-    if (createdBefore) sp.set("createdBefore", createdBefore);
-    if (expiresAfter) sp.set("expiresAfter", expiresAfter);
-    if (expiresBefore) sp.set("expiresBefore", expiresBefore);
-    const q = sp.toString();
-    router.replace(`${pathname}${q ? `?${q}` : ""}`, { scroll: false });
-  }, [nameQuery, exactMatch, clidFilter, tldFilter, roidMin, roidMax, createdAfter, createdBefore, expiresAfter, expiresBefore, pathname, router]);
+    router.replace(`${pathname}${query ? `?${query}` : ""}`, { scroll: false });
+  }, [query, pathname, router]);
 
-  const filters: Filters = useMemo(
-    () => ({
-      name: debouncedName || "",
-      exact: exactMatch,
-      clid: clidFilter,
-      tld: tldFilter,
-      roidMin,
-      roidMax,
-      createdAfter,
-      createdBefore,
-      expiresAfter,
-      expiresBefore,
-    }),
-    [debouncedName, exactMatch, clidFilter, tldFilter, roidMin, roidMax, createdAfter, createdBefore, expiresAfter, expiresBefore]
-  );
+  // What is asked of the API waits for typing to pause.
+  const asked = useDebounce(f, 300);
+  const listParams = useMemo(() => domainListParams(asked), [asked]);
+  const countParams = useMemo(() => domainCountParams(asked), [asked]);
 
-  const params: DomainListParams = useMemo(
-    () => ({ pagesize: PAGE_SIZE, cursor, ...listParams(filters) }),
-    [cursor, filters]
-  );
+  const params: DomainListParams = useMemo(() => ({ pagesize: PAGE_SIZE, cursor, ...listParams }), [cursor, listParams]);
 
   // The page on screen stays, dimmed, while the next one is fetched.
   const { data, isLoading, isPlaceholderData, error, refetch } = useDomains(params, { keepPrevious: true });
   const turning = Boolean(isPlaceholderData);
-  const { data: countData } = useDomainCount();
+  // The count reads the same filters as the list; the page works without it.
+  const { data: countData } = useDomainCount(countParams);
   const { data: registrarData } = useRegistrars({ pagesize: 200 });
   const { data: tldData } = useTLDs({ pagesize: 200 });
+  const { data: families } = useRegistrarFamilies();
 
   // A changed filter starts again from the first page.
   useEffect(() => {
     setCursor(undefined);
     setCursorStack([]);
-  }, [filters]);
+  }, [listParams]);
 
   const rows = data?.Data ?? [];
   const nextCursor = data?.Meta?.PageCursor;
-  const filtered = nameQuery !== "" || clidFilter !== ALL || tldFilter !== ALL || ranged;
+  const filtered = isFiltered(f);
 
   const registrarOptions: InlineOption<string>[] = [
     { value: ALL, label: "All" },
@@ -275,29 +260,27 @@ function DomainsPageInner() {
   ];
   // A registrar or TLD named in the address is offered even when it is past
   // the first 200 the selectors list.
-  if (clidFilter !== ALL && !registrarOptions.some((o) => o.value === clidFilter)) {
-    registrarOptions.push({ value: clidFilter, label: clidFilter });
+  if (f.clid !== ALL && !registrarOptions.some((o) => o.value === f.clid)) {
+    registrarOptions.push({ value: f.clid, label: f.clid });
   }
   const tldOptions: InlineOption<string>[] = [
     { value: ALL, label: "All" },
     ...(tldData?.Data ?? []).map((t) => ({ value: t.Name, label: `.${t.Name}` })),
   ];
-  if (tldFilter !== ALL && !tldOptions.some((o) => o.value === tldFilter)) {
-    tldOptions.push({ value: tldFilter, label: `.${tldFilter}` });
+  if (f.tld !== ALL && !tldOptions.some((o) => o.value === f.tld)) {
+    tldOptions.push({ value: f.tld, label: `.${f.tld}` });
   }
+  const familyOptions: InlineOption<string>[] = [
+    { value: ALL, label: "Any" },
+    ...(families ?? []).map((fam) => ({ value: fam.name, label: fam.display_name || fam.name })),
+  ];
+  if (f.family !== ALL && !familyOptions.some((o) => o.value === f.family)) {
+    familyOptions.push({ value: f.family, label: f.family });
+  }
+  const withAll = (label: string, options: InlineOption<string>[]): InlineOption<string>[] => [{ value: ALL, label }, ...options];
 
-  const reset = () => {
-    setNameQuery("");
-    setExactMatch(false);
-    setClidFilter(ALL);
-    setTldFilter(ALL);
-    setRoidMin("");
-    setRoidMax("");
-    setCreatedAfter("");
-    setCreatedBefore("");
-    setExpiresAfter("");
-    setExpiresBefore("");
-  };
+  // The order is a choice, not a filter: Reset leaves it.
+  const reset = () => setF((prev) => ({ ...EMPTY_FILTERS, sort: prev.sort }));
 
   const open = (d: DomainListItem) => router.push(`/domains/${encodeURIComponent(d.Name)}`);
 
@@ -399,7 +382,7 @@ function DomainsPageInner() {
   // The cursor says where a page starts, not how many came before it; the
   // pages walked to get here do.
   const first = (cursorStack.length + (cursor ? 1 : 0)) * PAGE_SIZE + 1;
-  const total = countData?.Count;
+  const total = countData ? countLabel(countData, formatCount) : undefined;
   // A page past the first keeps its way back even when it turns out empty.
   const paged = !error && !isLoading && (rows.length > 0 || Boolean(cursor));
 
@@ -423,8 +406,11 @@ function DomainsPageInner() {
             }
           >
             {total !== undefined && (
-              <span className="font-mono text-xs tabular-nums text-muted-foreground" title={`${formatCount(total)} domains`}>
-                {formatCompactNumber(total)}
+              <span
+                className="font-mono text-xs tabular-nums text-muted-foreground"
+                title={filtered ? `${total} domains match these filters` : `${total} domains`}
+              >
+                {countData ? countLabel(countData, formatCompactNumber) : total}
               </span>
             )}
           </PageBar>
@@ -433,13 +419,13 @@ function DomainsPageInner() {
         <Pinned order={1}>
           <FilterBar label="Filter domains">
             <div ref={searchRef}>
-              <InlineSearch label="domains" value={nameQuery} onChange={setNameQuery} shortcut="/" inset className="w-64" />
+              <InlineSearch label="domains" value={f.name} onChange={(name) => set({ name })} shortcut="/" inset className="w-64" />
             </div>
             <label className="inline-flex cursor-pointer items-center gap-1.5 text-muted-foreground" title="Find only the domain with exactly this name">
               <input
                 type="checkbox"
-                checked={exactMatch}
-                onChange={(e) => setExactMatch(e.target.checked)}
+                checked={f.exact}
+                onChange={(e) => set({ exact: e.target.checked })}
                 className="size-3.5 accent-primary"
               />
               Exact match
@@ -447,21 +433,36 @@ function DomainsPageInner() {
             <InlineSelect
               label="Registrar"
               prefix="Registrar:"
-              value={clidFilter}
+              value={f.clid}
               options={registrarOptions}
-              onChange={setClidFilter}
+              onChange={(clid) => set({ clid })}
               searchable
             />
-            <InlineSelect label="TLD" prefix="TLD:" value={tldFilter} options={tldOptions} onChange={setTldFilter} searchable />
+            <InlineSelect label="TLD" prefix="TLD:" value={f.tld} options={tldOptions} onChange={(tld) => set({ tld })} searchable />
+            <InlineSelect
+              label="Status"
+              prefix="Status:"
+              value={f.status}
+              options={withAll("All", STATUS_OPTIONS)}
+              onChange={(status) => set({ status })}
+              searchable
+            />
+            <InlineSelect
+              label="Lifecycle"
+              prefix="Lifecycle:"
+              value={f.lifecycle}
+              options={withAll("All", LIFECYCLE_OPTIONS)}
+              onChange={(lifecycle) => set({ lifecycle })}
+            />
             <button
               type="button"
               aria-expanded={showMore}
-              aria-controls="domain-range-filters"
+              aria-controls="domain-more-filters"
               onClick={() => setShowMore((v) => !v)}
-              className={cn(textAction, "gap-1.5", showMore || ranged ? "text-foreground" : "text-muted-foreground")}
+              className={cn(textAction, "gap-1.5", showMore || more ? "text-foreground" : "text-muted-foreground")}
             >
               <SlidersHorizontal aria-hidden="true" className="size-3.5" />
-              Dates and RoID
+              More filters
             </button>
             {filtered && (
               <button type="button" onClick={reset} className={cn(textAction, "text-muted-foreground")}>
@@ -469,44 +470,90 @@ function DomainsPageInner() {
                 Reset
               </button>
             )}
-            <ExportButton
-              list="domains"
-              params={() => ({ ...listParams({ ...filters, name: nameQuery }) })}
-              disabled={rows.length === 0}
-              className="ml-auto"
-            />
+            <span className="ml-auto flex flex-wrap items-center gap-x-6 gap-y-3">
+              <InlineSelect label="Sort" prefix="Sort:" value={f.sort} options={SORT_OPTIONS} onChange={(sort) => set({ sort })} />
+              <ExportButton list="domains" params={() => ({ ...domainListParams(f) })} disabled={rows.length === 0} />
+            </span>
             {showMore && (
-              <div id="domain-range-filters" className="flex basis-full flex-wrap items-center gap-x-6 gap-y-2 pb-1 pl-3.5">
+              <div id="domain-more-filters" className="flex basis-full flex-wrap items-center gap-x-6 gap-y-2 pb-1 pl-3.5">
                 <Range
                   label="Created"
                   type="date"
-                  from={createdAfter}
-                  to={createdBefore}
-                  onFrom={setCreatedAfter}
-                  onTo={setCreatedBefore}
+                  from={f.createdAfter}
+                  to={f.createdBefore}
+                  onFrom={(createdAfter) => set({ createdAfter })}
+                  onTo={(createdBefore) => set({ createdBefore })}
                   fromLabel="Created after"
                   toLabel="Created before"
                 />
                 <Range
                   label="Expires"
                   type="date"
-                  from={expiresAfter}
-                  to={expiresBefore}
-                  onFrom={setExpiresAfter}
-                  onTo={setExpiresBefore}
+                  from={f.expiresAfter}
+                  to={f.expiresBefore}
+                  onFrom={(expiresAfter) => set({ expiresAfter })}
+                  onTo={(expiresBefore) => set({ expiresBefore })}
                   fromLabel="Expires after"
                   toLabel="Expires before"
                 />
                 <Range
                   label="RoID"
                   type="text"
-                  from={roidMin}
-                  to={roidMax}
-                  onFrom={setRoidMin}
-                  onTo={setRoidMax}
+                  from={f.roidMin}
+                  to={f.roidMax}
+                  onFrom={(roidMin) => set({ roidMin })}
+                  onTo={(roidMax) => set({ roidMax })}
                   fromLabel="RoID greater than"
                   toLabel="RoID less than"
                 />
+                <TextFilter label="Contact" value={f.contact} onChange={(contact) => set({ contact })} hint="A contact ID, in any role" />
+                <TextFilter
+                  label="Nameserver"
+                  value={f.nameserver}
+                  onChange={(nameserver) => set({ nameserver })}
+                  hint="A host name the domain is delegated to"
+                  disabled={f.noNameservers}
+                  wide
+                />
+                <TextFilter label="Phase" value={f.phase} onChange={(phase) => set({ phase })} hint="Name of the phase the domain was registered in" />
+                <InlineSelect
+                  label="DNSSEC"
+                  prefix="DNSSEC:"
+                  value={f.dnssec}
+                  options={withAll("Any", [
+                    { value: "signed", label: "Signed" },
+                    { value: "unsigned", label: "Unsigned" },
+                  ])}
+                  onChange={(dnssec) => set({ dnssec })}
+                />
+                <InlineSelect
+                  label="Registrar family"
+                  prefix="Family:"
+                  value={f.family}
+                  options={familyOptions}
+                  onChange={(family) => set({ family })}
+                  searchable
+                />
+                <InlineSelect
+                  label="Transferred"
+                  prefix="Transferred:"
+                  value={f.transferred}
+                  options={withAll("Any time", TRANSFERRED_OPTIONS)}
+                  onChange={(transferred) => set({ transferred })}
+                />
+                <label className="inline-flex cursor-pointer items-center gap-1.5 text-muted-foreground">
+                  <input
+                    type="checkbox"
+                    checked={f.noNameservers}
+                    onChange={(e) => set({ noNameservers: e.target.checked })}
+                    className="size-3.5 accent-primary"
+                  />
+                  No nameservers
+                </label>
+                <label className="inline-flex cursor-pointer items-center gap-1.5 text-muted-foreground" title="Internationalised names (xn--)">
+                  <input type="checkbox" checked={f.idn} onChange={(e) => set({ idn: e.target.checked })} className="size-3.5 accent-primary" />
+                  IDN only
+                </label>
               </div>
             )}
           </FilterBar>
@@ -568,7 +615,7 @@ function DomainsPageInner() {
             {rows.length > 0 && (
               <span className="font-mono text-mono-md tabular-nums" aria-live="polite">
                 {formatCount(first)}–{formatCount(first + rows.length - 1)}
-                {!filtered && total !== undefined && ` of ${formatCount(total)}`}
+                {total !== undefined && ` of ${total}`}
               </span>
             )}
           </ListFooter>

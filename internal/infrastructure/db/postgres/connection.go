@@ -199,6 +199,9 @@ func AutoMigrate(db *gorm.DB) error {
 		}
 	}
 
+	// The domains list's indexes (domain_search.go).
+	ensureDomainSearchIndexes(db)
+
 	// Partial indexes that replace full ones dropped below. Unlike the loop
 	// above, a failure here is fatal, and it runs before the drops: a sweep
 	// must never lose its index because the replacement failed to build.

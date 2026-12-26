@@ -15,6 +15,10 @@ type ExportRepository interface {
 	// Get reads an export by ID; entities.ErrExportNotFound when there is
 	// none.
 	Get(ctx context.Context, id string) (*entities.Export, error)
+	// ListByRequester reads the exports one requester asked for, newest
+	// first, up to size, starting after cursor (empty for the first page).
+	// It returns the cursor of the page after, empty when there is none.
+	ListByRequester(ctx context.Context, requestedBy, cursor string, size int) ([]*entities.Export, string, error)
 	// Save stores the export's state, error and times. It does not touch
 	// the progress AppendPart writes.
 	Save(ctx context.Context, export *entities.Export) error

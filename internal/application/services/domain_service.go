@@ -1985,6 +1985,12 @@ func (s *DomainService) GetGlueRecordsPerTLD(ctx context.Context, tld string) ([
 	return response, nil
 }
 
+// CountMatching counts the domains a filter matches, as far as it is worth
+// counting (capped, or an estimate when there is no filter).
+func (s *DomainService) CountMatching(ctx context.Context, filter queries.ListDomainsFilter) (queries.DomainCount, error) {
+	return s.domainRepository.CountMatching(ctx, filter)
+}
+
 // Count returns the number of domains
 func (s *DomainService) Count(ctx context.Context, filter queries.ListDomainsFilter) (int64, error) {
 	return s.domainRepository.Count(ctx, filter)

@@ -8,6 +8,10 @@ type CountResult struct {
 	ObjectType string
 	// Count is the number of objects that were counted
 	Count int64
+	// Capped says there are more than Count: counting stopped there.
+	Capped bool `json:",omitempty"`
+	// Estimated says Count is an estimate of the whole table.
+	Estimated bool `json:",omitempty"`
 	// Timestamp is the time the count was taken
 	Timestamp time.Time
 	// Filter is the filter that was applied to the count

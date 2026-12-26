@@ -7,6 +7,7 @@ import (
 	"log"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -229,12 +230,24 @@ func (ctrl *DomainController) DeleteDomainByName(ctx *gin.Context) {
 // @Param tld_equals query string false "TLD Equals"
 // @Param name_equals query string false "Name Equals"
 // @Param name_like query string false "Name Like"
-// @Param roid_greater_than query string false "RoID Greater Than"
-// @Param roid_less_than query string false "RoID Less Than"
+// @Param roid_greater_than query string false "RoID greater than: a domain ROID or its number"
+// @Param roid_less_than query string false "RoID less than: a domain ROID or its number"
 // @Param created_after query string false "Created After"
 // @Param created_before query string false "Created Before"
 // @Param expires_after query string false "Expires After"
 // @Param expires_before query string false "Expires Before"
+// @Param status query string false "EPP statuses the domain carries, comma-separated (all must hold), e.g. clientHold,serverHold"
+// @Param lifecycle query string false "Lifecycle stage: expired, add_grace, renew_grace, auto_renew_grace, transfer_grace, redemption, pending_purge, pending_restore"
+// @Param contact_id query string false "A contact the domain names in any role"
+// @Param nameserver query string false "A host name the domain is delegated to"
+// @Param no_nameservers query bool false "Only domains delegated to no host"
+// @Param dnssec query string false "signed (has DS records) or unsigned"
+// @Param registration_phase query string false "Name of the phase the domain was registered in"
+// @Param transferred_after query string false "Last changed registrar after this time (RFC 3339)"
+// @Param family_equals query string false "Registrar family of the sponsoring registrar"
+// @Param idn query bool false "Only internationalised names"
+// @Param sort_by query string false "Order: roid (default), name, expiry or created"
+// @Param sort_order query string false "asc (default) or desc"
 // @Success 200 {array} response.ListItemResult
 // @Failure 400
 // @Failure 500
@@ -270,11 +283,7 @@ func (ctrl *DomainController) ListDomains(ctx *gin.Context) {
 	// Get the list of domains
 	domains, cursor, err := ctrl.domainService.ListDomains(ctx.Request.Context(), query)
 	if err != nil {
-		if errors.Is(err, entities.ErrInvalidRoid) {
-			ctx.JSON(400, gin.H{"error": err.Error()})
-			return
-		}
-		ctx.JSON(500, gin.H{"error": err.Error()})
+		domainSearchError(ctx, err)
 		return
 	}
 
@@ -960,18 +969,28 @@ func (ctrl *DomainController) UnSetDropCatch(ctx *gin.Context) {
 
 // CountDomains godoc
 // @Summary Count domains
-// @Description Count domains
+// @Description Counts the domains a filter matches. Counting stops at 100,000 (Capped: there are more), and with no filter the count is the database's estimate of the table (Estimated).
 // @Tags Domains
 // @Param clid_equals query string false "ClID Equals"
 // @Param tld_equals query string false "TLD Equals"
 // @Param name_equals query string false "Name Equals"
 // @Param name_like query string false "Name Like"
-// @Param roid_greater_than query string false "RoID Greater Than"
-// @Param roid_less_than query string false "RoID Less Than"
+// @Param roid_greater_than query string false "RoID greater than: a domain ROID or its number"
+// @Param roid_less_than query string false "RoID less than: a domain ROID or its number"
 // @Param created_after query string false "Created After"
 // @Param created_before query string false "Created Before"
 // @Param expires_after query string false "Expires After"
 // @Param expires_before query string false "Expires Before"
+// @Param status query string false "EPP statuses the domain carries, comma-separated (all must hold), e.g. clientHold,serverHold"
+// @Param lifecycle query string false "Lifecycle stage: expired, add_grace, renew_grace, auto_renew_grace, transfer_grace, redemption, pending_purge, pending_restore"
+// @Param contact_id query string false "A contact the domain names in any role"
+// @Param nameserver query string false "A host name the domain is delegated to"
+// @Param no_nameservers query bool false "Only domains delegated to no host"
+// @Param dnssec query string false "signed (has DS records) or unsigned"
+// @Param registration_phase query string false "Name of the phase the domain was registered in"
+// @Param transferred_after query string false "Last changed registrar after this time (RFC 3339)"
+// @Param family_equals query string false "Registrar family of the sponsoring registrar"
+// @Param idn query bool false "Only internationalised names"
 // @Produce json
 // @Success 200 {object} response.CountResult
 // @Failure 500
@@ -983,14 +1002,16 @@ func (ctrl *DomainController) CountDomains(ctx *gin.Context) {
 		return
 	}
 
-	count, err := ctrl.domainService.Count(ctx.Request.Context(), *filter)
+	count, err := ctrl.domainService.CountMatching(ctx.Request.Context(), *filter)
 	if err != nil {
-		ctx.JSON(500, gin.H{"error": err.Error()})
+		domainSearchError(ctx, err)
 		return
 	}
 
 	ctx.JSON(200, response.CountResult{
-		Count:      count,
+		Count:      count.Count,
+		Capped:     count.Capped,
+		Estimated:  count.Estimated,
 		ObjectType: "Domain",
 		Timestamp:  time.Now().UTC(),
 		Filter:     filter,
@@ -1480,7 +1501,53 @@ func getDomainListFilterFromContext(ctx *gin.Context) (*queries.ListDomainsFilte
 			return nil, errors.Join(errors.New("invalid expires_before date: "), err)
 		}
 	}
+	if ctx.Query("transferred_after") != "" {
+		filter.TransferredAfter, err = time.Parse(time.RFC3339, ctx.Query("transferred_after"))
+		if err != nil {
+			return nil, errors.Join(errors.New("invalid transferred_after date: "), err)
+		}
+	}
+	// status takes several, comma-separated or repeated: all must hold.
+	for _, v := range ctx.QueryArray("status") {
+		for _, status := range strings.Split(v, ",") {
+			if status = strings.TrimSpace(status); status != "" {
+				filter.Statuses = append(filter.Statuses, status)
+			}
+		}
+	}
+	filter.Lifecycle = entities.DomainLifecycle(ctx.Query("lifecycle"))
+	filter.ContactID = ctx.Query("contact_id")
+	filter.Nameserver = ctx.Query("nameserver")
+	filter.DNSSEC = ctx.Query("dnssec")
+	filter.RegistrationPhase = ctx.Query("registration_phase")
+	filter.FamilyEquals = ctx.Query("family_equals")
+	for param, flag := range map[string]*bool{"no_nameservers": &filter.NoNameservers, "idn": &filter.IDN} {
+		if v := ctx.Query(param); v != "" {
+			if *flag, err = strconv.ParseBool(v); err != nil {
+				return nil, fmt.Errorf("%w: %s must be true or false", entities.ErrInvalidDomainFilter, param)
+			}
+		}
+	}
+	filter.SortBy = entities.DomainSort(ctx.Query("sort_by"))
+	filter.SortOrder = ctx.Query("sort_order")
+	if err := filter.Validate(); err != nil {
+		return nil, err
+	}
 	return filter, nil
+}
+
+// domainSearchError answers a failed list or count of domains: 400 for a
+// filter or cursor the list cannot take, 503 for a search stopped by its
+// timeout, 500 otherwise.
+func domainSearchError(ctx *gin.Context, err error) {
+	switch {
+	case errors.Is(err, entities.ErrInvalidRoid), errors.Is(err, entities.ErrInvalidDomainFilter):
+		ctx.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+	case errors.Is(err, entities.ErrDomainSearchTimeout):
+		ctx.JSON(http.StatusServiceUnavailable, gin.H{"error": err.Error()})
+	default:
+		ctx.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+	}
 }
 
 // ListDomainEvents godoc

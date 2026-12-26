@@ -65,6 +65,22 @@ export async function getExport(id: string): Promise<ExportRecord> {
   return data;
 }
 
+/** One page of the caller's background exports, newest first. */
+export interface ExportListResponse {
+  Data: ExportRecord[];
+  Meta?: { PageCursor?: string; PageSize?: number };
+}
+
+/**
+ * Lists the background exports the caller asked for, newest first. An export
+ * small enough to be answered at once leaves no record and is not listed.
+ * GET /exports
+ */
+export async function listExports(params?: { pagesize?: number; cursor?: string }): Promise<ExportListResponse> {
+  const { data } = await apiClient.get<ExportListResponse>('/exports', { params });
+  return data;
+}
+
 /**
  * Fetches a completed export's file.
  * GET /exports/{id}/file

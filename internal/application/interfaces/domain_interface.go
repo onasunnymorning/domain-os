@@ -23,6 +23,7 @@ type DomainService interface {
 	RemoveHostFromDomainByHostName(ctx context.Context, domainName, hostName string) error
 	DropCatchDomain(ctx context.Context, name string, dropcatch bool) error
 	Count(ctx context.Context, filter queries.ListDomainsFilter) (int64, error)
+	CountMatching(ctx context.Context, filter queries.ListDomainsFilter) (queries.DomainCount, error)
 	ListExpiringDomains(ctx context.Context, q *queries.ExpiringDomainsQuery, pageSize int, cursor string) ([]*entities.Domain, error)
 	CountExpiringDomains(ctx context.Context, q *queries.ExpiringDomainsQuery) (int64, error)
 	ListPurgeableDomains(ctx context.Context, q *queries.PurgeableDomainsQuery, pageSize int, cursor string) ([]*entities.Domain, error)

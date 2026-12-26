@@ -10,6 +10,7 @@ import (
 
 	"github.com/onasunnymorning/domain-os/internal/appcontext"
 	"github.com/onasunnymorning/domain-os/internal/application/interfaces"
+	"github.com/onasunnymorning/domain-os/internal/interface/rest/response"
 	"github.com/onasunnymorning/domain-os/pkg/domain/entities"
 )
 
@@ -29,6 +30,7 @@ func NewExportController(e *gin.Engine, svc interfaces.ExportService, handler gi
 	e.POST("/registrars/exports", handler, ctrl.ExportRegistrars)
 	g := e.Group("/exports", handler)
 	{
+		g.GET("", ctrl.List)
 		g.GET("/:id", ctrl.Get)
 		g.GET("/:id/file", ctrl.File)
 	}
@@ -49,9 +51,10 @@ func exportError(ctx *gin.Context, err error) {
 		ctx.JSON(http.StatusConflict, gin.H{"error": err.Error()})
 	case errors.Is(err, entities.ErrExportExpired):
 		ctx.JSON(http.StatusGone, gin.H{"error": err.Error()})
-	case errors.Is(err, entities.ErrExportNotStarted):
+	case errors.Is(err, entities.ErrExportNotStarted), errors.Is(err, entities.ErrDomainSearchTimeout):
 		ctx.JSON(http.StatusServiceUnavailable, gin.H{"error": err.Error()})
-	case errors.Is(err, entities.ErrExportKindUnknown), errors.Is(err, entities.ErrExportInvalid), errors.Is(err, entities.ErrInvalidRoid):
+	case errors.Is(err, entities.ErrExportKindUnknown), errors.Is(err, entities.ErrExportInvalid),
+		errors.Is(err, entities.ErrInvalidRoid), errors.Is(err, entities.ErrInvalidDomainFilter):
 		ctx.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 	default:
 		ctx.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
@@ -123,6 +126,46 @@ func (ctrl *ExportController) ExportRegistrars(ctx *gin.Context) {
 		return
 	}
 	ctrl.request(ctx, entities.ExportKindRegistrars, *filter)
+}
+
+// exportListFilter is the filter of the exports list: there is none, the
+// list is the caller's own exports.
+type exportListFilter struct{}
+
+func (exportListFilter) ToQueryParams() string { return "" }
+
+// List godoc
+// @Summary List your background exports
+// @Description Lists the background exports the caller asked for (ADR 0031), newest first, a page at a time. An export small enough to be answered at once leaves no record and is not listed.
+// @Tags Exports
+// @Produce json
+// @Param pagesize query int false "Page size"
+// @Param cursor query string false "Cursor"
+// @Success 200 {object} response.ListItemResult
+// @Failure 400 {object} map[string]string
+// @Router /exports [get]
+func (ctrl *ExportController) List(ctx *gin.Context) {
+	pageSize, err := GetPageSize(ctx)
+	if err != nil {
+		ctx.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	cursor, err := GetAndDecodeCursor(ctx)
+	if err != nil {
+		ctx.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	exports, next, err := ctrl.svc.List(ctx.Request.Context(), exportRequester(ctx), cursor, pageSize)
+	if err != nil {
+		exportError(ctx, err)
+		return
+	}
+	if exports == nil {
+		exports = []*entities.Export{}
+	}
+	result := response.ListItemResult{Data: exports}
+	result.SetMeta(ctx, next, len(exports), pageSize, exportListFilter{})
+	ctx.JSON(http.StatusOK, result)
 }
 
 // Get godoc
