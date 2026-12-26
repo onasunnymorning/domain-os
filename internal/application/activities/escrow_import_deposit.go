@@ -146,8 +146,16 @@ func checkDepositHeaderCounts(facts *depositFacts, why string, summary map[strin
 		detail["staged_"+o.table] = staged
 
 		accounted := staged
-		if o.table == "contacts" {
+		switch o.table {
+		case "contacts":
 			accounted += contactsCleaned
+		case "hosts":
+			// A host whose broken name was repaired to the name of a host
+			// the deposit also holds is one object fewer, and no host lost.
+			if merged := summary[summaryHostsMergedByRepair]; merged > 0 {
+				accounted += merged
+				note += fmt.Sprintf(" and %d merged into the host of their repaired name", merged)
+			}
 		}
 		missing := declared - accounted
 		if missing == 0 || (o.table == "hosts" && missing < 0) {

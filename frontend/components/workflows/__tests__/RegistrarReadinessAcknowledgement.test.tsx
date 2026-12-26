@@ -34,6 +34,36 @@ describe('RegistrarReadinessAcknowledgement', () => {
     expect(screen.getByText('2,500')).toBeInTheDocument();
   });
 
+  it('says the findings are about registrars when all of them are', () => {
+    renderGate();
+    expect(screen.getByText(/some sponsoring registrars are not ready/i)).toBeInTheDocument();
+  });
+
+  it('lists each repaired host name where it is accepted', () => {
+    const repaired = {
+      rule: 'host_names_repaired',
+      message: '2 host name(s) in the deposit had an invisible character in them',
+      affectedCount: 2,
+      items: [
+        { nameInDeposit: 'xn--ns2-uw0a.example.net', stagedAs: 'ns2.example.net', invisibleCharacters: ['U+2060'], links: 3 },
+        { nameInDeposit: 'xn--ns3-4m0a.example.net', stagedAs: 'ns3.example.net', invisibleCharacters: ['U+200B'], links: 1, mergedIntoExistingHost: true },
+      ],
+      itemsNotShown: 7,
+    };
+    render(<RegistrarReadinessAcknowledgement workflowId="wf-1" findings={[repaired]} provisioned={[]} />);
+
+    // Not a registrar matter, and the screen does not say it is.
+    expect(screen.queryByText(/sponsoring registrars are not ready/i)).not.toBeInTheDocument();
+    expect(screen.getByText(/findings you have to accept/i)).toBeInTheDocument();
+
+    expect(screen.getByText('xn--ns2-uw0a.example.net')).toBeInTheDocument();
+    expect(screen.getByText('ns2.example.net')).toBeInTheDocument();
+    expect(screen.getByText('U+2060')).toBeInTheDocument();
+    expect(screen.getByText('xn--ns3-4m0a.example.net')).toBeInTheDocument();
+    expect(screen.getByText(/the links moved to it/i)).toBeInTheDocument();
+    expect(screen.getByText(/7 more are listed in the QA report/i)).toBeInTheDocument();
+  });
+
   it('accepting sends the acknowledgement and cannot be sent twice', async () => {
     renderGate();
     await userEvent.click(screen.getByRole('button', { name: /accept and continue/i }));

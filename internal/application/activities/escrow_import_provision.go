@@ -45,7 +45,16 @@ type QAAcknowledgement struct {
 	Rule          string `json:"rule"`
 	Message       string `json:"message"`
 	AffectedCount int    `json:"affectedCount"`
+	// Items are the things being accepted, for a finding whose acceptance
+	// is of each one: the host names staged under another name. At most
+	// maxAcknowledgementItems are carried, since this travels in the
+	// workflow's state; ItemsNotShown says how many more the QA report lists.
+	Items         []map[string]any `json:"items,omitempty"`
+	ItemsNotShown int              `json:"itemsNotShown,omitempty"`
 }
+
+// maxAcknowledgementItems bounds QAAcknowledgement.Items.
+const maxAcknowledgementItems = 200
 
 const (
 	qaRuleProvisionedByImport     = "registrars_provisioned_by_import"
@@ -610,7 +619,17 @@ func checkSponsorsNotConnected(db *sql.DB, lookup func(clid string) (registrarOn
 func acknowledgements(report *QAReport) []QAAcknowledgement {
 	var out []QAAcknowledgement
 	for _, c := range report.NeedsAcknowledgement() {
-		out = append(out, QAAcknowledgement{Rule: c.Rule, Message: c.Message, AffectedCount: c.AffectedCount})
+		ack := QAAcknowledgement{Rule: c.Rule, Message: c.Message, AffectedCount: c.AffectedCount}
+		if c.Rule == qaRuleHostNamesRepaired {
+			if items, ok := c.SampledItems.([]map[string]any); ok {
+				ack.Items = items
+				if len(items) > maxAcknowledgementItems {
+					ack.Items = items[:maxAcknowledgementItems]
+					ack.ItemsNotShown = len(items) - maxAcknowledgementItems
+				}
+			}
+		}
+		out = append(out, ack)
 	}
 	return out
 }
