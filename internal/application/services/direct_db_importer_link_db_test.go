@@ -172,6 +172,12 @@ func TestLinkDomainHosts_LinksEachDomainToItsSponsorsHost(t *testing.T) {
 	// names a nameserver no host has and is not counted; c.paco is linked
 	// to the catch-all's host; rar-two's ns1.a.paco, under rar-one's
 	// domain, was given an address above.
+	// The verification refreshes the planner's statistics first: every
+	// table the import wrote has been analysed after it.
+	require.NoError(t, imp.RefreshStatistics(ctx))
+	require.Equal(t, []string{"domain_hosts", "domains", "host_addresses", "hosts"}, storedKeys(t, db, `
+		SELECT DISTINCT tablename::text FROM pg_stats
+		WHERE schemaname = current_schema() AND tablename IN ('domains', 'hosts', 'domain_hosts', 'host_addresses')`))
 	v, err := imp.VerifyHostImport(ctx, staged, "paco")
 	require.NoError(t, err)
 	require.Equal(t, services.HostImportVerification{
@@ -182,6 +188,58 @@ func TestLinkDomainHosts_LinksEachDomainToItsSponsorsHost(t *testing.T) {
 		StoredAddresses:              2,
 		AddressesUnderAnothersDomain: 1,
 	}, v)
+}
+
+// A role that owns none of the tables is refused, and told why: Postgres
+// would only warn it and analyse nothing, and the refresh would look done.
+func TestRefreshStatistics_RefusesARoleThatMayNotAnalyse(t *testing.T) {
+	db := linkImportDB(t)
+	ctx := context.Background()
+
+	// The owner analyses every table an import writes.
+	require.NoError(t, newImporter(t).RefreshStatistics(ctx))
+
+	const role, login = "import_stats_reader", "made-up-for-this-test"
+	require.NoError(t, db.Exec(`DROP ROLE IF EXISTS `+role).Error)
+	require.NoError(t, db.Exec(`CREATE ROLE `+role+` LOGIN PASSWORD '`+login+`'`).Error)
+	t.Cleanup(func() { _ = db.Exec(`DROP ROLE IF EXISTS ` + role).Error })
+	t.Setenv("DB_USER", role)
+	t.Setenv("DB_PASS", login)
+
+	err := newImporter(t).RefreshStatistics(ctx)
+	require.ErrorContains(t, err, "the import role may not analyse domains")
+}
+
+// A table that maintenance holds is given up after the lock wait, and the
+// error says so, instead of waiting for as long as the connection allows
+// and again on every retry. Once the table is free it is analysed.
+func TestRefreshStatistics_GivesUpATableThatIsHeld(t *testing.T) {
+	db := linkImportDB(t)
+	ctx := context.Background()
+	t.Cleanup(services.SetAnalyzeLockWait("200ms"))
+	imp := newImporter(t)
+
+	// The lock a VACUUM or an index build takes: it lets rows be read and
+	// written and keeps a second ANALYZE out.
+	holder := db.Begin()
+	require.NoError(t, holder.Error)
+	held := true
+	t.Cleanup(func() {
+		if held {
+			_ = holder.Rollback().Error
+		}
+	})
+	require.NoError(t, holder.Exec(`LOCK TABLE domains IN SHARE UPDATE EXCLUSIVE MODE`).Error)
+
+	started := time.Now()
+	err := imp.RefreshStatistics(ctx)
+	require.ErrorContains(t, err, "analyze domains")
+	require.ErrorContains(t, err, "lock timeout")
+	require.Less(t, time.Since(started), 5*time.Second, "one short wait, not the read timeout and its retries")
+
+	require.NoError(t, holder.Rollback().Error)
+	held = false
+	require.NoError(t, imp.RefreshStatistics(ctx))
 }
 
 // Two linkers on one shared pool, and a linker whose batches outnumber the
