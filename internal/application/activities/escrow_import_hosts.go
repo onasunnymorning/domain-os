@@ -29,6 +29,10 @@ import (
 //     never of the domain it is under, so it yields no glue, and EPP would
 //     not let its registrar create it with addresses.
 //
+// Before any of that, a host name that is not valid only for an invisible
+// character in it is staged without it (repairStagedHostNames), so that the
+// registrars' copies carry the repaired name.
+//
 // A host under the TLD with no superordinate domain in the deposit is treated
 // like any other here. The gate refuses it when it has addresses: nothing
 // delegates to it, and it would put address records in the zone.
