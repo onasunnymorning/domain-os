@@ -3,7 +3,9 @@ package activities
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -413,5 +415,17 @@ func TestHostImportChecks(t *testing.T) {
 		assert.Equal(t, "warning", checks["host_addresses"].Severity)
 		assert.Equal(t, "Link count mismatch — Staged: 9, Live: 8, Delta: -1", checks["host_links"].Message)
 		assert.Equal(t, "2 link(s) join a domain to a host of another registrar", checks["host_links_cross_sponsor"].Message)
+	})
+
+	// A comparison that did not finish leaves the hosts unverified, which
+	// fails the verification, and does not read as a difference found.
+	t.Run("a comparison that did not finish is not a mismatch", func(t *testing.T) {
+		c := hostImportNotCompared(errors.New("read tcp 127.0.0.1:5432: i/o timeout"))
+		assert.Equal(t, "host_import", c.Rule)
+		assert.False(t, c.Passed)
+		assert.Equal(t, "error", c.Severity)
+		assert.True(t, strings.HasPrefix(c.Message, "Not compared:"), c.Message)
+		assert.Contains(t, c.Message, "i/o timeout")
+		assert.NotContains(t, c.Message, "mismatch")
 	})
 }

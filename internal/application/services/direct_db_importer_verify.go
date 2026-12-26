@@ -35,8 +35,69 @@ type HostImportVerification struct {
 	AddressesUnderAnothersDomain int64
 }
 
+// importedTables are the tables an import writes in bulk and the
+// verification then joins.
+var importedTables = []string{"domains", "hosts", "domain_hosts", "host_addresses"}
+
+// analyzeLockWait is how long RefreshStatistics waits for a table that
+// something else holds (a VACUUM, an index build, a migration) before it
+// gives that table up.
+var analyzeLockWait = "10s"
+
+// RefreshStatistics has Postgres sample the tables an import wrote, so that
+// the planner knows the TLD's rows are there. Autovacuum does this only once
+// a tenth of a table has changed, which an import of a small TLD into a
+// large table never reaches: the planner then still expects one domain of
+// the TLD, joins the TLD's domains to its hosts row by row, and a count that
+// takes milliseconds does not finish. ANALYZE reads a sample, so it takes
+// about as long on a large table as on a small one, and it changes no row.
+//
+// Two things would make it look done when it is not, and both are errors
+// here. Postgres only warns when a role analyses a table it may not, and
+// analyses nothing: the role is checked first. And ANALYZE waits for a
+// table that maintenance holds, for as long as the connection lets it and
+// once more for every retry: it runs in a transaction, which the driver does
+// not retry, and waits analyzeLockWait at most.
+func (s *DirectDBImporter) RefreshStatistics(ctx context.Context) error {
+	for _, table := range importedTables {
+		var may bool
+		if _, err := s.PG.QueryOneContext(ctx, pg.Scan(&may), mayAnalyzeQuery, table); err != nil {
+			return fmt.Errorf("RefreshStatistics: look up who may analyse %s: %w", table, err)
+		}
+		if !may {
+			return fmt.Errorf("RefreshStatistics: the import role may not analyse %s: Postgres would warn and analyse nothing", table)
+		}
+		if err := s.PG.RunInTransaction(ctx, func(tx *pg.Tx) error {
+			if _, err := tx.ExecContext(ctx, `SET LOCAL lock_timeout = '`+analyzeLockWait+`'`); err != nil {
+				return err
+			}
+			_, err := tx.ExecContext(ctx, `ANALYZE `+table)
+			return err
+		}); err != nil {
+			return fmt.Errorf("RefreshStatistics: analyze %s: %w", table, err)
+		}
+	}
+	return nil
+}
+
+// mayAnalyzeQuery says whether the connected role may analyse the table
+// named by its one argument: it owns the table or the database, as a member
+// of the owning role or as a superuser, or, where the server has the
+// privilege (PostgreSQL 17), it holds MAINTAIN on the table. It returns no
+// row for a table that does not exist.
+const mayAnalyzeQuery = `
+	SELECT pg_has_role(c.relowner, 'USAGE')
+		OR (SELECT pg_has_role(d.datdba, 'USAGE') FROM pg_database d WHERE d.datname = current_database())
+		OR (current_setting('server_version_num')::int >= 170000
+			AND EXISTS (
+				SELECT 1 FROM aclexplode(c.relacl) a
+				WHERE a.privilege_type = 'MAINTAIN' AND (a.grantee = 0 OR pg_has_role(a.grantee, 'USAGE'))))
+	FROM pg_class c
+	WHERE c.oid = to_regclass(?)`
+
 // VerifyHostImport counts, for tld, the staged hosts, links and addresses
-// and what the database holds of them. It reads and changes nothing.
+// and what the database holds of them. It reads and changes nothing. Call
+// RefreshStatistics first after an import: see there.
 func (s *DirectDBImporter) VerifyHostImport(ctx context.Context, sqliteDB *sql.DB, tld string) (HostImportVerification, error) {
 	var v HostImportVerification
 

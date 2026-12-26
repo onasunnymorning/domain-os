@@ -189,6 +189,13 @@ func (a *EscrowImportActivities) VerifyIngestion(ctx context.Context, args Verif
 			if err != nil {
 				return err
 			}
+			// The import has just written the TLD's rows and the planner
+			// does not know of them yet. Without this the counts below
+			// may not finish; with stale statistics they are only slow,
+			// so a failure here is not a reason to skip them.
+			if err := importer.RefreshStatistics(ctx); err != nil {
+				logger.Warn("Could not refresh statistics before verifying hosts", "tld", args.TLD, "error", err)
+			}
 			v, err := importer.VerifyHostImport(ctx, sqliteDB, args.TLD)
 			if err != nil {
 				return err
@@ -196,11 +203,7 @@ func (a *EscrowImportActivities) VerifyIngestion(ctx context.Context, args Verif
 			hostChecks = hostImportChecks(v)
 			return nil
 		}); err != nil {
-			hostChecks = []VerificationCheck{{
-				Rule: "host_import", Description: "Hosts, links and addresses in the staged DB match the live system",
-				Severity: "error", Passed: false,
-				Message: fmt.Sprintf("Failed to compare hosts: %v", err),
-			}}
+			hostChecks = []VerificationCheck{hostImportNotCompared(err)}
 		}
 		checks = append(checks, hostChecks...)
 	}
@@ -407,6 +410,18 @@ func jsonStringField(m map[string]interface{}, keys ...string) string {
 		}
 	}
 	return ""
+}
+
+// hostImportNotCompared is the check reported when the staged hosts could
+// not be compared with the stored ones at all. It is an error, since the
+// hosts of the import are then unverified, and it says that nothing was
+// compared: a query that timed out has found no difference.
+func hostImportNotCompared(err error) VerificationCheck {
+	return VerificationCheck{
+		Rule: "host_import", Description: "Hosts, links and addresses in the staged DB match the live system",
+		Severity: "error", Passed: false,
+		Message: fmt.Sprintf("Not compared: the comparison did not finish, so no difference was found and none is ruled out. Run the verification again. Cause: %v", err),
+	}
 }
 
 // hostImportChecks turns a comparison of the staged hosts with the stored
