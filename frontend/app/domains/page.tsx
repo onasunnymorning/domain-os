@@ -215,8 +215,6 @@ function DomainsPageInner() {
   // A link that carries a filter of the second row opens with it showing.
   const [showMore, setShowMore] = useState(() => hasMoreFilters(f));
   const more = hasMoreFilters(f);
-  const [cursor, setCursor] = useState<string | undefined>(undefined);
-  const [cursorStack, setCursorStack] = useState<string[]>([]);
 
   // "/" anywhere on the page puts the caret in the search field.
   const searchRef = useRef<HTMLDivElement>(null);
@@ -233,6 +231,13 @@ function DomainsPageInner() {
   const listParams = useMemo(() => domainListParams(asked), [asked]);
   const countParams = useMemo(() => domainCountParams(asked), [asked]);
 
+  // Where the reader is in the list. A cursor belongs to the filters and
+  // the order that issued it, so the place is kept with them: once they
+  // change it is the first page again, and no stale cursor is ever sent.
+  const [place, setPlace] = useState<{ of: DomainListParams; cursor?: string; stack: string[] }>({ of: listParams, stack: [] });
+  const cursor = place.of === listParams ? place.cursor : undefined;
+  const cursorStack = place.of === listParams ? place.stack : [];
+
   const params: DomainListParams = useMemo(() => ({ pagesize: PAGE_SIZE, cursor, ...listParams }), [cursor, listParams]);
 
   // The page on screen stays, dimmed, while the next one is fetched.
@@ -243,12 +248,6 @@ function DomainsPageInner() {
   const { data: registrarData } = useRegistrars({ pagesize: 200 });
   const { data: tldData } = useTLDs({ pagesize: 200 });
   const { data: families } = useRegistrarFamilies();
-
-  // A changed filter starts again from the first page.
-  useEffect(() => {
-    setCursor(undefined);
-    setCursorStack([]);
-  }, [listParams]);
 
   const rows = data?.Data ?? [];
   const nextCursor = data?.Meta?.PageCursor;
@@ -595,18 +594,14 @@ function DomainsPageInner() {
                 onPrevious={
                   cursor
                     ? () => {
-                        const prev = [...cursorStack];
-                        setCursor(prev.pop());
-                        setCursorStack(prev);
+                        const stack = [...cursorStack];
+                        setPlace({ of: listParams, cursor: stack.pop(), stack });
                       }
                     : undefined
                 }
                 onNext={
                   nextCursor && rows.length === PAGE_SIZE
-                    ? () => {
-                        setCursorStack((s) => (cursor ? [...s, cursor] : s));
-                        setCursor(nextCursor);
-                      }
+                    ? () => setPlace({ of: listParams, cursor: nextCursor, stack: cursor ? [...cursorStack, cursor] : cursorStack })
                     : undefined
                 }
               />

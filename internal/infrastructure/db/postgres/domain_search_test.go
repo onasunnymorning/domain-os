@@ -267,3 +267,44 @@ func (s *DomainSearchSuite) TestIndexesAreBuiltAndValid() {
 	// Running it again changes nothing and fails nothing.
 	ensureDomainSearchIndexes(s.db)
 }
+
+// A node that finds another building the indexes leaves them alone: an
+// index still being built looks invalid, and dropping it would undo the
+// other node's work.
+func (s *DomainSearchSuite) TestIndexesAreLeftToTheNodeBuildingThem() {
+	s.Require().NoError(s.db.Exec("DROP INDEX IF EXISTS idx_domains_idn").Error)
+	defer ensureDomainSearchIndexes(s.db)
+
+	err := s.db.Connection(func(other *gorm.DB) error {
+		s.Require().NoError(other.Exec("SELECT pg_advisory_lock(?)", int64(domainSearchIndexLock)).Error)
+		defer other.Exec("SELECT pg_advisory_unlock(?)", int64(domainSearchIndexLock))
+
+		ensureDomainSearchIndexes(s.db)
+
+		var built int64
+		s.Require().NoError(s.db.Raw("SELECT count(*) FROM pg_class WHERE relname = 'idx_domains_idn'").Scan(&built).Error)
+		s.Zero(built, "the index was built while another node held the lock")
+		return nil
+	})
+	s.Require().NoError(err)
+
+	// With the lock free it is built.
+	ensureDomainSearchIndexes(s.db)
+	var built int64
+	s.Require().NoError(s.db.Raw("SELECT count(*) FROM pg_class WHERE relname = 'idx_domains_idn'").Scan(&built).Error)
+	s.EqualValues(1, built)
+}
+
+// A caller who goes away is not told the search took too long.
+func (s *DomainSearchSuite) TestACancelledSearchIsNotATimeout() {
+	ctx, cancel := context.WithCancel(context.Background())
+	go func() {
+		time.Sleep(200 * time.Millisecond)
+		cancel()
+	}()
+	err := withDomainSearchTimeout(ctx, s.db, time.Minute, func(tx *gorm.DB) error {
+		return tx.Exec("SELECT pg_sleep(5)").Error
+	})
+	s.Require().Error(err)
+	s.NotErrorIs(err, entities.ErrDomainSearchTimeout)
+}

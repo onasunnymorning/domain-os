@@ -212,6 +212,33 @@ describe('DomainsPage', () => {
     });
   });
 
+  it('never sends a cursor with an order that did not issue it', async () => {
+    const asked: any[] = [];
+    vi.mocked(domainHooks.useDomains).mockImplementation((params?: any) => {
+      asked.push(params);
+      lastParams = params;
+      return {
+        data: {
+          Data: Array.from({ length: 50 }, (_, i) => ({ Name: `d${i}.test`, TLDName: 'test', ClID: 'REG1', ExpiryDate: '2025-01-01T00:00:00Z' })),
+          Meta: { PageCursor: 'cursor-of-roid-order' },
+        },
+        isLoading: false,
+        error: null,
+      } as any;
+    });
+    render(<DomainsPage />, { wrapper: createWrapper() });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    await waitFor(() => expect(lastParams?.cursor).toBe('cursor-of-roid-order'));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Sort: RoID' }));
+    fireEvent.click(screen.getByRole('option', { name: 'Name A–Z' }));
+    await waitFor(() => expect(lastParams?.sort_by).toBe('name'));
+
+    expect(asked.filter((p) => p.sort_by === 'name' && p.cursor)).toEqual([]);
+    expect(lastParams?.cursor).toBeUndefined();
+  });
+
   it('says when a count stopped at its cap', () => {
     vi.mocked(domainHooks.useDomainCount).mockReturnValue({
       data: { ObjectType: 'Domain', Count: 100000, Capped: true, Timestamp: '2024-01-01T00:00:00Z' },

@@ -35,7 +35,7 @@ The domain list is what an administrator searches, and since ADR 0031 what they 
 
 5. **A search has a time limit.** The list runs under a 15 second statement timeout and the count under 5 (`SET LOCAL` in the query's own transaction). A query stopped by it is `entities.ErrDomainSearchTimeout`, answered as 503 with "narrow the filters". The page treats the count as optional: without it the list still shows. The limits are constants, not settings (ADR 0018): nothing about a deployment should make a slower search acceptable.
 
-6. **Indexes are built at startup, without blocking.** `ensureDomainSearchIndexes` creates `pg_trgm` and four indexes with `CREATE INDEX CONCURRENTLY IF NOT EXISTS`: a trigram index on the name (what makes "contains" search usable), `created_at`, and partial indexes on `transferred_at` and on IDN names. A failure is logged and startup goes on: the search works without them, slower, and the next start tries again (an index left invalid by an interrupted build is dropped first). This is expand-only (ADR 0010).
+6. **Indexes are built at startup, without blocking.** `ensureDomainSearchIndexes` creates `pg_trgm` and four indexes with `CREATE INDEX CONCURRENTLY IF NOT EXISTS`: a trigram index on the name (what makes "contains" search usable), `created_at`, and partial indexes on `transferred_at` and on IDN names. A failure is logged and startup goes on: the search works without them, slower, and the next start tries again (an index left invalid by an interrupted build is dropped first). One node builds at a time, under an advisory lock: an index another node is still building looks invalid too, so a node that does not get the lock leaves the indexes alone. This is expand-only (ADR 0010).
 
 ## Consequences
 

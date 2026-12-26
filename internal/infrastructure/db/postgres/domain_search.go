@@ -76,14 +76,41 @@ var domainSearchIndexes = []struct{ name, create string }{
 	{"idx_domains_idn", "CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_domains_idn ON domains (ro_id) WHERE " + domainIDNPredicate},
 }
 
+// domainSearchIndexLock is the advisory lock one node holds while it builds
+// the indexes, so nodes starting together do not build, or drop, each
+// other's.
+const domainSearchIndexLock = 0x646f6d736561 // "domsea"
+
 // ensureDomainSearchIndexes builds the list's indexes on Postgres. A
 // failure is logged and not fatal: the list works without them, slower and
 // under its timeout. An index a failed concurrent build left invalid is
-// dropped first, or IF NOT EXISTS would keep it forever.
+// dropped first, or IF NOT EXISTS would keep it forever. Only one node
+// does this at a time: a node that finds another at it leaves it to that
+// one, since an index still being built looks invalid too.
 func ensureDomainSearchIndexes(db *gorm.DB) {
 	if db.Dialector.Name() != "postgres" {
 		return
 	}
+	// The lock belongs to a session, so everything runs on one connection.
+	err := db.Connection(func(conn *gorm.DB) error {
+		var locked bool
+		if err := conn.Raw("SELECT pg_try_advisory_lock(?)", int64(domainSearchIndexLock)).Scan(&locked).Error; err != nil {
+			return fmt.Errorf("taking the index lock: %w", err)
+		}
+		if !locked {
+			log.Printf("The domain search indexes are being built by another node; leaving them to it")
+			return nil
+		}
+		defer conn.Exec("SELECT pg_advisory_unlock(?)", int64(domainSearchIndexLock))
+		buildDomainSearchIndexes(conn)
+		return nil
+	})
+	if err != nil {
+		log.Printf("Warning: the domain search indexes were not checked: %v", err)
+	}
+}
+
+func buildDomainSearchIndexes(db *gorm.DB) {
 	trigrams := true
 	if err := db.Exec("CREATE EXTENSION IF NOT EXISTS pg_trgm").Error; err != nil {
 		trigrams = false
@@ -123,7 +150,9 @@ func withDomainSearchTimeout(ctx context.Context, db *gorm.DB, timeout time.Dura
 		return fn(tx)
 	})
 	var pgErr *pgconn.PgError
-	if errors.As(err, &pgErr) && pgErr.Code == "57014" { // query_canceled
+	// query_canceled is also what a caller who went away looks like; only
+	// a search stopped while its caller still waits is a timeout.
+	if errors.As(err, &pgErr) && pgErr.Code == "57014" && ctx.Err() == nil {
 		return entities.ErrDomainSearchTimeout
 	}
 	return err
