@@ -1,6 +1,6 @@
 {
   "schema_version": "4",
-  "generated": "2026-12-24T13:18:44Z",
+  "generated": "2026-12-26T00:27:18Z",
   "services": {
     "admin-api": {
       "image": "gprins/domain-os-api",
@@ -348,6 +348,11 @@
             "name": "ICANN_SPEC5_URL",
             "default": "https://www.icann.org/sites/default/files/packages/reserved-names/ReservedNames.xml",
             "description": "Where ICANN publishes ReservedNames.xml, the reserved names of Specification 5 of the Registry Agreement (public). The sync-spec5 job on the worker and POST /reference/refresh on the API fetch it. Set to off to disable the source: the stored labels are then used as they are"
+          },
+          {
+            "name": "EXPORT_DIRECT_ROWS",
+            "default": "10000",
+            "description": "The most rows of a list (domains, registrars) the admin API exports in the request itself (1 to 50000). An export that matches more is handed to the worker and fetched when it has completed. A value out of range is ignored and the default used"
           },
           {
             "name": "ESCROW_CUSTODY_BACKEND",

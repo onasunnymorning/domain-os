@@ -154,6 +154,7 @@ func main() {
 	scheduledWorker.RegisterWorkflow(workflows.RefreshReferenceData)
 	scheduledWorker.RegisterWorkflow(workflows.RefreshRegistryReports)
 	scheduledWorker.RegisterWorkflow(workflows.LookupRegistrarReference)
+	scheduledWorker.RegisterWorkflow(workflows.ExportList)
 	scheduledWorker.RegisterWorkflowWithOptions(workflows.Spec5SweepWorkflow, workflow.RegisterOptions{Name: workflows.Spec5SweepTypeName})
 	scheduledWorker.RegisterWorkflow(workflows.ReconcileRegistrars)
 	scheduledWorker.RegisterWorkflowWithOptions(workflows.EscrowIntakeSweepWorkflow, workflow.RegisterOptions{Name: workflows.EscrowIntakeSweepTypeName})
@@ -259,6 +260,10 @@ func main() {
 	} else {
 		log.Printf("unified-worker TMCH feed not configured (TMCH_USERNAME/TMCH_PASSWORD unset); refresh-tmch does nothing")
 	}
+
+	// List exports (ADR 0031): the exports too large for the API to answer
+	// in a request are written here.
+	scheduledWorker.RegisterActivity(activities.NewExportActivities(db, repositoryID))
 
 	// The IANA registrar directory with the reconcile against it (ADR
 	// 0028), and the Specification 5 labels: fetched and stored on the

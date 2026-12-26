@@ -519,6 +519,19 @@ func main() {
 	// What is stored of ICANN's monthly registry reports (ADR 0029 decision
 	// 4): an administrator's view of the versions, and their withdrawal.
 	rest.NewRegistryReportController(r, appservices.NewRegistryReportAdminService(postgres.NewRegistryReportRepository(gormDB), nil), authMiddleware)
+	// List exports (ADR 0031): the API writes the small ones itself and
+	// hands the rest to the worker. The cutoff comes from the environment
+	// (INV-17).
+	exportDirectRows, err := sharedconfig.LoadExportDirectRows()
+	if err != nil {
+		logger.Warn("List export configuration", zap.Error(err))
+	}
+	rest.NewExportController(r, appservices.NewExportService(postgres.NewExportRepository(gormDB), []interfaces.ExportSource{
+		appservices.NewDomainExportSource(domainRepo, nil),
+		appservices.NewRegistrarExportSource(registrarRepo),
+	},
+		appservices.WithExportDirectRows(exportDirectRows),
+		appservices.WithExportStarter(rest.NewExportStarter(temporal.NewClientConfigFromEnv(temporal.QueueScheduled)))), authMiddleware)
 	rest.NewWhoisController(r, whoisService, authMiddleware)
 	rest.NewDnssecController(r, dnssecService, authMiddleware)
 	// Workflows

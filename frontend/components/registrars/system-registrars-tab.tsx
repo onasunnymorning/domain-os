@@ -9,10 +9,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ChevronLeft, ChevronRight, Download, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, X } from "lucide-react";
 import {
   DataRefusal,
   EditorialTable,
+  ExportButton,
   FilterBar,
   InlineSearch,
   InlineSelect,
@@ -20,14 +21,12 @@ import {
   type EditorialColumn,
   type InlineOption,
 } from "@/components/editorial";
-import { getRegistrars } from "@/lib/api/registrars";
 import { useDebounce } from "@/lib/hooks/useDebounce";
 import { useRegistrarFamilies } from "@/lib/hooks/useEPP";
 import { useRegistrars, useRegistrarCount } from "@/lib/hooks/useRegistrars";
 import { useSearchShortcut } from "@/lib/hooks/useSearchShortcut";
 import { useTLDs } from "@/lib/hooks/useTLDs";
 import { formatCount } from "@/lib/portfolio/format";
-import { downloadCSV } from "@/lib/portfolio/table";
 import {
   RegistrarStatus,
   type RegistrarConnection,
@@ -36,7 +35,7 @@ import {
 } from "@/lib/types/registrar";
 import { cn } from "@/lib/utils";
 import { RegistrarConnectionText } from "./RegistrarConnectionBadge";
-import { csvCell, dash, textAction } from "@/components/editorial/listParts";
+import { dash, textAction } from "@/components/editorial/listParts";
 import { FAMILY_FILTER_ALL, FAMILY_FILTER_NONE } from "./RegistrarSearchFilters";
 
 const PAGE_SIZE = 50;
@@ -94,24 +93,6 @@ function listParams(f: Filters): RegistrarListParams {
   return params;
 }
 
-function toCSV(registrars: RegistrarListItem[]): string {
-  const headers = ["Client ID", "Name", "IANA ID", "Family", "Status", "Auto-renew", "Domains", "TLDs"];
-  const rows = registrars.map((r) => [
-    r.ClID,
-    r.Name,
-    r.GurID || "",
-    r.Family?.name ?? "",
-    r.Status,
-    r.Autorenew ? "Enabled" : "Disabled",
-    r.DomainCount ?? 0,
-    (r.TLDList || []).join(" "),
-  ]);
-  return [
-    headers.join(","),
-    ...rows.map((row) => row.map(csvCell).join(",")),
-  ].join("\n");
-}
-
 const STATUS_TONE: Record<string, { dot: string; text: string }> = {
   ok: { dot: "bg-primary", text: "text-foreground" },
   readonly: { dot: "bg-warning", text: "text-warning" },
@@ -155,7 +136,6 @@ export function SystemRegistrarsTab() {
   const [sortBy, setSortBy] = useState("domains_desc");
   const [cursor, setCursor] = useState<string | undefined>(undefined);
   const [cursorStack, setCursorStack] = useState<string[]>([]);
-  const [exporting, setExporting] = useState(false);
   const router = useRouter();
 
   // "/" anywhere on the page puts the caret in the search field.
@@ -214,19 +194,6 @@ export function SystemRegistrarsTab() {
     setTldFilter("all");
     setFamilyFilter(FAMILY_FILTER_ALL);
     setSortBy("domains_desc");
-  };
-
-  const handleExportCSV = async () => {
-    setExporting(true);
-    try {
-      // Every registrar the filters match, not only the page shown.
-      const res = await getRegistrars({ pagesize: 10000, ...listParams(filters) });
-      downloadCSV("system_registrars.csv", toCSV(res.Data || []));
-    } catch (err) {
-      console.error("Failed to export CSV:", err);
-    } finally {
-      setExporting(false);
-    }
   };
 
   const tldOptions: InlineOption<string>[] = [
@@ -357,16 +324,11 @@ export function SystemRegistrarsTab() {
         )}
         <span className="ml-auto flex flex-wrap items-center gap-x-6 gap-y-3">
           <InlineSelect label="Sort" prefix="Sort:" value={sortBy} options={SORT_OPTIONS} onChange={setSortBy} />
-          <button
-            type="button"
-            onClick={handleExportCSV}
-            disabled={exporting || rows.length === 0}
-            title="Export every registrar these filters match"
-            className={cn(textAction, "gap-1.5 text-muted-foreground")}
-          >
-            <Download aria-hidden="true" className="size-4" />
-            {exporting ? "Exporting…" : "Export CSV"}
-          </button>
+          <ExportButton
+            list="registrars"
+            params={() => ({ ...listParams(filters) })}
+            disabled={rows.length === 0}
+          />
         </span>
       </FilterBar>
       </Pinned>

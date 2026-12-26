@@ -500,13 +500,10 @@ describe('SystemRegistrarsTab', () => {
       expect(screen.getByRole('button', { name: 'Previous' })).toBeDisabled();
     });
 
-    it('exports a name that starts like a formula as text', async () => {
-      const api = await import('@/lib/api/registrars');
-      const table = await import('@/lib/portfolio/table');
-      vi.spyOn(api, 'getRegistrars').mockResolvedValue({
-        Data: [{ ClID: 'REG1', GurID: 7, Name: '=HYPERLINK("http://x","y")', Status: RegistrarStatus.OK, Autorenew: true, DomainCount: 3 }],
-      } as any);
-      const download = vi.spyOn(table, 'downloadCSV').mockImplementation(() => {});
+    it('asks the API for an export of the registrars the filters match', async () => {
+      const exportsApi = await import('@/lib/api/exports');
+      const request = vi.spyOn(exportsApi, 'requestExport').mockResolvedValue({ file: new Blob(['Client ID\n']) });
+      const save = vi.spyOn(exportsApi, 'saveFile').mockImplementation(() => {});
       vi.mocked(registrarHooks.useRegistrars).mockReturnValue({
         data: { Data: [{ ClID: 'REG1', GurID: 7, Name: 'x', Status: RegistrarStatus.OK }] },
         isLoading: false,
@@ -517,11 +514,10 @@ describe('SystemRegistrarsTab', () => {
       render(<SystemRegistrarsTab />, { wrapper: createWrapper() });
       fireEvent.click(screen.getByRole('button', { name: /Export CSV/ }));
 
-      await vi.waitFor(() => expect(download).toHaveBeenCalled());
-      const csv = download.mock.calls[0][1];
-      expect(csv).toContain(`"'=HYPERLINK(""http://x"",""y"")"`);
-      expect(csv).toContain('"REG1"');
-      expect(csv).toContain('"3"');
+      await vi.waitFor(() => expect(save).toHaveBeenCalled());
+      // The list's own parameters, and no page size: the API pages it.
+      expect(request).toHaveBeenCalledWith('registrars', { sort_by: 'domain_count', sort_order: 'desc' });
+      expect(save.mock.calls[0][0]).toMatch(/^registrars-.*\.csv$/);
     });
   });
 });
