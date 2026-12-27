@@ -125,7 +125,8 @@ describe('TLDDetailPage accreditation and de-accreditation flows', () => {
     const tabs = screen.getAllByRole('tab');
     const registrarsTab = tabs.find(t => t.textContent?.includes('Registrars'));
     expect(registrarsTab).toBeDefined();
-    fireEvent.click(registrarsTab!);
+    // A tab is chosen on mouse down, and only the chosen tab's content is mounted.
+    fireEvent.mouseDown(registrarsTab!);
     // Wait for tab content to become interactive
     await screen.findByRole('button', { name: /Accredit registrar/i });
   };
