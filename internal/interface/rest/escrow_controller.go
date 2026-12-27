@@ -236,7 +236,7 @@ func (c *EscrowController) StartImport(ctx *gin.Context) {
 	}
 	defer cli.Close()
 
-	wfID := fmt.Sprintf("escrow-import-%s-%s", req.TLD, time.Now().Format("20060102-150405"))
+	wfID := fmt.Sprintf("escrow-import-%s-%s", req.TLD, time.Now().UTC().Format("20060102-150405"))
 
 	we, err := cli.ExecuteWorkflow(ctx.Request.Context(), client.StartWorkflowOptions{
 		ID:        wfID,
