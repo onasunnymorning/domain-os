@@ -203,6 +203,10 @@ type ResolveRegistrarsResult struct {
 	// ProvisionedRegistrars are the registrars this run created from the
 	// directory of IANA registrars (ADR 0028).
 	ProvisionedRegistrars []ProvisionedRegistrar
+	// RefiledRegistrars are the unmapped registrars that sponsor no domain
+	// and whose contacts this run placed under the sponsors of the domains
+	// that use them (refileContactsOfUnmappedRegistrars).
+	RefiledRegistrars []RefiledRegistrar
 }
 
 // autoFixHostOnlyRegistrars resolves unmapped registrars that only manage hosts
@@ -1041,6 +1045,34 @@ func (a *EscrowImportActivities) ResolveRegistrars(ctx context.Context, args Res
 	// Use remaining (non-fixable) as the final unmapped list
 	unmapped = remaining
 
+	// A registrar that is still unmapped and sponsors no domain has its
+	// contacts placed where the deposit says they are used: under the
+	// sponsor of the domains they are the registrant of. Once none is left
+	// the registrar holds nothing that is staged and is no longer a gap. QA
+	// reports every contact filed this way for somebody to accept.
+	// A registrar whose override was refused, or an account of the registry
+	// operator, is left for a person (contactsToRefile).
+	refiled, err := refileContactsOfUnmappedRegistrars(ctx, db, contactsToRefile(unmapped, rejected))
+	if err != nil {
+		return ResolveRegistrarsResult{}, err
+	}
+	if len(refiled) > 0 {
+		leftOut := 0
+		for _, r := range refiled {
+			leftOut += r.ContactsRemoved
+			activity.GetLogger(ctx).Info("Placed the contacts of an unmapped registrar that sponsors no domain",
+				"clid", r.EscrowID, "name", r.Name, "refiled", r.ContactsRefiled, "removed", r.ContactsRemoved, "left", r.ContactsLeft)
+		}
+		// The statuses and postal info of the contacts left out go with them.
+		// Only then: a run that moved contacts and removed none deletes nothing.
+		if leftOut > 0 {
+			if _, err := deleteRowsOfMissingContacts(ctx, db); err != nil {
+				activity.GetLogger(ctx).Warn("Failed to clean the rows of contacts left out", "error", err)
+			}
+		}
+		unmapped = settleUnmappedRegistrars(unmapped, refiled)
+	}
+
 	if len(unmapped) > 0 {
 		activity.GetLogger(ctx).Warn("Registrar mapping incomplete — gaps will surface in QA",
 			"total", len(registrars), "mapped", mappedCount, "unmapped", len(unmapped))
@@ -1065,6 +1097,7 @@ func (a *EscrowImportActivities) ResolveRegistrars(ctx context.Context, args Res
 		"unmapped":    len(unmapped),
 		"autoFixed":   len(autoFixed),
 		"provisioned": len(provisioned),
+		"refiled":     len(refiled),
 	}
 	if tmp, err := os.CreateTemp("", "map-manifest-*.json"); err == nil {
 		if encErr := json.NewEncoder(tmp).Encode(manifest); encErr != nil {
@@ -1086,6 +1119,7 @@ func (a *EscrowImportActivities) ResolveRegistrars(ctx context.Context, args Res
 		AutoFixedRegistrars:   autoFixed,
 		RejectedOverrides:     rejected,
 		ProvisionedRegistrars: provisioned,
+		RefiledRegistrars:     refiled,
 	}, nil
 }
 
@@ -2673,7 +2707,14 @@ func (a *EscrowImportActivities) QAStagedDatabase(ctx context.Context, args QASt
 	// --- The deposit's header counts ---
 	// After the hosts check, which says how many hosts the deposit had
 	// before they were made per registrar.
-	report.AddCheck(checkDepositHeaderCounts(facts, factsMissing, report.Summary, readContactsCleaned(ctx, s3c, args.RunPrefix)))
+	// Contacts left out with a registrar the import could not map count as
+	// removed before staging too; the check itself is added with the other
+	// findings about registrars.
+	refiledCheck, contactsLeftOut, err := checkContactsRefiled(db)
+	if err != nil {
+		return QAStagedDatabaseResult{}, err
+	}
+	report.AddCheck(checkDepositHeaderCounts(facts, factsMissing, report.Summary, readContactsCleaned(ctx, s3c, args.RunPrefix)+contactsLeftOut))
 
 	// --- DS records ---
 	{
@@ -2733,6 +2774,8 @@ func (a *EscrowImportActivities) QAStagedDatabase(ctx context.Context, args QASt
 			return QAStagedDatabaseResult{}, err
 		}
 		report.AddCheck(check)
+
+		report.AddCheck(refiledCheck)
 	}
 
 	// --- Serialize and upload QA report ---

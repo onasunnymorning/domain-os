@@ -674,13 +674,13 @@ export function RegistrarOverrideForm({
   const [sending, setSending] = useState<'apply' | 'skip' | 'stop' | null>(null);
   const [emptyExpanded, setEmptyExpanded] = useState(false);
 
-  // Partition: registrars with objects vs empty ones
-  const withObjects = unmappedRegistrars.filter(
-    (r) => r.domainCount > 0 || r.hostCount > 0 || (r.pendingTransfers ?? 0) > 0
-  );
-  const emptyRegistrars = unmappedRegistrars.filter(
-    (r) => r.domainCount === 0 && r.hostCount === 0 && (r.pendingTransfers ?? 0) === 0
-  );
+  // Partition: registrars with objects vs empty ones. Contacts count: a
+  // registrar left holding only contacts is one the import could not place
+  // them for, and it needs an override like any other.
+  const holdsObjects = (r: UnmappedRegistrar) =>
+    r.domainCount > 0 || r.hostCount > 0 || r.contactCount > 0 || (r.pendingTransfers ?? 0) > 0;
+  const withObjects = unmappedRegistrars.filter(holdsObjects);
+  const emptyRegistrars = unmappedRegistrars.filter((r) => !holdsObjects(r));
 
   const overrideCount = Object.keys(overrides).length;
 

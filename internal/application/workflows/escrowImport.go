@@ -233,20 +233,28 @@ func EscrowImportWorkflow(ctx workflow.Context, params EscrowImportParams) (Escr
 			"rejectedCount", len(mapOut.RejectedOverrides))
 	}
 
-	// 3b. Registrar Override Gate — pause if unmapped registrars have domains
-	// Check if any unmapped registrar has domains (the critical case that blocks import),
-	// or is the gaining registrar of a pending transfer, which blocks it the same way.
-	hasUnmappedWithDomains := false
+	// 3b. Registrar Override Gate — pause if an unmapped registrar holds
+	// something QA would refuse: domains, a pending transfer it requested, or
+	// contacts. ResolveRegistrars has already placed the contacts of a
+	// registrar with no domain where the deposit gives one answer, so the
+	// contacts that reach this gate are those it has no answer for. Hosts
+	// alone do not stop here: they are made per registrar when the staged
+	// database is built, and those of an unmapped registrar are not staged.
+	//
+	// Contacts were not counted before, and such an import ran on to a QA
+	// failure. A run that passed this point under that rule replays it.
+	gateOnContacts := workflow.GetVersion(ctx, "override-gate-on-contacts", workflow.DefaultVersion, 1) != workflow.DefaultVersion
+	unmappedNeedsDecision := false
 	for _, u := range mapOut.UnmappedRegistrars {
-		if u.DomainCount > 0 || u.PendingTransfers > 0 {
-			hasUnmappedWithDomains = true
+		if u.DomainCount > 0 || u.PendingTransfers > 0 || (gateOnContacts && u.ContactCount > 0) {
+			unmappedNeedsDecision = true
 			break
 		}
 	}
 
-	if mapOut.HasIssues && hasUnmappedWithDomains {
+	if mapOut.HasIssues && unmappedNeedsDecision {
 		state.Phase = "pending_registrar_overrides"
-		workflow.GetLogger(ctx).Info("Unmapped registrars with domains found. Waiting for ProvideRegistrarOverrides or SkipRegistrarOverrides signal.",
+		workflow.GetLogger(ctx).Info("Unmapped registrars that hold domains, transfers or contacts found. Waiting for ProvideRegistrarOverrides or SkipRegistrarOverrides signal.",
 			"unmappedCount", len(mapOut.UnmappedRegistrars))
 
 		overrideChan := workflow.GetSignalChannel(ctx, "ProvideRegistrarOverrides")

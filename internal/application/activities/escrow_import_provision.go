@@ -46,7 +46,8 @@ type QAAcknowledgement struct {
 	Message       string `json:"message"`
 	AffectedCount int    `json:"affectedCount"`
 	// Items are the things being accepted, for a finding whose acceptance
-	// is of each one: the host names staged under another name. At most
+	// is of each one: the host names staged under another name, the contacts
+	// filed under another registrar. At most
 	// maxAcknowledgementItems are carried, since this travels in the
 	// workflow's state; ItemsNotShown says how many more the QA report lists.
 	Items         []map[string]any `json:"items,omitempty"`
@@ -620,7 +621,7 @@ func acknowledgements(report *QAReport) []QAAcknowledgement {
 	var out []QAAcknowledgement
 	for _, c := range report.NeedsAcknowledgement() {
 		ack := QAAcknowledgement{Rule: c.Rule, Message: c.Message, AffectedCount: c.AffectedCount}
-		if c.Rule == qaRuleHostNamesRepaired {
+		if c.Rule == qaRuleHostNamesRepaired || c.Rule == qaRuleContactsRefiled {
 			if items, ok := c.SampledItems.([]map[string]any); ok {
 				ack.Items = items
 				if len(items) > maxAcknowledgementItems {

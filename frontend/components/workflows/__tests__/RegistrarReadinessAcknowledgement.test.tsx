@@ -64,6 +64,28 @@ describe('RegistrarReadinessAcknowledgement', () => {
     expect(screen.getByText(/7 more are listed in the QA report/i)).toBeInTheDocument();
   });
 
+  it('lists each contact the import filed under another registrar', () => {
+    const refiled = {
+      rule: 'contacts_refiled_to_sponsor',
+      message: '2 contact(s) of 1 registrar(s) that the import could not map are filed under the sponsor',
+      affectedCount: 2,
+      items: [
+        { registrarInDeposit: 'H37493037', registrarName: 'Brandma.co Limited', contact: 'c541506073620192', filedUnder: '1387-1api-gmbh', domains: 1 },
+        { registrarInDeposit: 'H37493037', registrarName: 'Brandma.co Limited', contact: 'c181532949045160', filedUnder: '1387-1api-gmbh', domains: 3 },
+      ],
+      itemsNotShown: 4,
+    };
+    render(<RegistrarReadinessAcknowledgement workflowId="wf-1" findings={[refiled]} provisioned={[]} />);
+    expect(screen.getByText(refiled.message)).toBeInTheDocument();
+    expect(screen.getByText('c541506073620192')).toBeInTheDocument();
+    expect(screen.getAllByText('Brandma.co Limited')).toHaveLength(2);
+    expect(screen.getAllByText('1387-1api-gmbh')).toHaveLength(2);
+    expect(screen.getByText('1 domain')).toBeInTheDocument();
+    expect(screen.getByText('3 domains')).toBeInTheDocument();
+    expect(screen.getByText(/4 more are listed in the QA report/)).toBeInTheDocument();
+    expect(screen.getByText(/findings you have to accept/i)).toBeInTheDocument();
+  });
+
   it('accepting sends the acknowledgement and cannot be sent twice', async () => {
     renderGate();
     await userEvent.click(screen.getByRole('button', { name: /accept and continue/i }));

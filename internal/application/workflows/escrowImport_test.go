@@ -401,6 +401,52 @@ func (s *EscrowImportWorkflowTestSuite) Test_EscrowImport_AllMapped_CountsPropag
 	s.Empty(state.UnmappedRegistrars)
 }
 
+// Test_EscrowImport_UnmappedWithContactsOnly_WaitsForOverrides: a registrar
+// that is still unmapped and holds contacts stops the import at the override
+// step, although it sponsors no domain. QA would refuse those contacts, and
+// there the run ends for good.
+func (s *EscrowImportWorkflowTestSuite) Test_EscrowImport_UnmappedWithContactsOnly_WaitsForOverrides() {
+	var acts *activities.EscrowImportActivities
+
+	s.env.OnActivity(acts.ValidateEscrowSource, mock.Anything, mock.Anything).Return(activities.ValidateEscrowSourceResult{Exists: true}, nil)
+	s.env.OnActivity(acts.ParseAndExtractAssets, mock.Anything, mock.Anything).Return(activities.ParseAndExtractAssetsResult{
+		RunPrefix: "escrow/game/20261227/test-wf",
+		AssetKeys: map[string]string{"domains": "escrow/game/20261227/test-wf/domains.csv"},
+	}, nil)
+	s.env.OnActivity(acts.BuildStagingDatabase, mock.Anything, mock.Anything).Return(activities.BuildStagingDatabaseResult{DBKey: "escrow/game/20261227/test-wf/ryde.db"}, nil)
+	// The second call happens only if the workflow stopped at the override
+	// step and took the signal: otherwise the override is never read.
+	resolveCalls := 0
+	s.env.OnActivity(acts.ResolveRegistrars, mock.Anything, mock.Anything).Return(func(_ context.Context, args activities.ResolveRegistrarsArgs) (activities.ResolveRegistrarsResult, error) {
+		resolveCalls++
+		if resolveCalls == 1 {
+			return activities.ResolveRegistrarsResult{
+				DBKey:           "escrow/game/20261227/test-wf/ryde.db",
+				HasIssues:       true,
+				TotalRegistrars: 437,
+				MappedCount:     273,
+				UnmappedRegistrars: []activities.UnmappedRegistrar{
+					{EscrowID: "H37493037", Name: "Brandma.co Limited", ContactCount: 2},
+				},
+			}, nil
+		}
+		s.Equal("1387-1api-gmbh", args.Overrides["Brandma.co Limited"])
+		return activities.ResolveRegistrarsResult{DBKey: "escrow/game/20261227/test-wf/ryde.db", TotalRegistrars: 437, MappedCount: 274}, nil
+	})
+	s.env.OnActivity(acts.ApplyRegistrarMappings, mock.Anything, mock.Anything).Return(activities.ApplyRegistrarMappingsResult{StagedDBKey: "escrow/game/20261227/test-wf/staged.db"}, nil)
+	// The run ends at QA here: what is tested is the step before it.
+	s.env.OnActivity(acts.QAStagedDatabase, mock.Anything, mock.Anything).Return(activities.QAStagedDatabaseResult{Passed: false}, nil)
+
+	s.env.RegisterDelayedCallback(func() {
+		s.env.SignalWorkflow("ProvideRegistrarOverrides", map[string]interface{}{"Brandma.co Limited": "1387-1api-gmbh"})
+	}, time.Millisecond*50)
+
+	s.env.ExecuteWorkflow(EscrowImportWorkflow, EscrowImportParams{TLD: "game", ObjectKey: "uploads/game-escrow.xml"})
+	s.Require().True(s.env.IsWorkflowCompleted())
+	s.Require().NoError(s.env.GetWorkflowError())
+	s.Equal(2, resolveCalls, "the workflow should have waited for the override and resolved again")
+}
+
 // Test_EscrowImport_OverrideSignal_ResolvesAllGaps verifies that when
 // ProvideRegistrarOverrides signal is received, the workflow re-runs
 // ResolveRegistrars with overrides and proceeds to QA.
@@ -533,16 +579,18 @@ func (s *EscrowImportWorkflowTestSuite) Test_EscrowImport_SkipOverrides_Proceeds
 	s.Require().Len(result.UnmappedRegistrars, 1)
 }
 
-// Test_EscrowImport_NoDomainsUnmapped_AutoSkipsGate verifies that when
-// unmapped registrars exist but none have domains, the override gate is
-// skipped automatically (no signal needed).
-func (s *EscrowImportWorkflowTestSuite) Test_EscrowImport_NoDomainsUnmapped_AutoSkipsGate() {
+// Test_EscrowImport_HostsOnlyUnmapped_AutoSkipsGate verifies that when
+// unmapped registrars exist but hold only hosts, the override gate is
+// skipped automatically (no signal needed): their hosts are not staged. One
+// that holds contacts does stop there
+// (Test_EscrowImport_UnmappedWithContactsOnly_WaitsForOverrides).
+func (s *EscrowImportWorkflowTestSuite) Test_EscrowImport_HostsOnlyUnmapped_AutoSkipsGate() {
 	var acts *activities.EscrowImportActivities
 
-	// Unmapped registrars with only hosts/contacts (no domains)
+	// Unmapped registrars with only hosts (no domains, no contacts)
 	unmapped := []activities.UnmappedRegistrar{
 		{EscrowID: "JISC5800", Name: "Jisc Services", GurID: 0, DomainCount: 0, HostCount: 299, ContactCount: 0},
-		{EscrowID: "dotUSRegServ", Name: ".us Registry Services LLC", GurID: 1111112, DomainCount: 0, HostCount: 0, ContactCount: 1},
+		{EscrowID: "JISC5002", Name: "34SP.com", GurID: 0, DomainCount: 0, HostCount: 15, ContactCount: 0},
 	}
 
 	s.env.OnActivity(acts.ValidateEscrowSource, mock.Anything, mock.Anything).Return(activities.ValidateEscrowSourceResult{Exists: true}, nil)
