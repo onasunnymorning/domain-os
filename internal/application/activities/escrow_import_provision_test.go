@@ -119,12 +119,17 @@ func TestProvisionFromDirectory(t *testing.T) {
 		})
 	}
 
-	t.Run("the first address is sent when the deposit's email holds several", func(t *testing.T) {
+	t.Run("one address is sent when the deposit's email holds several", func(t *testing.T) {
 		for in, want := range map[string]string{
 			"tld-adm@example.com, info@example.com": "tld-adm@example.com",
 			"tld-adm@example.com;info@example.com":  "tld-adm@example.com",
 			" tld-adm@example.com info@example.com": "tld-adm@example.com",
 			", info@example.com":                    "info@example.com",
+			"n/a, info@example.com":                 "info@example.com",
+			// One address is sent as the deposit has it, name and all.
+			"Registry Admin <admin@example.com>": "Registry Admin <admin@example.com>",
+			// Nothing in it is an address: the API is left to refuse it.
+			"see the website": "see the website",
 		} {
 			srv, got := provisionServer(t, http.StatusCreated, `{"ClID":"1234-example"}`)
 			clid, note, err := provisionFromDirectory(srv.Client(), srv.URL, "Bearer t", 1234, in, "", "", depositPostal)

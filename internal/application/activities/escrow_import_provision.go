@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/mail"
 	"sort"
 	"strings"
 	"unicode"
@@ -122,18 +123,25 @@ func depositURL(url string) string {
 }
 
 // depositEmail is the deposit's email for a registrar as the admin API
-// takes it: one address. Some registries put several in the one field
-// ("tld-adm@example.com, info@example.com"), which RFC 9022 does not allow
-// for and a registrar here cannot hold. The first is the one that is sent;
-// a registrar should not go unprovisioned over the others.
+// takes it: one address. A field that is one address is sent as it is.
+// Some registries put several in the one field
+// ("tld-adm@example.com, info@example.com"), and a registrar here holds
+// one: the first part that is an address is the one that is sent, since a
+// registrar should not go unprovisioned over the others. A field with no
+// address in it is sent whole, so the refusal names what the deposit holds.
 func depositEmail(email string) string {
-	addresses := strings.FieldsFunc(email, func(r rune) bool {
-		return r == ',' || r == ';' || unicode.IsSpace(r)
-	})
-	if len(addresses) == 0 {
-		return ""
+	email = strings.TrimSpace(email)
+	if _, err := mail.ParseAddress(email); err == nil {
+		return email
 	}
-	return addresses[0]
+	for _, part := range strings.FieldsFunc(email, func(r rune) bool {
+		return r == ',' || r == ';' || unicode.IsSpace(r)
+	}) {
+		if _, err := mail.ParseAddress(part); err == nil {
+			return part
+		}
+	}
+	return email
 }
 
 // refusalText is the admin API's refusal on one line. It joins the errors
