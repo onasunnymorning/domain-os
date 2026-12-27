@@ -8,6 +8,7 @@ import (
 	"io"
 	"math/rand"
 	"net/http"
+	"net/url"
 	"os"
 	"strings"
 	"time"
@@ -65,8 +66,8 @@ func buildAdminAPIURL() string {
 // adminAPIGet performs an authenticated GET request against the admin API.
 // Uses the shared TokenManager (Auth0 M2M) for authentication, falling back
 // to ADMIN_TOKEN when Auth0 is not configured.
-func adminAPIGet(client *http.Client, url string) (*http.Response, error) {
-	req, err := http.NewRequest("GET", url, nil)
+func adminAPIGet(client *http.Client, target string) (*http.Response, error) {
+	req, err := http.NewRequest("GET", target, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -122,24 +123,15 @@ func (a *EscrowImportActivities) VerifyIngestion(ctx context.Context, args Verif
 				Message: fmt.Sprintf("Failed to count staged domains: %v", err),
 			})
 		} else {
-			liveCount, apiErr := apiCount(client, apiBase, fmt.Sprintf("/domains/count?tld_equals=%s", args.TLD))
-			if apiErr != nil {
+			live, liveErr := a.liveDomainCount(ctx, client, apiBase, args.TLD)
+			if liveErr != nil {
 				checks = append(checks, VerificationCheck{
 					Rule: "domain_count", Description: "Domain count in staged DB matches live system",
 					Severity: "error", Passed: false,
-					Message: fmt.Sprintf("Failed to query API for domain count: %v", apiErr),
+					Message: fmt.Sprintf("Failed to count live domains: %v", liveErr),
 				})
 			} else {
-				passed := stagedCount == liveCount
-				msg := fmt.Sprintf("Staged: %d, Live: %d", stagedCount, liveCount)
-				if !passed {
-					msg = fmt.Sprintf("Count mismatch — Staged: %d, Live: %d, Delta: %d", stagedCount, liveCount, liveCount-stagedCount)
-				}
-				checks = append(checks, VerificationCheck{
-					Rule: "domain_count", Description: "Domain count in staged DB matches live system",
-					Severity: "error", Passed: passed,
-					Expected: stagedCount, Actual: liveCount, Message: msg,
-				})
+				checks = append(checks, domainCountCheck(stagedCount, live))
 			}
 		}
 	}
@@ -376,27 +368,88 @@ func (a *EscrowImportActivities) VerifyIngestion(ctx context.Context, args Verif
 	return result, nil
 }
 
-// apiCount fetches a count from the admin API's count endpoint.
-// Expected response: { "count": N, ... }
-func apiCount(client *http.Client, baseURL, path string) (int64, error) {
+// liveDomainCount is a count of the live system's domains, and whether it
+// is one: the admin API counts no further than entities.DomainCountCap
+// (Capped: there are more than Count) and estimates the whole table
+// (Estimated), and neither can be compared with a staged count.
+type liveDomainCount struct {
+	Count     int64 `json:"count"`
+	Capped    bool  `json:"capped"`
+	Estimated bool  `json:"estimated"`
+}
+
+// liveDomainCount counts the domains of tld in the live system. With an
+// import pool it counts them in the database, which is exact however many
+// there are; without one it asks the admin API, whose count is capped.
+func (a *EscrowImportActivities) liveDomainCount(ctx context.Context, client *http.Client, apiBase, tld string) (liveDomainCount, error) {
+	if tld == "" || a.ImportPool == nil {
+		return apiDomainCount(client, apiBase, tld)
+	}
+	var live liveDomainCount
+	err := heartbeatWhile(ctx, "counting domains", func() error {
+		release, err := a.ImportPool.Acquire(ctx, func() { activity.RecordHeartbeat(ctx, "waiting for an import connection") })
+		if err != nil {
+			return err
+		}
+		defer release()
+		importer, err := services.NewDirectDBImporterWith(a.RepositoryID, a.ImportPool)
+		if err != nil {
+			return err
+		}
+		live.Count, err = importer.CountDomains(ctx, tld)
+		return err
+	})
+	return live, err
+}
+
+// domainCountCheck compares the staged domain count with the live one. A
+// live count that is not exact is compared only as far as it goes: a capped
+// count below the staged one says nothing, and the check then says that
+// nothing was compared instead of reporting the cap as a difference.
+func domainCountCheck(staged int64, live liveDomainCount) VerificationCheck {
+	c := VerificationCheck{
+		Rule: "domain_count", Description: "Domain count in staged DB matches live system",
+		Severity: "error", Passed: staged == live.Count,
+		Expected: staged, Actual: live.Count,
+		Message: fmt.Sprintf("Staged: %d, Live: %d", staged, live.Count),
+	}
+	switch {
+	case live.Estimated, live.Capped && staged > live.Count:
+		how := fmt.Sprintf("counting stopped at %d and there are more", live.Count)
+		if live.Estimated {
+			how = fmt.Sprintf("%d is an estimate", live.Count)
+		}
+		c.Passed, c.Actual = false, 0
+		c.Message = fmt.Sprintf("Not compared: the live count is not exact (%s), so no difference was found and none is ruled out. Staged: %d", how, staged)
+	case live.Capped:
+		c.Passed = false
+		c.Message = fmt.Sprintf("Count mismatch — Staged: %d, Live: more than %d", staged, live.Count)
+	case !c.Passed:
+		c.Message = fmt.Sprintf("Count mismatch — Staged: %d, Live: %d, Delta: %d", staged, live.Count, live.Count-staged)
+	}
+	return c
+}
+
+// apiDomainCount asks the admin API's count endpoint for the domains of
+// tld. The answer says whether it is exact: see liveDomainCount.
+func apiDomainCount(client *http.Client, baseURL, tld string) (liveDomainCount, error) {
+	path := "/domains/count?tld_equals=" + url.QueryEscape(tld)
 	resp, err := adminAPIGet(client, baseURL+path)
 	if err != nil {
-		return 0, fmt.Errorf("GET %s: %w", path, err)
+		return liveDomainCount{}, fmt.Errorf("GET %s: %w", path, err)
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
 		body, _ := io.ReadAll(resp.Body)
-		return 0, fmt.Errorf("GET %s returned HTTP %d: %s", path, resp.StatusCode, string(body))
+		return liveDomainCount{}, fmt.Errorf("GET %s returned HTTP %d: %s", path, resp.StatusCode, string(body))
 	}
 
-	var result struct {
-		Count int64 `json:"count"`
-	}
+	var result liveDomainCount
 	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
-		return 0, fmt.Errorf("parse response from %s: %w", path, err)
+		return liveDomainCount{}, fmt.Errorf("parse response from %s: %w", path, err)
 	}
-	return result.Count, nil
+	return result, nil
 }
 
 // jsonStringField extracts a string value from a JSON map, trying multiple key names.

@@ -180,6 +180,10 @@ func TestLinkDomainHosts_LinksEachDomainToItsSponsorsHost(t *testing.T) {
 		WHERE schemaname = current_schema() AND tablename IN ('domains', 'hosts', 'domain_hosts', 'host_addresses')`))
 	v, err := imp.VerifyHostImport(ctx, staged, "paco")
 	require.NoError(t, err)
+	// The TLD's domains are counted, and no other TLD's.
+	stored, err := imp.CountDomains(ctx, "paco")
+	require.NoError(t, err)
+	require.EqualValues(t, 4, stored)
 	require.Equal(t, services.HostImportVerification{
 		StagedHosts: 8, LinkedHosts: 8,
 		StagedLinks: 8, StoredLinks: 8,
