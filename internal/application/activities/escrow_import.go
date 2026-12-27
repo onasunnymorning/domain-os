@@ -1050,13 +1050,9 @@ func (a *EscrowImportActivities) ResolveRegistrars(ctx context.Context, args Res
 	// sponsor of the domains they are the registrant of. Once none is left
 	// the registrar holds nothing that is staged and is no longer a gap. QA
 	// reports every contact filed this way for somebody to accept.
-	var toRefile []UnmappedRegistrar
-	for _, u := range unmapped {
-		if refilesContacts(u) {
-			toRefile = append(toRefile, u)
-		}
-	}
-	refiled, err := refileContactsOfUnmappedRegistrars(ctx, db, toRefile)
+	// A registrar whose override was refused, or an account of the registry
+	// operator, is left for a person (contactsToRefile).
+	refiled, err := refileContactsOfUnmappedRegistrars(ctx, db, contactsToRefile(unmapped, rejected))
 	if err != nil {
 		return ResolveRegistrarsResult{}, err
 	}

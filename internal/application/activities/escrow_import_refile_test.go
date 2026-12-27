@@ -56,11 +56,28 @@ func contactSponsors(t *testing.T, db *sql.DB) map[string]string {
 }
 
 func TestRefilesContacts(t *testing.T) {
-	assert.True(t, refilesContacts(UnmappedRegistrar{ContactCount: 2}))
-	assert.True(t, refilesContacts(UnmappedRegistrar{ContactCount: 2, HostCount: 3}), "its hosts are not staged")
-	assert.False(t, refilesContacts(UnmappedRegistrar{ContactCount: 2, DomainCount: 1}), "a sponsor has to be mapped")
-	assert.False(t, refilesContacts(UnmappedRegistrar{ContactCount: 2, PendingTransfers: 1}), "it is about to sponsor a domain")
-	assert.False(t, refilesContacts(UnmappedRegistrar{HostCount: 3}))
+	assert.True(t, refilesContacts(UnmappedRegistrar{ContactCount: 2}, false))
+	assert.True(t, refilesContacts(UnmappedRegistrar{ContactCount: 2, HostCount: 3}, false), "its hosts are not staged")
+	assert.False(t, refilesContacts(UnmappedRegistrar{ContactCount: 2, DomainCount: 1}, false), "a sponsor has to be mapped")
+	assert.False(t, refilesContacts(UnmappedRegistrar{ContactCount: 2, PendingTransfers: 1}, false), "it is about to sponsor a domain")
+	assert.False(t, refilesContacts(UnmappedRegistrar{HostCount: 3}, false))
+	assert.False(t, refilesContacts(UnmappedRegistrar{ContactCount: 2}, true), "somebody said where it belongs")
+	assert.False(t, refilesContacts(UnmappedRegistrar{ContactCount: 2, GurID: 9999}, false), "an operator account is mapped by hand")
+	assert.False(t, refilesContacts(UnmappedRegistrar{ContactCount: 2, GurID: 9998}, false))
+}
+
+// A registrar whose override was refused keeps its contacts and stays
+// unmapped: the override names it as the deposit does, spaces aside.
+func TestContactsToRefile(t *testing.T) {
+	unmapped := []UnmappedRegistrar{
+		{EscrowID: "a", Name: "Gone Ltd", ContactCount: 2},
+		{EscrowID: "b", Name: " Typo Target Ltd ", ContactCount: 1},
+		{EscrowID: "c", Name: "Operator", GurID: 9999, ContactCount: 1},
+		{EscrowID: "d", Name: "Sponsor", DomainCount: 4, ContactCount: 9},
+	}
+	got := contactsToRefile(unmapped, []RejectedOverride{{Key: "Typo Target Ltd", TargetID: "no-such-clid"}})
+	require.Len(t, got, 1)
+	assert.Equal(t, "a", got[0].EscrowID)
 }
 
 func TestRefileContactsOfUnmappedRegistrars(t *testing.T) {

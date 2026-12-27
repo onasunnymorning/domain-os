@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/onasunnymorning/domain-os/internal/application/dataqa"
+	"github.com/onasunnymorning/domain-os/internal/domain/entities"
 )
 
 // stagedContactRefilingsTable records what ResolveRegistrars did with the
@@ -63,8 +64,40 @@ func ensureContactRefilingsTable(ctx context.Context, db sqliteRunner) error {
 // once its contacts are placed. Its hosts need nothing: hosts are made per
 // registrar when the staged database is built (conformStagedHosts), and
 // those of a registrar with no domain are not staged.
-func refilesContacts(u UnmappedRegistrar) bool {
+//
+// Two kinds are left for a person, and so for the override step:
+//
+//   - a registrar somebody gave an override for that was refused
+//     (overrideRefused): they said where it belongs, and the import does not
+//     put it elsewhere because the answer could not be used;
+//   - an account of the registry operator acting as registrar
+//     (entities.TLDScopedReservedGurIDs), which resolveOperatorAccount leaves
+//     to be mapped by hand when the TLD has no such account.
+func refilesContacts(u UnmappedRegistrar, overrideRefused bool) bool {
+	if overrideRefused {
+		return false
+	}
+	if _, operator := entities.TLDScopedReservedGurIDs[u.GurID]; operator {
+		return false
+	}
 	return u.DomainCount == 0 && u.PendingTransfers == 0 && u.ContactCount > 0
+}
+
+// contactsToRefile picks, from the registrars left unmapped, those whose
+// contacts the import places by itself. rejected are the overrides that were
+// given and refused in this run, which name a registrar as the deposit does.
+func contactsToRefile(unmapped []UnmappedRegistrar, rejected []RejectedOverride) []UnmappedRegistrar {
+	refused := map[string]bool{}
+	for _, r := range rejected {
+		refused[strings.TrimSpace(r.Key)] = true
+	}
+	var out []UnmappedRegistrar
+	for _, u := range unmapped {
+		if refilesContacts(u, refused[strings.TrimSpace(u.Name)]) {
+			out = append(out, u)
+		}
+	}
+	return out
 }
 
 // refileContactsOfUnmappedRegistrars places the contacts of the registrars in
