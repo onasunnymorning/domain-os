@@ -31,7 +31,7 @@ type HostAddressDifference struct {
 	// leaves such a value out, so it is never stored.
 	NotAnAddress bool
 	// OtherTLDLinks is the number of links from domains of other TLDs to
-	// the stored hosts of the name that a domain of the TLD uses. An address
+	// the stored hosts that hold the address. An address
 	// that is stored and was not staged, on a host other TLDs use, was most
 	// likely stored for one of them: an import adds addresses and removes
 	// none.

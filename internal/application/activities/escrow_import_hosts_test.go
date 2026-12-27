@@ -508,6 +508,12 @@ func TestHostImportChecks(t *testing.T) {
 		}))["host_addresses"]
 		assert.Equal(t, 60, c.AffectedCount)
 		require.Len(t, c.SampledItems, 4)
+		// The report page takes its columns from the first item, so every
+		// item has every key, the registrars of an address nobody holds too.
+		for _, item := range c.SampledItems {
+			assert.Len(t, item, 6)
+			assert.Contains(t, item, "registrars")
+		}
 		assert.Contains(t, c.SampledItems[0]["note"], "it is not an IP address")
 		assert.Equal(t, "was staged and is not stored", c.SampledItems[1]["note"])
 		assert.Contains(t, c.SampledItems[2]["note"], "no other TLD uses the host, so it was stored before this import")

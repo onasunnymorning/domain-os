@@ -187,6 +187,9 @@ func TestLinkDomainHosts_LinksEachDomainToItsSponsorsHost(t *testing.T) {
 		INSERT INTO host_addresses VALUES ('ns1.a.paco', '192.0.2.1'), ('ns.single.test', 'v4')`)
 	require.NoError(t, err)
 	require.NoError(t, db.Exec(`INSERT INTO host_addresses (host_ro_id, address, version) VALUES (710006, '2001:db8::1', 6)`).Error)
+	// The other TLD's domain uses rar-two's host of that name as well, which
+	// does not hold the new address: that link says nothing about it.
+	require.NoError(t, db.Exec(`INSERT INTO domain_hosts (domain_ro_id, host_ro_id) VALUES (700050, 710007)`).Error)
 	v, err := imp.VerifyHostImport(ctx, staged, "paco")
 	require.NoError(t, err)
 	// The TLD's domains are counted, and no other TLD's.

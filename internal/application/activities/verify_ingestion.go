@@ -553,10 +553,10 @@ func hostAddressCheck(v services.HostImportVerification) VerificationCheck {
 		item := map[string]string{
 			"host": d.Host, "address": d.Address,
 			"staged": fmt.Sprint(d.Staged), "live": fmt.Sprint(d.Stored),
-			"note": note,
-		}
-		if len(d.Registrars) > 0 {
-			item["registrars"] = strings.Join(d.Registrars, ", ")
+			// On every item, empty or not: the report page takes its
+			// columns from the first one.
+			"registrars": strings.Join(d.Registrars, ", "),
+			"note":       note,
 		}
 		c.SampledItems = append(c.SampledItems, item)
 	}

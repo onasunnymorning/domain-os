@@ -226,8 +226,10 @@ func (s *DirectDBImporter) VerifyHostImport(ctx context.Context, sqliteDB *sql.D
 	if len(diffs) > MaxHostAddressDifferences {
 		diffs = diffs[:MaxHostAddressDifferences]
 	}
-	// Whether other TLDs use the hosts that hold more than was staged: that
-	// is where such an address most often comes from.
+	// Whether other TLDs use the hosts that hold an address more often than
+	// it was staged: that is where such an address most often comes from.
+	// What counts is the hosts that hold that address, not every
+	// registrar's host of the name.
 	var extra []string
 	for _, d := range diffs {
 		if d.Stored > d.Staged {
@@ -236,25 +238,28 @@ func (s *DirectDBImporter) VerifyHostImport(ctx context.Context, sqliteDB *sql.D
 	}
 	if len(extra) > 0 {
 		var elsewhere []struct {
-			Name  string
-			Links int64
+			Name, Address string
+			Links         int64
 		}
 		if _, err := s.PG.QueryContext(ctx, &elsewhere, `
-			SELECT lower(h.name) AS name, COUNT(*) AS links
-			FROM hosts h
+			SELECT lower(h.name) AS name, ha.address AS address, COUNT(*) AS links
+			FROM host_addresses ha
+			JOIN hosts h ON h.ro_id = ha.host_ro_id
 			JOIN domain_hosts x ON x.host_ro_id = h.ro_id
 			JOIN domains o ON o.ro_id = x.domain_ro_id
 			WHERE lower(h.name) IN (?) AND o.tld_name <> ? AND h.ro_id IN (`+linked+`)
-			GROUP BY lower(h.name)`, pg.In(extra), tld, tld); err != nil {
+			GROUP BY lower(h.name), ha.address`, pg.In(extra), tld, tld); err != nil {
 			return v, fmt.Errorf("VerifyHostImport: count other TLDs' links to hosts with unstaged addresses: %w", err)
 		}
-		links := make(map[string]int64, len(elsewhere))
+		type held struct{ host, address string }
+		links := make(map[held]int64, len(elsewhere))
 		for _, e := range elsewhere {
-			links[e.Name] = e.Links
+			address, _ := canonicalHostAddress(e.Address)
+			links[held{e.Name, address}] += e.Links
 		}
 		for i := range diffs {
 			if diffs[i].Stored > diffs[i].Staged {
-				diffs[i].OtherTLDLinks = links[diffs[i].Host]
+				diffs[i].OtherTLDLinks = links[held{diffs[i].Host, diffs[i].Address}]
 			}
 		}
 	}
