@@ -462,6 +462,8 @@ func TestHostImportChecks(t *testing.T) {
 		checks := byRule(hostImportChecks(services.HostImportVerification{
 			StagedHosts: 7, LinkedHosts: 6, StagedLinks: 9, StoredLinks: 8, CrossSponsorLinks: 2,
 			StagedAddresses: 3, StoredAddresses: 2, AddressesUnderAnothersDomain: 1,
+			AddressDifferenceCount: 1,
+			AddressDifferences:     []services.HostAddressDifference{{Host: "ns1.a.example", Address: "192.0.2.1", Staged: 1}},
 		}))
 		for _, rule := range []string{"host_links", "host_links_cross_sponsor", "hosts_linked", "host_addresses_under_anothers_domain"} {
 			assert.False(t, checks[rule].Passed, rule)
@@ -471,6 +473,72 @@ func TestHostImportChecks(t *testing.T) {
 		assert.Equal(t, "warning", checks["host_addresses"].Severity)
 		assert.Equal(t, "Link count mismatch — Staged: 9, Live: 8, Delta: -1", checks["host_links"].Message)
 		assert.Equal(t, "2 link(s) join a domain to a host of another registrar", checks["host_links_cross_sponsor"].Message)
+	})
+
+	// The run that asked for this: 24 addresses staged, 25 stored, and the
+	// report said only that. The extra one was another TLD's glue on a host
+	// a domain of this TLD also uses.
+	t.Run("an address that differs is named, with what it most likely is", func(t *testing.T) {
+		c := byRule(hostImportChecks(services.HostImportVerification{
+			StagedAddresses: 24, StoredAddresses: 25, AddressDifferenceCount: 1,
+			AddressDifferences: []services.HostAddressDifference{{
+				Host: "ns01.shared.example", Address: "192.0.2.113", Stored: 1,
+				Registrars: []string{"rar-one"}, OtherTLDLinks: 39,
+			}},
+		}))["host_addresses"]
+		assert.False(t, c.Passed)
+		assert.Equal(t, "warning", c.Severity)
+		assert.Equal(t, 1, c.AffectedCount)
+		assert.Equal(t, "1 address(es) differ — Staged: 24, Live: 25, Delta: 1. 192.0.2.113 on ns01.shared.example is stored (rar-one) and was not staged: 39 link(s) from domains of other TLDs use the host, and an import removes no address", c.Message)
+		assert.Equal(t, []map[string]string{{
+			"host": "ns01.shared.example", "address": "192.0.2.113", "staged": "0", "live": "1", "registrars": "rar-one",
+			"note": "is stored (rar-one) and was not staged: 39 link(s) from domains of other TLDs use the host, and an import removes no address",
+		}}, c.SampledItems)
+	})
+
+	t.Run("each kind of difference says what it is", func(t *testing.T) {
+		diffs := []services.HostAddressDifference{
+			{Host: "ns1.a.example", Address: "v4", Staged: 1, NotAnAddress: true},
+			{Host: "ns1.a.example", Address: "192.0.2.1", Staged: 1},
+			{Host: "ns1.b.example", Address: "192.0.2.2", Stored: 1, Registrars: []string{"rar-one"}},
+			{Host: "ns1.c.example", Address: "192.0.2.3", Staged: 2, Stored: 1, Registrars: []string{"rar-one"}},
+		}
+		c := byRule(hostImportChecks(services.HostImportVerification{
+			StagedAddresses: 4, StoredAddresses: 2, AddressDifferenceCount: 60, AddressDifferences: diffs,
+		}))["host_addresses"]
+		assert.Equal(t, 60, c.AffectedCount)
+		require.Len(t, c.SampledItems, 4)
+		// The report page takes its columns from the first item, so every
+		// item has every key, the registrars of an address nobody holds too.
+		for _, item := range c.SampledItems {
+			assert.Len(t, item, 6)
+			assert.Contains(t, item, "registrars")
+		}
+		assert.Contains(t, c.SampledItems[0]["note"], "it is not an IP address")
+		assert.Equal(t, "was staged and is not stored", c.SampledItems[1]["note"])
+		assert.Contains(t, c.SampledItems[2]["note"], "no other TLD uses the host, so it was stored before this import")
+		assert.Equal(t, "was staged for 2 host(s) of that name and is stored for 1 (rar-one)", c.SampledItems[3]["note"])
+		assert.NotContains(t, c.Message, "ns1.c.example", "the message spells out the first few")
+		assert.Contains(t, c.Message, "; and 57 more")
+	})
+
+	// The staged count has an address written two ways twice; the import
+	// stores it once. Nothing differs, so nothing is warned of.
+	t.Run("counts that differ with every address accounted for pass", func(t *testing.T) {
+		c := byRule(hostImportChecks(services.HostImportVerification{StagedAddresses: 3, StoredAddresses: 2}))["host_addresses"]
+		assert.True(t, c.Passed)
+		assert.Contains(t, c.Message, "Staged: 3, Live: 2. Every staged address is stored and no other")
+	})
+
+	t.Run("counts that agree do not hide an address that differs", func(t *testing.T) {
+		c := byRule(hostImportChecks(services.HostImportVerification{
+			StagedAddresses: 1, StoredAddresses: 1, AddressDifferenceCount: 2,
+			AddressDifferences: []services.HostAddressDifference{
+				{Host: "ns1.a.example", Address: "192.0.2.1", Staged: 1},
+				{Host: "ns1.a.example", Address: "192.0.2.2", Stored: 1, Registrars: []string{"rar-one"}},
+			},
+		}))["host_addresses"]
+		assert.False(t, c.Passed)
 	})
 
 	// A comparison that did not finish leaves the hosts unverified, which

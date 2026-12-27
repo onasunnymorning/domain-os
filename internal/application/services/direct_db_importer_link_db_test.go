@@ -178,6 +178,18 @@ func TestLinkDomainHosts_LinksEachDomainToItsSponsorsHost(t *testing.T) {
 	require.Equal(t, []string{"domain_hosts", "domains", "host_addresses", "hosts"}, storedKeys(t, db, `
 		SELECT DISTINCT tablename::text FROM pg_stats
 		WHERE schemaname = current_schema() AND tablename IN ('domains', 'hosts', 'domain_hosts', 'host_addresses')`))
+	// The addresses are compared one by one. Staged here: one address for
+	// every host named ns1.a.paco, the catch-all's included, and a value
+	// that is no address. Stored: the two given above, and one more on
+	// rar-one's host, which a domain of another TLD uses too.
+	_, err = staged.Exec(`
+		CREATE TABLE host_addresses (host_name TEXT, ip_address TEXT);
+		INSERT INTO host_addresses VALUES ('ns1.a.paco', '192.0.2.1'), ('ns.single.test', 'v4')`)
+	require.NoError(t, err)
+	require.NoError(t, db.Exec(`INSERT INTO host_addresses (host_ro_id, address, version) VALUES (710006, '2001:db8::1', 6)`).Error)
+	// The other TLD's domain uses rar-two's host of that name as well, which
+	// does not hold the new address: that link says nothing about it.
+	require.NoError(t, db.Exec(`INSERT INTO domain_hosts (domain_ro_id, host_ro_id) VALUES (700050, 710007)`).Error)
 	v, err := imp.VerifyHostImport(ctx, staged, "paco")
 	require.NoError(t, err)
 	// The TLD's domains are counted, and no other TLD's.
@@ -188,9 +200,15 @@ func TestLinkDomainHosts_LinksEachDomainToItsSponsorsHost(t *testing.T) {
 		StagedHosts: 8, LinkedHosts: 8,
 		StagedLinks: 8, StoredLinks: 8,
 		CrossSponsorLinks:            1,
-		StagedAddresses:              0,
-		StoredAddresses:              2,
+		StagedAddresses:              4,
+		StoredAddresses:              3,
 		AddressesUnderAnothersDomain: 1,
+		AddressDifferenceCount:       3,
+		AddressDifferences: []services.HostAddressDifference{
+			{Host: "ns.single.test", Address: "v4", Staged: 1, NotAnAddress: true},
+			{Host: "ns1.a.paco", Address: "192.0.2.1", Staged: 3, Stored: 2, Registrars: []string{"rar-one", "rar-two"}},
+			{Host: "ns1.a.paco", Address: "2001:db8::1", Stored: 1, Registrars: []string{"rar-one"}, OtherTLDLinks: 1},
+		},
 	}, v)
 }
 

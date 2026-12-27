@@ -510,10 +510,79 @@ func hostImportChecks(v services.HostImportVerification) []VerificationCheck {
 		none("host_links_cross_sponsor", "No domain of the TLD is linked to another registrar's host",
 			"link(s) join a domain to a host of another registrar", v.CrossSponsorLinks),
 		equal("hosts_linked", "Every staged host is stored and used by a domain of the TLD", "error", "Host count", v.StagedHosts, v.LinkedHosts),
-		// A warning: an address the importer cannot parse is left out, and
-		// one written two ways in the deposit is stored once.
-		equal("host_addresses", "The addresses of the TLD's hosts are stored", "warning", "Address count", v.StagedAddresses, v.StoredAddresses),
+		hostAddressCheck(v),
 		none("host_addresses_under_anothers_domain", "No host under another registrar's domain holds addresses",
 			"host(s) under another registrar's domain hold addresses", v.AddressesUnderAnothersDomain),
+	}
+}
+
+// hostAddressesInMessage is how many differing addresses the host_addresses
+// check spells out in its message; all that are listed are in its sampled
+// items.
+const hostAddressesInMessage = 3
+
+// hostAddressCheck compares the addresses staged for the TLD's hosts with
+// the stored ones, address by address, and names the ones that differ. The
+// counts alone say neither which address nor why: a host another TLD uses
+// keeps the addresses stored for that TLD, since an import adds addresses
+// and removes none, and the counts are equal when one address is missing
+// and another is extra.
+//
+// It is a warning, and it passes when every address is accounted for even
+// if the counts differ: the staged count has an address the deposit writes
+// two ways twice, and the import stores it once.
+func hostAddressCheck(v services.HostImportVerification) VerificationCheck {
+	c := VerificationCheck{
+		Rule: "host_addresses", Description: "The addresses of the TLD's hosts are stored", Severity: "warning",
+		Passed: v.AddressDifferenceCount == 0, Expected: v.StagedAddresses, Actual: v.StoredAddresses,
+		Message: fmt.Sprintf("Staged: %d, Live: %d", v.StagedAddresses, v.StoredAddresses),
+	}
+	if c.Passed {
+		if v.StagedAddresses != v.StoredAddresses {
+			c.Message += ". Every staged address is stored and no other: the staged count has an address the deposit writes more than one way once for each"
+		}
+		return c
+	}
+	c.AffectedCount = int(v.AddressDifferenceCount)
+	said := make([]string, 0, hostAddressesInMessage)
+	for i, d := range v.AddressDifferences {
+		note := hostAddressDifferenceNote(d)
+		if i < hostAddressesInMessage {
+			said = append(said, fmt.Sprintf("%s on %s %s", d.Address, d.Host, note))
+		}
+		item := map[string]string{
+			"host": d.Host, "address": d.Address,
+			"staged": fmt.Sprint(d.Staged), "live": fmt.Sprint(d.Stored),
+			// On every item, empty or not: the report page takes its
+			// columns from the first one.
+			"registrars": strings.Join(d.Registrars, ", "),
+			"note":       note,
+		}
+		c.SampledItems = append(c.SampledItems, item)
+	}
+	c.Message = fmt.Sprintf("%d address(es) differ — Staged: %d, Live: %d, Delta: %d. %s",
+		v.AddressDifferenceCount, v.StagedAddresses, v.StoredAddresses, v.StoredAddresses-v.StagedAddresses, strings.Join(said, "; "))
+	if more := v.AddressDifferenceCount - int64(len(said)); more > 0 {
+		c.Message += fmt.Sprintf("; and %d more", more)
+	}
+	return c
+}
+
+// hostAddressDifferenceNote says, for one address, how staged and stored
+// differ and what that most likely means.
+func hostAddressDifferenceNote(d services.HostAddressDifference) string {
+	switch {
+	case d.NotAnAddress:
+		return "was staged and is not stored: it is not an IP address, and the import leaves those out"
+	case d.Stored == 0:
+		return "was staged and is not stored"
+	case d.Staged == 0 && d.OtherTLDLinks > 0:
+		return fmt.Sprintf("is stored (%s) and was not staged: %d link(s) from domains of other TLDs use the host, and an import removes no address",
+			strings.Join(d.Registrars, ", "), d.OtherTLDLinks)
+	case d.Staged == 0:
+		return fmt.Sprintf("is stored (%s) and was not staged: no other TLD uses the host, so it was stored before this import, which removes no address",
+			strings.Join(d.Registrars, ", "))
+	default:
+		return fmt.Sprintf("was staged for %d host(s) of that name and is stored for %d (%s)", d.Staged, d.Stored, strings.Join(d.Registrars, ", "))
 	}
 }
