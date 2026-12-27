@@ -4,6 +4,8 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -381,6 +383,60 @@ func TestCheckStagedHosts(t *testing.T) {
 			assert.Equal(t, -1, c.AffectedCount, rule)
 		}
 	})
+}
+
+// The live count is compared only when it is one. The admin API stops
+// counting at 100,000, and a TLD with more domains than that used to fail
+// the check with the cap reported as its number of domains.
+func TestDomainCountCheck(t *testing.T) {
+	t.Run("an exact count that matches passes, however large", func(t *testing.T) {
+		c := domainCountCheck(145373, liveDomainCount{Count: 145373})
+		assert.True(t, c.Passed)
+		assert.Equal(t, "error", c.Severity)
+		assert.Equal(t, "Staged: 145373, Live: 145373", c.Message)
+	})
+	t.Run("an exact count that differs is a mismatch", func(t *testing.T) {
+		c := domainCountCheck(145373, liveDomainCount{Count: 145370})
+		assert.False(t, c.Passed)
+		assert.Equal(t, "Count mismatch — Staged: 145373, Live: 145370, Delta: -3", c.Message)
+		assert.EqualValues(t, 145370, c.Actual)
+	})
+	t.Run("a capped count below the staged one is not compared", func(t *testing.T) {
+		c := domainCountCheck(145373, liveDomainCount{Count: 100000, Capped: true})
+		assert.False(t, c.Passed)
+		assert.Contains(t, c.Message, "Not compared")
+		assert.Contains(t, c.Message, "counting stopped at 100000")
+		assert.NotContains(t, c.Message, "mismatch")
+		assert.Zero(t, c.Actual)
+	})
+	t.Run("a capped count at or above the staged one is a mismatch", func(t *testing.T) {
+		for _, staged := range []int64{99999, 100000} {
+			c := domainCountCheck(staged, liveDomainCount{Count: 100000, Capped: true})
+			assert.False(t, c.Passed, staged)
+			assert.Contains(t, c.Message, "Live: more than 100000", staged)
+		}
+	})
+	t.Run("an estimate is not compared, even when it happens to match", func(t *testing.T) {
+		c := domainCountCheck(145373, liveDomainCount{Count: 145373, Estimated: true})
+		assert.False(t, c.Passed)
+		assert.Contains(t, c.Message, "is an estimate")
+	})
+}
+
+// What the admin API says about its count is read with the count.
+func TestAPIDomainCount(t *testing.T) {
+	t.Setenv("ADMIN_TOKEN", "made-up-for-this-test")
+	var asked string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asked = r.URL.RequestURI()
+		_, _ = w.Write([]byte(`{"ObjectType":"Domain","Count":100000,"Capped":true}`))
+	}))
+	defer srv.Close()
+
+	got, err := apiDomainCount(srv.Client(), srv.URL, "lat")
+	require.NoError(t, err)
+	assert.Equal(t, liveDomainCount{Count: 100000, Capped: true}, got)
+	assert.Equal(t, "/domains/count?tld_equals=lat", asked)
 }
 
 func TestHostImportChecks(t *testing.T) {

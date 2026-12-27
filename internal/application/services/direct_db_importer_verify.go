@@ -95,6 +95,19 @@ const mayAnalyzeQuery = `
 	FROM pg_class c
 	WHERE c.oid = to_regclass(?)`
 
+// CountDomains counts the stored domains of tld, all of them: the domain
+// list's count stops at entities.DomainCountCap, which a verification that
+// compares the number with a deposit's cannot use. Call RefreshStatistics
+// first after an import if the count has to be fast: without it the count
+// may read the whole table.
+func (s *DirectDBImporter) CountDomains(ctx context.Context, tld string) (int64, error) {
+	var n int64
+	if _, err := s.PG.QueryOneContext(ctx, pg.Scan(&n), `SELECT COUNT(*) FROM domains WHERE tld_name = ?`, tld); err != nil {
+		return 0, fmt.Errorf("CountDomains: count the stored domains of %s: %w", tld, err)
+	}
+	return n, nil
+}
+
 // VerifyHostImport counts, for tld, the staged hosts, links and addresses
 // and what the database holds of them. It reads and changes nothing. Call
 // RefreshStatistics first after an import: see there.
