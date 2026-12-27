@@ -7,7 +7,7 @@ import (
 	"strings"
 
 	"github.com/onasunnymorning/domain-os/internal/application/dataqa"
-	"github.com/onasunnymorning/domain-os/internal/domain/entities"
+	"github.com/onasunnymorning/domain-os/pkg/domain/entities"
 )
 
 // stagedContactRefilingsTable records what ResolveRegistrars did with the
