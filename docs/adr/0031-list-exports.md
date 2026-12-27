@@ -32,9 +32,12 @@ Search and export of domains is a main tool for an administrator, and the same n
 
 8. **A person can list their own background exports.** `GET /exports` answers the caller's exports, newest first, a page at a time by cursor (INV-11). It is scoped as reading one export is: only the requester's rows, so it needs no permission of its own. The Export button on every exportable list carries the list beside it ("Exports"), which shows each one's state, rows written and, while the file is kept, a download. That is where a background export is picked up after leaving the page that asked for it. Added 2026-12-26.
 
+9. **An export says what it was made with.** A list's filter type describes itself in words, a phrase per criterion and one for a chosen order (`Describe()`, which `interfaces.ExportFilter` requires: "TLD co", "Status clientHold", "Sorted by expiry, descending"). The description is taken when the export is asked for, kept on the record (`Export.Criteria`, column `exports.criteria`, added per ADR 0010) and shown in the Exports list. It is also the first line of every file, direct or background, behind a `#` (`entities.ExportNote`): the list, when it was asked for, and the filters, or that there were none. The line is a comment, not a row; a reader that does not skip comments sees it before the header. Text that came from the caller has its line breaks, commas and semicolons removed, and the line has none of its own, so it can start neither a row nor a spreadsheet cell. An export recorded before this decision has no description (NULL, `null` in the API): the list and the file then say nothing about filters, which is not the same as saying there were none. Added 2026-12-26 ([#652](https://github.com/onasunnymorning/domain-os/issues/652)).
+
 ## Consequences
 
 - An export is not a snapshot. It pages by the list's cursor over a live table, so a row created while a long export runs may or may not be in it. That is what the list itself does.
+- A file's first line is a comment, so it is no longer strict RFC 4180. Spreadsheets show it as a first row above the header; a script reading the file skips lines that start with `#`.
 - The direct path buffers up to the cutoff in memory. That is the reason for the 50,000 ceiling.
 - Page reads go through the list's repository method, which for domains loads whole rows. A source may later get a slimmer reader without changing its contract.
 - The file columns are decided by the API, not by the page that asked. A page no longer builds CSV.
@@ -44,5 +47,5 @@ Search and export of domains is a main tool for an administrator, and the same n
 
 1. A type that implements `interfaces.ExportSource`, next to the two in `internal/application/services/export_sources.go`.
 2. Its kind in `entities.ExportKinds`.
-3. A `POST /{list}/exports` route that parses the list's filter and calls `ExportService.Request`.
+3. A `POST /{list}/exports` route that parses the list's filter and calls `ExportService.Request`. The filter type has a `Describe()` (decision 9).
 4. The source in the two places that build the service: the admin API and the worker.

@@ -69,7 +69,7 @@ func exportFileHeaders(ctx *gin.Context, name string) {
 
 // request runs an export of kind for filter and answers with the file or
 // with the record of the background export.
-func (ctrl *ExportController) request(ctx *gin.Context, kind entities.ExportKind, filter any) {
+func (ctrl *ExportController) request(ctx *gin.Context, kind entities.ExportKind, filter interfaces.ExportFilter) {
 	answer, err := ctrl.svc.Request(ctx.Request.Context(), kind, filter, exportRequester(ctx))
 	if err != nil {
 		exportError(ctx, err)
@@ -86,7 +86,7 @@ func (ctrl *ExportController) request(ctx *gin.Context, kind entities.ExportKind
 
 // ExportDomains godoc
 // @Summary Export the domains a filter matches as CSV
-// @Description Exports the domains list (ADR 0031) with the filter parameters of GET /domains. Up to the cutoff (EXPORT_DIRECT_ROWS, 10,000 rows by default) the response is the CSV itself (200). Above it the export is handed to the worker and the response is its record (202): read it from GET /exports/{id} until it is completed, then fetch GET /exports/{id}/file.
+// @Description Exports the domains list (ADR 0031) with the filter parameters of GET /domains. The first line of the file is a comment (it starts with #) naming the list, when it was asked for and the filters it was made with. Up to the cutoff (EXPORT_DIRECT_ROWS, 10,000 rows by default) the response is the CSV itself (200). Above it the export is handed to the worker and the response is its record (202): read it from GET /exports/{id} until it is completed, then fetch GET /exports/{id}/file.
 // @Tags Exports
 // @Produce text/csv
 // @Produce json

@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.temporal.io/sdk/temporal"
 
+	"github.com/onasunnymorning/domain-os/internal/application/interfaces"
 	"github.com/onasunnymorning/domain-os/pkg/domain/entities"
 )
 
@@ -20,7 +21,7 @@ type fakeExportService struct {
 	failed  []string
 }
 
-func (f *fakeExportService) Request(context.Context, entities.ExportKind, any, string) (*entities.ExportAnswer, error) {
+func (f *fakeExportService) Request(context.Context, entities.ExportKind, interfaces.ExportFilter, string) (*entities.ExportAnswer, error) {
 	return nil, errors.New("not used")
 }
 func (f *fakeExportService) Get(context.Context, string, string) (*entities.Export, error) {

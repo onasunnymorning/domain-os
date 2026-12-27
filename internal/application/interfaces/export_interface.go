@@ -21,6 +21,13 @@ type ExportSource interface {
 	Page(ctx context.Context, filter json.RawMessage, cursor string, size int) (rows [][]string, next string, err error)
 }
 
+// ExportFilter is a list's filter value as an export takes it: it is carried
+// as JSON, and it says in words what it narrows the list to, a phrase per
+// criterion, so an export can be marked with the filters it was made with.
+type ExportFilter interface {
+	Describe() []string
+}
+
 // ExportStarter hands a recorded export to the worker. The admin API's
 // implementation starts the ExportList workflow; tests use a fake.
 type ExportStarter interface {
@@ -31,11 +38,13 @@ type ExportStarter interface {
 // the cutoff, through the worker when they do not.
 type ExportService interface {
 	// Request exports the rows of kind that filter matches. filter is the
-	// list's filter value; it is carried as JSON. The answer is the file,
+	// list's filter value, or nil for the whole list; it is carried as JSON,
+	// and its description is written on the first line of the file and
+	// kept on the record. The answer is the file,
 	// or the record of a background export that has been handed to the
 	// worker. entities.ErrExportKindUnknown for a list with no source;
 	// entities.ErrExportNotStarted when the worker could not be reached.
-	Request(ctx context.Context, kind entities.ExportKind, filter any, requestedBy string) (*entities.ExportAnswer, error)
+	Request(ctx context.Context, kind entities.ExportKind, filter ExportFilter, requestedBy string) (*entities.ExportAnswer, error)
 	// Get reads a background export. An export someone else asked for is
 	// entities.ErrExportNotFound.
 	Get(ctx context.Context, id, requestedBy string) (*entities.Export, error)
