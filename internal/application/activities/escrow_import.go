@@ -1061,13 +1061,18 @@ func (a *EscrowImportActivities) ResolveRegistrars(ctx context.Context, args Res
 		return ResolveRegistrarsResult{}, err
 	}
 	if len(refiled) > 0 {
-		// The statuses and postal info of the contacts left out go with them.
-		if _, err := deleteRowsOfMissingContacts(ctx, db); err != nil {
-			activity.GetLogger(ctx).Warn("Failed to clean the rows of contacts left out", "error", err)
-		}
+		leftOut := 0
 		for _, r := range refiled {
+			leftOut += r.ContactsRemoved
 			activity.GetLogger(ctx).Info("Placed the contacts of an unmapped registrar that sponsors no domain",
 				"clid", r.EscrowID, "name", r.Name, "refiled", r.ContactsRefiled, "removed", r.ContactsRemoved, "left", r.ContactsLeft)
+		}
+		// The statuses and postal info of the contacts left out go with them.
+		// Only then: a run that moved contacts and removed none deletes nothing.
+		if leftOut > 0 {
+			if _, err := deleteRowsOfMissingContacts(ctx, db); err != nil {
+				activity.GetLogger(ctx).Warn("Failed to clean the rows of contacts left out", "error", err)
+			}
 		}
 		unmapped = settleUnmappedRegistrars(unmapped, refiled)
 	}
