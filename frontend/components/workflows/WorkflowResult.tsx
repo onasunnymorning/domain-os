@@ -754,7 +754,7 @@ export function WorkflowResult({ workflowId, workflowType, status, signalName, o
               <div className="flex items-start gap-2 rounded-md bg-info/10 border border-info/20 px-3 py-2">
                 <Info className="mt-0.5 size-3.5 shrink-0 text-info" />
                 <p className="text-xs font-medium text-info">
-                  Registrar mapping found unmapped registrars with domains. Provide overrides below or skip to continue.
+                  Registrar mapping found registrars it could not map that hold domains, pending transfers or contacts. Provide overrides below or skip to continue.
                 </p>
               </div>
               <RegistrarOverrideForm

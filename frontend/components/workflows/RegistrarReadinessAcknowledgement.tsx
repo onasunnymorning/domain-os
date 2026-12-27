@@ -18,12 +18,21 @@ export interface HostNameRepair {
   mergedIntoExistingHost?: boolean;
 }
 
+/** A contact the import filed under another registrar than the deposit gives it. */
+export interface RefiledContact {
+  registrarInDeposit: string;
+  registrarName?: string;
+  contact: string;
+  filedUnder: string;
+  domains?: number;
+}
+
 export interface QAAcknowledgement {
   rule: string;
   message: string;
   affectedCount: number;
-  /** The things being accepted one by one; today only host name repairs carry them. */
-  items?: HostNameRepair[];
+  /** The things being accepted one by one: host name repairs, or refiled contacts. */
+  items?: (HostNameRepair | RefiledContact)[];
   /** How many more the QA report lists than `items` carries. */
   itemsNotShown?: number;
 }
@@ -31,6 +40,7 @@ export interface QAAcknowledgement {
 /** The findings that are about registrars not being ready (ADR 0028). */
 const REGISTRAR_RULES = new Set(['registrars_provisioned_by_import', 'sponsors_not_connected']);
 const HOST_NAMES_REPAIRED = 'host_names_repaired';
+const CONTACTS_REFILED = 'contacts_refiled_to_sponsor';
 
 export interface ProvisionedRegistrar {
   escrowId: string;
@@ -51,8 +61,9 @@ interface Props {
  * has to accept. Most are about sponsoring registrars that are not ready:
  * the import provisioned them itself, or they are not connected and cannot
  * log in over EPP (ADR 0028). Others are changes the import made to the
- * deposit's data, such as a host name staged without an invisible character:
- * those are listed here item by item, because accepting is accepting each.
+ * deposit's data, such as a host name staged without an invisible character
+ * or a contact filed under the registrar whose domain uses it: those are
+ * listed here item by item, because accepting is accepting each.
  * Importing anyway is allowed, as a decision: this is where it is made.
  * Accepting moves the import on to its confirmation; declining ends it with
  * nothing ingested.
@@ -81,8 +92,11 @@ export function RegistrarReadinessAcknowledgement({ workflowId, findings, provis
   const aboutRegistrars = findings.some((f) => REGISTRAR_RULES.has(f.rule));
   const onlyRegistrars = findings.length > 0 && findings.every((f) => REGISTRAR_RULES.has(f.rule));
   const repaired = findings.find((f) => f.rule === HOST_NAMES_REPAIRED);
-  const repairs = repaired?.items ?? [];
+  const repairs = (repaired?.items ?? []) as HostNameRepair[];
   const repairsNotShown = repaired?.itemsNotShown ?? 0;
+  const refiled = findings.find((f) => f.rule === CONTACTS_REFILED);
+  const refiledContacts = (refiled?.items ?? []) as RefiledContact[];
+  const refiledNotShown = refiled?.itemsNotShown ?? 0;
 
   return (
     <div className="border-t pt-3 mt-3 space-y-3">
@@ -140,6 +154,43 @@ export function RegistrarReadinessAcknowledgement({ workflowId, findings, provis
           {repairsNotShown > 0 && (
             <p className="border-t px-2 py-1.5 text-[10px] text-muted-foreground">
               {repairsNotShown.toLocaleString()} more are listed in the QA report under {HOST_NAMES_REPAIRED}.
+            </p>
+          )}
+        </div>
+      )}
+
+      {refiledContacts.length > 0 && (
+        <div className="overflow-hidden rounded-lg border">
+          <table className="w-full text-xs">
+            <thead>
+              <tr className="bg-muted/50 text-muted-foreground">
+                <th className="px-2 py-1.5 text-left font-medium">Contact</th>
+                <th className="px-2 py-1.5 text-left font-medium">Registrar in the deposit</th>
+                <th className="px-2 py-1.5 text-left font-medium">Filed under</th>
+                <th className="px-2 py-1.5 text-right font-medium">Registrant of</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y">
+              {refiledContacts.map((c) => (
+                <tr key={c.contact}>
+                  <td className="px-2 py-1.5 font-mono break-all">{c.contact}</td>
+                  <td className="px-2 py-1.5">
+                    {c.registrarName || c.registrarInDeposit}
+                    {c.registrarName && (
+                      <span className="block font-mono text-[10px] text-muted-foreground">{c.registrarInDeposit}</span>
+                    )}
+                  </td>
+                  <td className="px-2 py-1.5 font-mono break-all">{c.filedUnder}</td>
+                  <td className="px-2 py-1.5 text-right tabular-nums">
+                    {(c.domains ?? 0).toLocaleString()} {(c.domains ?? 0) === 1 ? 'domain' : 'domains'}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {refiledNotShown > 0 && (
+            <p className="border-t px-2 py-1.5 text-[10px] text-muted-foreground">
+              {refiledNotShown.toLocaleString()} more are listed in the QA report under {CONTACTS_REFILED}.
             </p>
           )}
         </div>

@@ -21,7 +21,7 @@ import (
 var stagedAuxTables = []string{
 	"host_addresses", "domain_hosts", "domain_statuses", services.StagedContactStatusesTable, "host_statuses",
 	"domain_nameservers", "domain_rgp_statuses", "nndns", "registrars", "registrar_mapping", "registrar_postal_info",
-	services.StagedDSRecordsTable, services.StagedContactPostalInfoTable,
+	services.StagedDSRecordsTable, services.StagedContactPostalInfoTable, stagedContactRefilingsTable,
 }
 
 // buildStagedDatabase creates the staged database at stagedPath from the base
