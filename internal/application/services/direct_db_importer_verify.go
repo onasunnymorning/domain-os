@@ -230,10 +230,23 @@ func (s *DirectDBImporter) VerifyHostImport(ctx context.Context, sqliteDB *sql.D
 	// it was staged: that is where such an address most often comes from.
 	// What counts is the hosts that hold that address, not every
 	// registrar's host of the name.
-	var extra []string
+	// The hosts are asked for by name as stored, which the index on the
+	// name serves; lower(name) would have Postgres read every host the TLD
+	// uses. Names are stored in lower case (entities.NewDomainName), and one
+	// that is not is still found, since it is the stored spelling that is
+	// asked for.
+	differs := make(map[string]bool, len(diffs))
 	for _, d := range diffs {
 		if d.Stored > d.Staged {
-			extra = append(extra, d.Host)
+			differs[d.Host] = true
+		}
+	}
+	var extra []string
+	asked := make(map[string]bool, len(differs))
+	for _, r := range storedRows {
+		if differs[strings.ToLower(strings.TrimSpace(r.Name))] && !asked[r.Name] {
+			asked[r.Name] = true
+			extra = append(extra, r.Name)
 		}
 	}
 	if len(extra) > 0 {
@@ -242,20 +255,20 @@ func (s *DirectDBImporter) VerifyHostImport(ctx context.Context, sqliteDB *sql.D
 			Links         int64
 		}
 		if _, err := s.PG.QueryContext(ctx, &elsewhere, `
-			SELECT lower(h.name) AS name, ha.address AS address, COUNT(*) AS links
+			SELECT h.name AS name, ha.address AS address, COUNT(*) AS links
 			FROM host_addresses ha
 			JOIN hosts h ON h.ro_id = ha.host_ro_id
 			JOIN domain_hosts x ON x.host_ro_id = h.ro_id
 			JOIN domains o ON o.ro_id = x.domain_ro_id
-			WHERE lower(h.name) IN (?) AND o.tld_name <> ? AND h.ro_id IN (`+linked+`)
-			GROUP BY lower(h.name), ha.address`, pg.In(extra), tld, tld); err != nil {
+			WHERE h.name IN (?) AND o.tld_name <> ? AND h.ro_id IN (`+linked+`)
+			GROUP BY h.name, ha.address`, pg.In(extra), tld, tld); err != nil {
 			return v, fmt.Errorf("VerifyHostImport: count other TLDs' links to hosts with unstaged addresses: %w", err)
 		}
 		type held struct{ host, address string }
 		links := make(map[held]int64, len(elsewhere))
 		for _, e := range elsewhere {
 			address, _ := canonicalHostAddress(e.Address)
-			links[held{e.Name, address}] += e.Links
+			links[held{strings.ToLower(strings.TrimSpace(e.Name)), address}] += e.Links
 		}
 		for i := range diffs {
 			if diffs[i].Stored > diffs[i].Staged {
