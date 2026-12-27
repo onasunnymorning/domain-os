@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"strings"
 
 	"github.com/go-pg/pg/v10"
 )
@@ -29,6 +30,12 @@ type HostImportVerification struct {
 	// imported with them; StoredAddresses the addresses of the hosts the
 	// TLD's domains use.
 	StagedAddresses, StoredAddresses int64
+	// AddressDifferences names the addresses those two counts disagree on,
+	// and the ones they hide by agreeing: an address missing and another
+	// one extra leave the counts equal. At most MaxHostAddressDifferences
+	// are listed; AddressDifferenceCount is how many there are.
+	AddressDifferences     []HostAddressDifference
+	AddressDifferenceCount int64
 	// AddressesUnderAnothersDomain is the number of stored hosts the TLD's
 	// domains use that have addresses and lie under a domain of the TLD
 	// that another registrar sponsors.
@@ -109,7 +116,8 @@ func (s *DirectDBImporter) CountDomains(ctx context.Context, tld string) (int64,
 }
 
 // VerifyHostImport counts, for tld, the staged hosts, links and addresses
-// and what the database holds of them. It reads and changes nothing. Call
+// and what the database holds of them, and names the addresses that differ.
+// It reads and changes nothing. Call
 // RefreshStatistics first after an import: see there.
 func (s *DirectDBImporter) VerifyHostImport(ctx context.Context, sqliteDB *sql.DB, tld string) (HostImportVerification, error) {
 	var v HostImportVerification
@@ -142,6 +150,7 @@ func (s *DirectDBImporter) VerifyHostImport(ctx context.Context, sqliteDB *sql.D
 	if err != nil {
 		return v, err
 	}
+	var stagedAddresses []stagedHostAddress
 	if addressed {
 		without, err := hasStaged(StagedHostsWithoutAddressesTable)
 		if err != nil {
@@ -151,12 +160,27 @@ func (s *DirectDBImporter) VerifyHostImport(ctx context.Context, sqliteDB *sql.D
 		if without {
 			kept = ` WHERE NOT EXISTS (SELECT 1 FROM ` + StagedHostsWithoutAddressesTable + ` x WHERE x.name = h.name AND TRIM(x.clid) = TRIM(h.clid))`
 		}
-		if err := staged(&v.StagedAddresses, "addresses", `
-			SELECT COUNT(*) FROM (
-				SELECT DISTINCT h.name, TRIM(h.clid), a.ip_address
-				FROM host_addresses a JOIN hosts h ON h.name = a.host_name`+kept+`)`); err != nil {
-			return v, err
+		rows, err := sqliteDB.QueryContext(ctx, `
+			SELECT DISTINCT h.name, TRIM(h.clid), a.ip_address
+			FROM host_addresses a JOIN hosts h ON h.name = a.host_name`+kept)
+		if err != nil {
+			return v, fmt.Errorf("VerifyHostImport: read staged addresses: %w", err)
 		}
+		for rows.Next() {
+			var name, clid, address sql.NullString
+			if err := rows.Scan(&name, &clid, &address); err != nil {
+				_ = rows.Close()
+				return v, fmt.Errorf("VerifyHostImport: read staged addresses: %w", err)
+			}
+			stagedAddresses = append(stagedAddresses, stagedHostAddress{Host: name.String, ClID: clid.String, Address: address.String})
+		}
+		if err := rows.Close(); err != nil {
+			return v, fmt.Errorf("VerifyHostImport: read staged addresses: %w", err)
+		}
+		if err := rows.Err(); err != nil {
+			return v, fmt.Errorf("VerifyHostImport: read staged addresses: %w", err)
+		}
+		v.StagedAddresses = int64(len(stagedAddresses))
 	}
 
 	// The hosts a domain of the TLD uses.
@@ -181,10 +205,60 @@ func (s *DirectDBImporter) VerifyHostImport(ctx context.Context, sqliteDB *sql.D
 		WHERE d.tld_name = ? AND h.cl_id <> d.cl_id`, tld); err != nil {
 		return v, err
 	}
-	if err := stored(&v.StoredAddresses, "addresses", `
-		SELECT COUNT(*) FROM host_addresses ha WHERE ha.host_ro_id IN (`+linked+`)`, tld); err != nil {
-		return v, err
+	var storedRows []struct {
+		Name, Address, Registrars string
 	}
+	if _, err := s.PG.QueryContext(ctx, &storedRows, `
+		SELECT h.name AS name, ha.address AS address, string_agg(h.cl_id, ' ' ORDER BY h.cl_id) AS registrars
+		FROM host_addresses ha JOIN hosts h ON h.ro_id = ha.host_ro_id
+		WHERE ha.host_ro_id IN (`+linked+`)
+		GROUP BY h.name, ha.address`, tld); err != nil {
+		return v, fmt.Errorf("VerifyHostImport: read stored addresses: %w", err)
+	}
+	storedAddresses := make([]storedHostAddress, 0, len(storedRows))
+	for _, r := range storedRows {
+		registrars := strings.Fields(r.Registrars)
+		v.StoredAddresses += int64(len(registrars))
+		storedAddresses = append(storedAddresses, storedHostAddress{Host: r.Name, Address: r.Address, Registrars: registrars})
+	}
+	diffs := diffHostAddresses(stagedAddresses, storedAddresses)
+	v.AddressDifferenceCount = int64(len(diffs))
+	if len(diffs) > MaxHostAddressDifferences {
+		diffs = diffs[:MaxHostAddressDifferences]
+	}
+	// Whether other TLDs use the hosts that hold more than was staged: that
+	// is where such an address most often comes from.
+	var extra []string
+	for _, d := range diffs {
+		if d.Stored > d.Staged {
+			extra = append(extra, d.Host)
+		}
+	}
+	if len(extra) > 0 {
+		var elsewhere []struct {
+			Name  string
+			Links int64
+		}
+		if _, err := s.PG.QueryContext(ctx, &elsewhere, `
+			SELECT lower(h.name) AS name, COUNT(*) AS links
+			FROM hosts h
+			JOIN domain_hosts x ON x.host_ro_id = h.ro_id
+			JOIN domains o ON o.ro_id = x.domain_ro_id
+			WHERE lower(h.name) IN (?) AND o.tld_name <> ? AND h.ro_id IN (`+linked+`)
+			GROUP BY lower(h.name)`, pg.In(extra), tld, tld); err != nil {
+			return v, fmt.Errorf("VerifyHostImport: count other TLDs' links to hosts with unstaged addresses: %w", err)
+		}
+		links := make(map[string]int64, len(elsewhere))
+		for _, e := range elsewhere {
+			links[e.Name] = e.Links
+		}
+		for i := range diffs {
+			if diffs[i].Stored > diffs[i].Staged {
+				diffs[i].OtherTLDLinks = links[diffs[i].Host]
+			}
+		}
+	}
+	v.AddressDifferences = diffs
 	// The name registered in the TLD that a host is at or below is its last
 	// label before the TLD, and the TLD.
 	if err := stored(&v.AddressesUnderAnothersDomain, "hosts with addresses under another registrar's domain", `
