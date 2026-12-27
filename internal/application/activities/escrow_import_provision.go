@@ -121,6 +121,34 @@ func depositURL(url string) string {
 	return "http://" + url
 }
 
+// depositEmail is the deposit's email for a registrar as the admin API
+// takes it: one address. Some registries put several in the one field
+// ("tld-adm@example.com, info@example.com"), which RFC 9022 does not allow
+// for and a registrar here cannot hold. The first is the one that is sent;
+// a registrar should not go unprovisioned over the others.
+func depositEmail(email string) string {
+	addresses := strings.FieldsFunc(email, func(r rune) bool {
+		return r == ',' || r == ';' || unicode.IsSpace(r)
+	})
+	if len(addresses) == 0 {
+		return ""
+	}
+	return addresses[0]
+}
+
+// refusalText is the admin API's refusal on one line. It joins the errors
+// behind a refusal with line breaks ("invalid registrar\ninvalid email"),
+// which a page shows as a space, so the reason reads as one run of words.
+func refusalText(answer []byte) string {
+	var parts []string
+	for _, line := range strings.Split(apiErrorText(answer), "\n") {
+		if line = strings.TrimSpace(line); line != "" {
+			parts = append(parts, line)
+		}
+	}
+	return strings.Join(parts, ": ")
+}
+
 // depositPostalInfo is the addresses the deposit holds for a registrar as
 // the admin API takes them: at most one of each type, "int" first, and only
 // those with a city and a country. An "int" address is ASCII by definition
@@ -177,7 +205,7 @@ func addressIsASCII(pi UnmappedRegistrarPostalInfo) bool {
 // refused. A note is for the operator; only a failure to reach the API or an
 // answer it should never give is an error.
 func provisionFromDirectory(client *http.Client, baseURL, token string, gurID int, email, voice, url string, postal []UnmappedRegistrarPostalInfo) (clid, note string, err error) {
-	body := provisionBody{GurID: gurID, Email: strings.TrimSpace(email), Voice: strings.TrimSpace(voice), URL: depositURL(url)}
+	body := provisionBody{GurID: gurID, Email: depositEmail(email), Voice: strings.TrimSpace(voice), URL: depositURL(url)}
 	n := 0
 	body.PostalInfo, n = depositPostalInfo(postal)
 	if body.Email == "" || n == 0 {
@@ -215,7 +243,7 @@ func provisionFromDirectory(client *http.Client, baseURL, token string, gurID in
 	case http.StatusConflict:
 		return "", fmt.Sprintf("not provisioned: IANA ID %d is reserved", gurID), nil
 	case http.StatusBadRequest:
-		return "", "not provisioned: the deposit's details for it were refused: " + apiErrorText(answer), nil
+		return "", "not provisioned: the deposit's details for it were refused: " + refusalText(answer), nil
 	default:
 		return "", "", fmt.Errorf("provision registrar with IANA ID %d: api status %d: %s", gurID, resp.StatusCode, apiErrorText(answer))
 	}

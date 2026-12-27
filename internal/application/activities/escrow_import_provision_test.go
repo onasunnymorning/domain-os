@@ -119,6 +119,30 @@ func TestProvisionFromDirectory(t *testing.T) {
 		})
 	}
 
+	t.Run("the first address is sent when the deposit's email holds several", func(t *testing.T) {
+		for in, want := range map[string]string{
+			"tld-adm@example.com, info@example.com": "tld-adm@example.com",
+			"tld-adm@example.com;info@example.com":  "tld-adm@example.com",
+			" tld-adm@example.com info@example.com": "tld-adm@example.com",
+			", info@example.com":                    "info@example.com",
+		} {
+			srv, got := provisionServer(t, http.StatusCreated, `{"ClID":"1234-example"}`)
+			clid, note, err := provisionFromDirectory(srv.Client(), srv.URL, "Bearer t", 1234, in, "", "", depositPostal)
+			require.NoError(t, err)
+			assert.Equal(t, "1234-example", clid)
+			assert.Empty(t, note)
+			assert.Equal(t, want, got.Email, in)
+		}
+	})
+
+	t.Run("a refusal is told on one line", func(t *testing.T) {
+		srv, _ := provisionServer(t, http.StatusBadRequest, `{"error":"invalid registrar\ninvalid email"}`)
+		clid, note, err := provisionFromDirectory(srv.Client(), srv.URL, "Bearer t", 1234, "abuse@example.com", "", "", depositPostal)
+		require.NoError(t, err)
+		assert.Empty(t, clid)
+		assert.Equal(t, "not provisioned: the deposit's details for it were refused: invalid registrar: invalid email", note)
+	})
+
 	t.Run("a deposit without an email or a usable address is not sent", func(t *testing.T) {
 		srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
 			t.Error("the admin API must not be called")
