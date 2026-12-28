@@ -2,7 +2,7 @@
  * One host: whose it is, how much uses it, and what the registry holds for
  * it (ADR 0034). A host object is one registrar's, so the page also says
  * what is known of its name across registrars. The domains that use it are
- * the domain list narrowed to its name; the first few are shown here.
+ * the domain list narrowed to its RoID; the first few are shown here.
  */
 
 "use client";
@@ -15,7 +15,7 @@ import { DataRefusal, EditorialTable, PageBar, type EditorialColumn } from "@/co
 import { DotText, dash, rowLink } from "@/components/editorial/listParts";
 import { CopyButton } from "@/components/ui/copy-button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { domainsOfNameHref, hostsOfNameHref } from "@/lib/hosts/listFilters";
+import { domainsOfHostHref, domainsOfNameHref, hostsOfNameHref } from "@/lib/hosts/listFilters";
 import { useDomains } from "@/lib/hooks/useDomains";
 import { useRegistrarFamilyOf } from "@/lib/hooks/useEPP";
 import { useHost, useHostName, useHostUsage } from "@/lib/hooks/useHosts";
@@ -196,10 +196,11 @@ function figure(n: number, usage: HostUsage) {
 function UsedBy({ host }: { host: HostDetail }) {
   const { data: usage, isLoading, error, refetch } = useHostUsage(host.RoID);
   const hasDomains = (usage?.Domains ?? 0) > 0;
-  // The domain list knows a nameserver by its name and a domain's hosts are
-  // its own registrar's, so name and registrar together are this host.
+  // By RoID the domain list keeps the domains of this host object and no
+  // other host of the name, whichever registrar sponsors them: a domain is
+  // not always its nameserver's registrar's.
   const { data: domains, isLoading: domainsLoading } = useDomains(
-    { nameserver: host.Name, clid_equals: host.ClID, pagesize: DOMAINS_SHOWN },
+    { nameserver: host.RoID, pagesize: DOMAINS_SHOWN },
     { enabled: hasDomains },
   );
   const rows = (domains?.Data ?? []) as DomainListItem[];
@@ -283,12 +284,8 @@ function UsedBy({ host }: { host: HostDetail }) {
                 empty="No domains found"
               />
               <p className="text-sm">
-                <Link href={`${domainsOfNameHref(host.Name)}&clid=${encodeURIComponent(host.ClID)}`} className={rowLink}>
-                  {usage.OtherRegistrarDomains > 0
-                    ? `See the domains ${host.ClID} sponsors in the domain list`
-                    : usage.Domains > rows.length
-                      ? `See all ${figure(usage.Domains, usage)} domains`
-                      : "Open in the domain list"}
+                <Link href={domainsOfHostHref(host.RoID)} className={rowLink}>
+                  {usage.Domains > rows.length ? `See all ${figure(usage.Domains, usage)} domains` : "Open in the domain list"}
                 </Link>
               </p>
             </div>

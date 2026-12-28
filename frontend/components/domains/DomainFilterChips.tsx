@@ -42,7 +42,7 @@ const row =
 /** What a typed filter takes, said under its field. */
 const HINTS: Record<string, string> = {
   contact: 'A contact ID, in any role.',
-  nameserver: 'A host name the domain is delegated to.',
+  nameserver: 'A host name the domain is delegated to, or one host’s RoID.',
   phase: 'The name of the phase the domain was registered in.',
 };
 

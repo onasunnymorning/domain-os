@@ -19,7 +19,7 @@ The domain list is what an administrator searches, and since ADR 0031 what they 
    | `status` | every EPP status listed (comma-separated), e.g. `clientHold,serverTransferProhibited` |
    | `lifecycle` | `expired`, `add_grace`, `renew_grace`, `auto_renew_grace`, `transfer_grace`, `redemption`, `pending_purge`, `pending_restore` (`entities.DomainLifecycles`), judged at the time of the request |
    | `contact_id` | the contact in any role (registrant, admin, tech, billing) |
-   | `nameserver` | delegated to this host name |
+   | `nameserver` | delegated to this host: a host name (every registrar's host of it) or a host ROID (that one host object) |
    | `no_nameservers` | no host attached |
    | `dnssec` | `signed` or `unsigned` (has DS records or not) |
    | `registration_phase` | registered in the phase of this name (ADR 0030) |

@@ -173,6 +173,17 @@ func withSearchTimeout(ctx context.Context, db *gorm.DB, timeout time.Duration, 
 	return err
 }
 
+// hostRoidNumber reads v as a host ROID. No host name is one: a ROID holds
+// an underscore, which no host name does.
+func hostRoidNumber(v string) (int64, bool) {
+	roid := entities.RoidType(strings.TrimSpace(v))
+	if roid.Validate() != nil || roid.ObjectIdentifier() != entities.HOST_ROID_ID {
+		return 0, false
+	}
+	n, err := roid.Int64()
+	return n, err == nil
+}
+
 // domainRoidBound reads a ROID range bound: a domain ROID, or its number.
 func domainRoidBound(v string) (int64, error) {
 	if n, err := strconv.ParseInt(v, 10, 64); err == nil {
@@ -257,8 +268,14 @@ func setDomainFilters(q *gorm.DB, filter queries.ListDomainsFilter, now time.Tim
 		q = q.Where("(registrant_id = ? OR admin_id = ? OR tech_id = ? OR billing_id = ?)", id, id, id, id)
 	}
 	if filter.Nameserver != "" {
-		q = q.Where(`domains.ro_id IN (SELECT dh.domain_ro_id FROM domain_hosts dh
-			JOIN hosts h ON h.ro_id = dh.host_ro_id WHERE h.name = ?)`, strings.ToLower(strings.TrimSuffix(filter.Nameserver, ".")))
+		// A host ROID is one host object, whoever sponsors the domains
+		// that use it; a name is every registrar's host of that name.
+		if roid, ok := hostRoidNumber(filter.Nameserver); ok {
+			q = q.Where("domains.ro_id IN (SELECT dh.domain_ro_id FROM domain_hosts dh WHERE dh.host_ro_id = ?)", roid)
+		} else {
+			q = q.Where(`domains.ro_id IN (SELECT dh.domain_ro_id FROM domain_hosts dh
+				JOIN hosts h ON h.ro_id = dh.host_ro_id WHERE h.name = ?)`, strings.ToLower(strings.TrimSuffix(filter.Nameserver, ".")))
+		}
 	}
 	if filter.NoNameservers {
 		q = q.Where("NOT EXISTS (SELECT 1 FROM domain_hosts dh WHERE dh.domain_ro_id = domains.ro_id)")
