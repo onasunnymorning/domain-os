@@ -135,7 +135,9 @@ type HostNameUsage struct {
 	// Domains is how many nameserver links those hosts have together. A
 	// domain is linked to a name once, so it is how many domains use it.
 	Domains int64 `json:"Domains"`
-	// CountedAt is when these figures were last found to have changed.
+	// CountedAt is when the name was last counted. The stored time is when
+	// its figures last changed; the service reports the last complete pass
+	// when that is later.
 	CountedAt time.Time `json:"CountedAt"`
 }
 

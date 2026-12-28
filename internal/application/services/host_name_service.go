@@ -52,12 +52,34 @@ func (s *HostNameService) ListHostNames(ctx context.Context, filter queries.List
 	if err != nil {
 		return nil, err
 	}
+	for _, n := range names {
+		countedBy(n, counted)
+	}
 	return &queries.HostNamePage{Names: names, Cursor: next, Counted: counted}, nil
 }
 
 // GetHostName reads the figures kept for one name.
 func (s *HostNameService) GetHostName(ctx context.Context, name string) (*entities.HostNameUsage, error) {
-	return s.names.GetHostName(ctx, name)
+	usage, err := s.names.GetHostName(ctx, name)
+	if err != nil {
+		return nil, err
+	}
+	counted, err := s.names.LastHostNameCount(ctx)
+	if err != nil {
+		return nil, err
+	}
+	countedBy(usage, counted)
+	return usage, nil
+}
+
+// countedBy sets when a name's figures were last counted. The count writes
+// a row only when its figures change, so the row's own time is when they
+// last changed; a complete pass since then counted the name again and
+// found them the same.
+func countedBy(usage *entities.HostNameUsage, last *entities.HostNameCount) {
+	if last != nil && last.CompletedAt.After(usage.CountedAt) {
+		usage.CountedAt = last.CompletedAt
+	}
 }
 
 // CountAll counts every host name, a range at a time with a pause between,

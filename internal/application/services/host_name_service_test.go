@@ -21,6 +21,8 @@ type fakeHostNames struct {
 	asked    []string
 	recorded *entities.HostNameCount
 	last     *entities.HostNameCount
+	// one is the name GetHostName finds, when set.
+	one *entities.HostNameUsage
 }
 
 func (f *fakeHostNames) ListHostNames(context.Context, queries.ListHostNamesFilter, int, string) ([]*entities.HostNameUsage, string, error) {
@@ -28,6 +30,10 @@ func (f *fakeHostNames) ListHostNames(context.Context, queries.ListHostNamesFilt
 }
 
 func (f *fakeHostNames) GetHostName(context.Context, string) (*entities.HostNameUsage, error) {
+	if f.one != nil {
+		kept := *f.one
+		return &kept, nil
+	}
 	return nil, entities.ErrHostNameNotCounted
 }
 
@@ -119,8 +125,33 @@ func TestHostNameServiceListSaysWhenTheFiguresWereCounted(t *testing.T) {
 	require.Len(t, page.Names, 1)
 	assert.Equal(t, "next", page.Cursor)
 	assert.Equal(t, last, page.Counted)
+	assert.Equal(t, last.CompletedAt, page.Names[0].CountedAt, "a pass since the figures last changed counted the name again")
 
 	page, err = newTestHostNameService(&fakeHostNames{}).ListHostNames(context.Background(), queries.ListHostNamesFilter{}, 25, "")
 	require.NoError(t, err)
 	assert.Nil(t, page.Counted, "no pass has finished")
+}
+
+func TestHostNameServiceGetSaysWhenTheNameWasLastCounted(t *testing.T) {
+	changed := time.Date(2026, 8, 1, 7, 0, 0, 0, time.UTC)
+	pass := time.Date(2026, 12, 28, 7, 4, 0, 0, time.UTC)
+	kept := &entities.HostNameUsage{Name: "ns1.example.com", Hosts: 2, Domains: 9, CountedAt: changed}
+
+	// Unchanged since August, counted again by last night's pass.
+	got, err := newTestHostNameService(&fakeHostNames{one: kept, last: &entities.HostNameCount{CompletedAt: pass}}).GetHostName(context.Background(), "ns1.example.com")
+	require.NoError(t, err)
+	assert.Equal(t, pass, got.CountedAt)
+
+	// Written by a pass still running: its own time is the later one.
+	got, err = newTestHostNameService(&fakeHostNames{one: kept, last: &entities.HostNameCount{CompletedAt: changed.Add(-24 * time.Hour)}}).GetHostName(context.Background(), "ns1.example.com")
+	require.NoError(t, err)
+	assert.Equal(t, changed, got.CountedAt)
+
+	// No pass has finished.
+	got, err = newTestHostNameService(&fakeHostNames{one: kept}).GetHostName(context.Background(), "ns1.example.com")
+	require.NoError(t, err)
+	assert.Equal(t, changed, got.CountedAt)
+
+	_, err = newTestHostNameService(&fakeHostNames{}).GetHostName(context.Background(), "nowhere.example")
+	assert.ErrorIs(t, err, entities.ErrHostNameNotCounted)
 }
