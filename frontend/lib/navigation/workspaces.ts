@@ -21,6 +21,7 @@ import type { LucideIcon } from 'lucide-react';
 import {
   Building2,
   Clock,
+  Contact,
   FileSearch,
   FileText,
   FlaskConical,
@@ -96,6 +97,7 @@ export const WORKSPACES: Workspace[] = [
         alsoActiveFor: /^\/(registrar-families|new-registrar-family)(\/|$)/,
       },
       { name: 'Domains', href: '/domains', icon: Server },
+      { name: 'Contacts', href: '/contacts', icon: Contact },
       { name: 'EPP', href: '/epp', icon: Plug },
       { name: 'Lifecycle Policies', href: '/lifecycle-policies', icon: Clock },
       { name: 'Reference Data', href: '/reference', icon: Library },

@@ -57,6 +57,7 @@ describe('WORKSPACES', () => {
       '/tlds',
       '/registrars',
       '/domains',
+      '/contacts',
       '/epp',
       '/lifecycle-policies',
       '/reference',

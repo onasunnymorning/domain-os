@@ -4,10 +4,11 @@ import { keepPreviousData, useMutation, useQuery, useQueries, useQueryClient } f
 import { createDomain, getDomains, getDomainCount, getDomainByName, getDomainDNS, updateDomain, setDropCatch, unsetDropCatch, getQuote, getDomainEvents } from "@/lib/api/domains";
 import { DomainListParams, DomainCreateRequest, QuoteRequest } from "@/lib/types/domain";
 
-export function useDomains(params?: DomainListParams, options?: { keepPrevious?: boolean }) {
+export function useDomains(params?: DomainListParams, options?: { keepPrevious?: boolean; enabled?: boolean }) {
   return useQuery({
     queryKey: ["domains", params],
     queryFn: () => getDomains(params),
+    enabled: options?.enabled ?? true,
     // A paged list keeps the page on screen until the next one arrives.
     placeholderData: options?.keepPrevious ? keepPreviousData : undefined,
   });

@@ -536,19 +536,19 @@ export default function DomainDetailPage() {
               <div className="grid grid-cols-2 gap-4">
                 <div>
                   <div className="text-xs text-muted-foreground">Registrant</div>
-                  <div className="font-medium"><Badge variant="outline">{domain.RegistrantID || '-'}</Badge></div>
+                  <div className="font-medium"><ContactHandle id={domain.RegistrantID} /></div>
                 </div>
                 <div>
                   <div className="text-xs text-muted-foreground">Admin</div>
-                  <div className="font-medium"><Badge variant="outline">{domain.AdminID || '-'}</Badge></div>
+                  <div className="font-medium"><ContactHandle id={domain.AdminID} /></div>
                 </div>
                 <div>
                   <div className="text-xs text-muted-foreground">Tech</div>
-                  <div className="font-medium"><Badge variant="outline">{domain.TechID || '-'}</Badge></div>
+                  <div className="font-medium"><ContactHandle id={domain.TechID} /></div>
                 </div>
                 <div>
                   <div className="text-xs text-muted-foreground">Billing</div>
-                  <div className="font-medium"><Badge variant="outline">{domain.BillingID || '-'}</Badge></div>
+                  <div className="font-medium"><ContactHandle id={domain.BillingID} /></div>
                 </div>
               </div>
             </CardContent>
@@ -604,5 +604,15 @@ export default function DomainDetailPage() {
 
       </div>
     </DashboardLayout>
+  );
+}
+
+/** A contact a domain names, linked to that contact's page. */
+function ContactHandle({ id }: { id?: string }) {
+  if (!id) return <Badge variant="outline">-</Badge>;
+  return (
+    <Link href={`/contacts/${encodeURIComponent(id)}`} title={`View contact ${id}`}>
+      <Badge variant="outline" className="hover:border-primary hover:text-primary">{id}</Badge>
+    </Link>
   );
 }
