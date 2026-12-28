@@ -16,6 +16,7 @@ import { DashboardLayout } from "@/components/layout/DashboardLayout";
 import {
   DataRefusal,
   EditorialTable,
+  ExportButton,
   FilterBar,
   InlineSearch,
   InlineSelect,
@@ -46,6 +47,7 @@ import {
   searchTooShort,
   type ContactFilters,
 } from "@/lib/contacts/listFilters";
+import { countryOptions } from "@/lib/contacts/countries";
 import { useContactCount, useContacts } from "@/lib/hooks/useContacts";
 import { useDebounce } from "@/lib/hooks/useDebounce";
 import { useRegistrars } from "@/lib/hooks/useRegistrars";
@@ -92,6 +94,7 @@ function ContactsPageInner() {
 
   // What is asked of the API waits for typing to pause.
   const asked = useDebounce(f, 300);
+  const countryChoices = useMemo(() => [{ value: ALL, label: "All" }, ...countryOptions(f.country)], [f.country]);
   const listParams = useMemo(() => contactListParams(asked), [asked]);
   const countParams = useMemo(() => contactCountParams(asked), [asked]);
 
@@ -215,7 +218,7 @@ function ContactsPageInner() {
     {
       id: "created",
       header: "Created",
-      from: "lg",
+      from: "xl",
       className: "whitespace-nowrap text-muted-foreground",
       cell: (c) => <span title={c.CrDate}>{ago(c.CrDate)}</span>,
     },
@@ -272,13 +275,14 @@ function ContactsPageInner() {
             searchable
           />
           <InlineSelect label="Age" prefix="Age:" value={f.age} options={[{ value: ALL, label: "Any" }, ...AGE_OPTIONS]} onChange={(age) => set({ age })} />
-          {f.country && (
-            <button type="button" onClick={() => set({ country: "" })} className={textAction} title="Show every country">
-              Country: <span className="font-mono text-mono-md">{f.country}</span>
-              <X aria-hidden="true" className="size-3.5" />
-              <span className="sr-only">Clear country</span>
-            </button>
-          )}
+          <InlineSelect
+            label="Country"
+            prefix="Country:"
+            value={f.country || ALL}
+            options={countryChoices}
+            onChange={(country) => set({ country: country === ALL ? "" : country })}
+            searchable
+          />
           {filtered && (
             <button type="button" onClick={reset} className={cn(textAction, "text-muted-foreground")}>
               <X aria-hidden="true" className="size-3.5" />
@@ -288,6 +292,7 @@ function ContactsPageInner() {
           <span className="ml-auto flex flex-wrap items-center gap-x-6 gap-y-3">
             <InlineSelect label="Sort" prefix="Sort:" value={f.sort} options={SORT_OPTIONS} onChange={(sort) => set({ sort })} />
             {query && <PinViewButton href={`${pathname}?${query}`} label={`Contacts · ${filterSummary(f)}`} />}
+            <ExportButton list="contacts" params={() => ({ ...contactListParams(f) })} disabled={rows.length === 0 || tooShort} />
           </span>
           {tooShort && (
             <p role="status" className="basis-full text-xs text-muted-foreground">

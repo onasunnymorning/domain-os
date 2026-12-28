@@ -36,6 +36,7 @@ func NewExportActivities(gormDB *gorm.DB, repositoryID entities.RepositoryID) *E
 	return &ExportActivities{svc: services.NewExportService(postgres.NewExportRepository(gormDB), []interfaces.ExportSource{
 		services.NewDomainExportSource(postgres.NewDomainRepository(gormDB, repositoryID), nil),
 		services.NewRegistrarExportSource(postgres.NewGormRegistrarRepository(gormDB)),
+		services.NewContactExportSource(postgres.NewContactRepository(gormDB, repositoryID)),
 	})}
 }
 

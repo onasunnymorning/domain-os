@@ -53,6 +53,8 @@ The stored `linked` status is not kept up to date. EPP works it out on each `inf
 
 10. **Indexes are built at startup, without blocking**, by the pass that builds the domain list's (`ensureDomainSearchIndexes`, under its advisory lock): the trigram index of decision 3, `(cl_id, ro_id)` so that a registrar's contacts are paged from the index, and `created_at`. Expand-only (ADR 0010).
 
+11. **The list can be exported** (ADR 0031). `POST /contacts/exports` takes the list's parameters, and `ContactExportSource` reads its pages through `ListContacts`, so a file holds the rows of decision 9 and nothing more: no authorisation code, no postal detail. Its first line names the filters, from `ListContactsFilter.Describe()`.
+
 ## Consequences
 
 - A text search cannot be limited to one column. Searching for `example.com` finds it in an email and in an organisation's name alike.
@@ -60,6 +62,7 @@ The stored `linked` status is not kept up to date. EPP works it out on each `inf
 - The trigram index needs `pg_trgm`, as the domain list's does. Without it `q` is a scan, cut off by the time limit on a large table.
 - A contact created a moment ago is unused until its domain is. A page that lists unused contacts to clean up should leave out the newest, with `created_before`.
 - Unused says nothing uses the contact now. It does not say the contact may be deleted: a status may forbid it.
+- An export of a filter that the time limit cuts off fails the same way the list does, on the page it stopped at; the background export resumes from its last part on a retry (ADR 0031).
 - The estimate moves with the table's statistics. Two counts of the same filter can differ after an `ANALYZE`.
 
 ## What a new filter needs

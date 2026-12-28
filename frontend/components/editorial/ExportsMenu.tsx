@@ -9,7 +9,7 @@ import { useExports } from "@/lib/hooks/useListExport";
 import { cn } from "@/lib/utils";
 import { textAction } from "./listParts";
 
-const LIST_NAMES: Record<string, string> = { domains: "Domains", registrars: "Registrars" };
+const LIST_NAMES: Record<string, string> = { domains: "Domains", registrars: "Registrars", contacts: "Contacts" };
 
 const rows = (n: number) => `${n.toLocaleString("en-US")} ${n === 1 ? "row" : "rows"}`;
 

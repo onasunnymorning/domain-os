@@ -28,6 +28,7 @@ func NewExportController(e *gin.Engine, svc interfaces.ExportService, handler gi
 	ctrl := &ExportController{svc: svc}
 	e.POST("/domains/exports", handler, ctrl.ExportDomains)
 	e.POST("/registrars/exports", handler, ctrl.ExportRegistrars)
+	e.POST("/contacts/exports", handler, ctrl.ExportContacts)
 	g := e.Group("/exports", handler)
 	{
 		g.GET("", ctrl.List)
@@ -51,10 +52,12 @@ func exportError(ctx *gin.Context, err error) {
 		ctx.JSON(http.StatusConflict, gin.H{"error": err.Error()})
 	case errors.Is(err, entities.ErrExportExpired):
 		ctx.JSON(http.StatusGone, gin.H{"error": err.Error()})
-	case errors.Is(err, entities.ErrExportNotStarted), errors.Is(err, entities.ErrDomainSearchTimeout):
+	case errors.Is(err, entities.ErrExportNotStarted), errors.Is(err, entities.ErrDomainSearchTimeout),
+		errors.Is(err, entities.ErrContactSearchTimeout):
 		ctx.JSON(http.StatusServiceUnavailable, gin.H{"error": err.Error()})
 	case errors.Is(err, entities.ErrExportKindUnknown), errors.Is(err, entities.ErrExportInvalid),
-		errors.Is(err, entities.ErrInvalidRoid), errors.Is(err, entities.ErrInvalidDomainFilter):
+		errors.Is(err, entities.ErrInvalidRoid), errors.Is(err, entities.ErrInvalidDomainFilter),
+		errors.Is(err, entities.ErrInvalidContactFilter):
 		ctx.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 	default:
 		ctx.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
@@ -106,6 +109,26 @@ func (ctrl *ExportController) ExportDomains(ctx *gin.Context) {
 		return
 	}
 	ctrl.request(ctx, entities.ExportKindDomains, *filter)
+}
+
+// ExportContacts godoc
+// @Summary Export the contacts a filter matches as CSV
+// @Description Exports the contacts list (ADR 0031, ADR 0033) with the filter parameters of GET /contacts. A row is what the list shows: no authorisation code and no postal detail. The response is the CSV (200) up to the cutoff, and the record of a background export (202) above it; see POST /domains/exports.
+// @Tags Exports
+// @Produce text/csv
+// @Produce json
+// @Success 200 {file} binary
+// @Success 202 {object} entities.Export
+// @Failure 400 {object} map[string]string
+// @Failure 503 {object} map[string]string
+// @Router /contacts/exports [post]
+func (ctrl *ExportController) ExportContacts(ctx *gin.Context) {
+	filter, err := getContactListFilterFromContext(ctx)
+	if err != nil {
+		contactSearchError(ctx, err)
+		return
+	}
+	ctrl.request(ctx, entities.ExportKindContacts, filter)
 }
 
 // ExportRegistrars godoc

@@ -1,11 +1,17 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import type { ReactElement, ReactNode } from 'react';
+import { render as rtlRender, screen, fireEvent, waitFor } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import ContactsPage from '../page';
 import * as contactHooks from '@/lib/hooks/useContacts';
 import * as registrarHooks from '@/lib/hooks/useRegistrars';
 
 vi.mock('@/lib/hooks/useContacts');
 vi.mock('@/lib/hooks/useRegistrars');
+vi.mock('@/lib/hooks/useListExport', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/hooks/useListExport')>();
+  return { ...actual, useExports: () => ({ data: { Data: [] }, isLoading: false, error: null }) };
+});
 vi.mock('@/components/layout/DashboardLayout', () => ({
   DashboardLayout: ({ children }: { children: React.ReactNode }) => <div data-testid="layout">{children}</div>,
 }));
@@ -13,6 +19,14 @@ vi.mock('@/components/layout/DashboardLayout', () => ({
 const mockReplace = vi.fn();
 const mockPush = vi.fn();
 let search = '';
+
+// The Export button keeps its own state in the query client.
+function render(ui: ReactElement) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+  return rtlRender(ui, {
+    wrapper: ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>,
+  });
+}
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ replace: mockReplace, push: mockPush }),
   usePathname: () => '/contacts',
@@ -83,8 +97,31 @@ describe('ContactsPage', () => {
     fireEvent.click(screen.getByRole('button', { name: 'MX' }));
     await waitFor(() => expect(lastParams.country_equals).toBe('MX'));
     await waitFor(() => expect(mockReplace).toHaveBeenLastCalledWith('/contacts?country=MX', { scroll: false }));
-    fireEvent.click(screen.getByRole('button', { name: /Clear country/ }));
+    // The selector shows the country in force, and "All" clears it.
+    fireEvent.click(screen.getByRole('button', { name: /Country/ }));
+    fireEvent.click(await screen.findByRole('option', { name: /^All/ }));
     await waitFor(() => expect(lastParams.country_equals).toBeUndefined());
+  });
+
+  it('exports the contacts the filters match, in the order shown', async () => {
+    search = 'usage=unused&age=90&country=MX';
+    const exportsApi = await import('@/lib/api/exports');
+    const request = vi.spyOn(exportsApi, 'requestExport').mockResolvedValue({ file: new Blob(['Contact ID\n']) });
+    vi.spyOn(exportsApi, 'saveFile').mockImplementation(() => {});
+    render(<ContactsPage />);
+    fireEvent.click(screen.getByRole('button', { name: 'Export CSV' }));
+    await waitFor(() => expect(request).toHaveBeenCalled());
+    const [list, params] = request.mock.calls[0];
+    expect(list).toBe('contacts');
+    expect(params).toMatchObject({ usage: 'unused', country_equals: 'MX', sort_order: 'desc' });
+    expect(String(params.created_before)).toMatch(/T00:00:00Z$/);
+  });
+
+  it('narrows to a country chosen by name', async () => {
+    render(<ContactsPage />);
+    fireEvent.click(screen.getByRole('button', { name: /Country/ }));
+    fireEvent.click(await screen.findByRole('option', { name: /Germany/ }));
+    await waitFor(() => expect(lastParams.country_equals).toBe('DE'));
   });
 
   it('shows an estimated count as about, and a cut-off one as more than', () => {
