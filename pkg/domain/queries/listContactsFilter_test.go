@@ -1,6 +1,12 @@
 package queries
 
-import "testing"
+import (
+	"errors"
+	"testing"
+	"time"
+
+	"github.com/onasunnymorning/domain-os/pkg/domain/entities"
+)
 
 func TestContactsToQueryParams(t *testing.T) {
 	tests := []struct {
@@ -28,18 +34,18 @@ func TestContactsToQueryParams(t *testing.T) {
 			expected: "&roid_less_than=456",
 		},
 		{
-			name: "only IdLike",
+			name: "only IDEquals",
 			filter: ListContactsFilter{
-				IdLike: "idValue",
+				IDEquals: "idValue",
 			},
-			expected: "&id_like=idValue",
+			expected: "&id_equals=idValue",
 		},
 		{
-			name: "only EmailLike",
+			name: "only Search",
 			filter: ListContactsFilter{
-				EmailLike: "email@example.com",
+				Search: "email@example.com",
 			},
-			expected: "&email_like=email@example.com",
+			expected: "&q=email%40example.com",
 		},
 		{
 			name: "only ClidEquals",
@@ -53,11 +59,16 @@ func TestContactsToQueryParams(t *testing.T) {
 			filter: ListContactsFilter{
 				RoidGreaterThan: "123",
 				RoidLessThan:    "456",
-				IdLike:          "idValue",
-				EmailLike:       "email@example.com",
+				Search:          "jane doe",
+				IDEquals:        "idValue",
 				ClidEquals:      "clidVal",
+				CountryEquals:   "MX",
+				Statuses:        []string{"ok", "serverDeleteProhibited"},
+				Usage:           entities.ContactUsageUnused,
+				CreatedBefore:   time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC),
+				SortOrder:       "desc",
 			},
-			expected: "&roid_greater_than=123&roid_less_than=456&id_like=idValue&email_like=email@example.com&clid_equals=clidVal",
+			expected: "&roid_greater_than=123&roid_less_than=456&q=jane+doe&id_equals=idValue&clid_equals=clidVal&country_equals=MX&status=ok%2CserverDeleteProhibited&usage=unused&created_before=2026-12-01T00%3A00%3A00Z&sort_order=desc",
 		},
 	}
 
@@ -68,5 +79,45 @@ func TestContactsToQueryParams(t *testing.T) {
 				t.Errorf("ToQueryParams() = %q, want %q", got, tt.expected)
 			}
 		})
+	}
+}
+
+func TestContactsFilterValidate(t *testing.T) {
+	valid := []ListContactsFilter{
+		{},
+		{Search: "abc"},
+		{Search: "  jané  "},
+		{CountryEquals: "mx"},
+		{Statuses: []string{"ok", "clientUpdateProhibited"}},
+		{Usage: entities.ContactUsageUnused},
+		{SortOrder: "desc"},
+	}
+	for _, f := range valid {
+		if err := f.Validate(); err != nil {
+			t.Errorf("Validate(%+v) = %v, want nil", f, err)
+		}
+	}
+	invalid := map[string]ListContactsFilter{
+		"a search too short to use the index": {Search: "ab"},
+		"a search of spaces":                  {Search: " a  "},
+		"an unknown country":                  {CountryEquals: "XX"},
+		"an unknown status":                   {Statuses: []string{"clientHold"}},
+		"linked, which is not stored":         {Statuses: []string{"linked"}},
+		"an unknown usage":                    {Usage: "orphaned"},
+		"an unknown order":                    {SortOrder: "newest"},
+	}
+	for name, f := range invalid {
+		if err := f.Validate(); !errors.Is(err, entities.ErrInvalidContactFilter) {
+			t.Errorf("%s: Validate() = %v, want ErrInvalidContactFilter", name, err)
+		}
+	}
+}
+
+func TestContactsFilterIsEmpty(t *testing.T) {
+	if !(ListContactsFilter{SortOrder: "desc"}).IsEmpty() {
+		t.Error("an order alone is not a criterion")
+	}
+	if (ListContactsFilter{Usage: entities.ContactUsageUnused}).IsEmpty() {
+		t.Error("a usage is a criterion")
 	}
 }

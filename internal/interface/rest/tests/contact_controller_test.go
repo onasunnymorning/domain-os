@@ -90,6 +90,66 @@ var _ = Describe("ContactController", Ordered, func() {
 		Expect(updatedContact.Email).To(Equal(updatedContactPayload.Email))
 	})
 
+	It("should list a registrar's contacts without their authorisation code", func() {
+		resp := api.GET("/contacts?clid_equals=" + registrarClid + "&q=MIKE@doe")
+		Expect(resp.Code).To(Equal(http.StatusOK))
+		Expect(resp.Body.String()).NotTo(ContainSubstring(testContact.AuthInfo))
+
+		var list struct {
+			Data []entities.ContactListItem
+		}
+		Expect(DecodeJSON(resp, &list)).To(Succeed())
+		Expect(list.Data).To(HaveLen(1))
+		Expect(list.Data[0].ID.String()).To(Equal(testContact.ID))
+		Expect(list.Data[0].Name).To(Equal("my pinfo"))
+		Expect(list.Data[0].CC).To(Equal("MX"))
+		Expect(list.Data[0].ClID.String()).To(Equal(registrarClid))
+		Expect(list.Data[0].Used).To(BeFalse())
+	})
+
+	It("should find the contact among the unused ones and not among the used", func() {
+		resp := api.GET("/contacts?clid_equals=" + registrarClid + "&usage=unused&sort_order=desc")
+		Expect(resp.Code).To(Equal(http.StatusOK))
+		Expect(resp.Body.String()).To(ContainSubstring(testContact.ID))
+
+		resp = api.GET("/contacts?clid_equals=" + registrarClid + "&usage=used")
+		Expect(resp.Code).To(Equal(http.StatusOK))
+		Expect(resp.Body.String()).NotTo(ContainSubstring(testContact.ID))
+	})
+
+	It("should count the contacts a filter matches", func() {
+		resp := api.GET("/contacts/count?clid_equals=" + registrarClid + "&country_equals=mx&status=ok")
+		Expect(resp.Code).To(Equal(http.StatusOK))
+		var count struct {
+			Count      int64
+			Capped     bool
+			Estimated  bool
+			ObjectType string
+		}
+		Expect(DecodeJSON(resp, &count)).To(Succeed())
+		Expect(count.Count).To(BeEquivalentTo(1))
+		Expect(count.Capped).To(BeFalse())
+		Expect(count.Estimated).To(BeFalse())
+		Expect(count.ObjectType).To(Equal("Contact"))
+	})
+
+	It("should refuse a filter the list cannot take", func() {
+		for _, query := range []string{"q=ab", "usage=orphaned", "status=linked", "country_equals=XX", "sort_order=up", "created_after=yesterday", "roid_greater_than=1_DOM-APEX"} {
+			Expect(api.GET("/contacts?" + query).Code).To(Equal(http.StatusBadRequest), query)
+			Expect(api.GET("/contacts/count?" + query).Code).To(Equal(http.StatusBadRequest), query)
+		}
+	})
+
+	It("should say where a contact is used", func() {
+		resp := api.GET(fmt.Sprintf("/contacts/%s/usage", testContact.ID))
+		Expect(resp.Code).To(Equal(http.StatusOK))
+		var usage entities.ContactUsage
+		Expect(DecodeJSON(resp, &usage)).To(Succeed())
+		Expect(usage).To(Equal(entities.ContactUsage{ContactID: entities.ClIDType(testContact.ID), ClID: entities.ClIDType(registrarClid)}))
+
+		Expect(api.GET("/contacts/nonexistent/usage").Code).To(Equal(http.StatusNotFound))
+	})
+
 	It("should delete a contact by ID", func() {
 		resp := api.DELETE(fmt.Sprintf("/contacts/%s", testContact.ID))
 		Expect(resp.Code).To(Equal(http.StatusNoContent))

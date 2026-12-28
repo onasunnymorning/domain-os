@@ -13,8 +13,20 @@ type ContactRepository interface {
 	GetContactByID(ctx context.Context, id string) (*entities.Contact, error)
 	UpdateContact(ctx context.Context, c *entities.Contact) (*entities.Contact, error)
 	DeleteContactByID(ctx context.Context, id string) error
-	ListContacts(ctx context.Context, params queries.ListItemsQuery) ([]*entities.Contact, string, error)
-	Count(ctx context.Context, filter queries.ListContactsFilter) (int64, error)
+	// ListContacts reads one page of the contacts params.Filter (a
+	// queries.ListContactsFilter) matches, by ROID, and the cursor of the
+	// next page if there is one. A filter the list cannot take is
+	// entities.ErrInvalidContactFilter; a search stopped by its time limit
+	// is entities.ErrContactSearchTimeout.
+	ListContacts(ctx context.Context, params queries.ListItemsQuery) ([]*entities.ContactListItem, string, error)
+	// CountMatching counts the contacts a filter matches as far as it is
+	// worth counting: exactly up to entities.ContactCountCap, and past
+	// that an estimate, or the cap.
+	CountMatching(ctx context.Context, filter queries.ListContactsFilter) (queries.ContactCount, error)
+	// ContactUsage says where the contact is used: the domains that name
+	// it, by role, and the open launch applications. A contact that does
+	// not exist is entities.ErrContactNotFound.
+	ContactUsage(ctx context.Context, id string) (*entities.ContactUsage, error)
 	BulkCreate(ctx context.Context, contacts []*entities.Contact) error
 	// UpdateContactIfUnchanged saves the contact if the stored contact is
 	// still as it was read (c.UpdatedAt): otherwise it is

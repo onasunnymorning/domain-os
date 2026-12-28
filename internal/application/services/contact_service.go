@@ -171,12 +171,20 @@ func publishContactEvent(
 	}
 }
 
-func (s *ContactService) ListContacts(ctx context.Context, params queries.ListItemsQuery) ([]*entities.Contact, string, error) {
+// ListContacts reads one page of the contacts list.
+func (s *ContactService) ListContacts(ctx context.Context, params queries.ListItemsQuery) ([]*entities.ContactListItem, string, error) {
 	return s.contactRepository.ListContacts(ctx, params)
 }
 
-func (s *ContactService) Count(ctx context.Context, filter queries.ListContactsFilter) (int64, error) {
-	return s.contactRepository.Count(ctx, filter)
+// CountMatching counts the contacts a filter matches, as far as it is
+// worth counting.
+func (s *ContactService) CountMatching(ctx context.Context, filter queries.ListContactsFilter) (queries.ContactCount, error) {
+	return s.contactRepository.CountMatching(ctx, filter)
+}
+
+// ContactUsage says where a contact is used.
+func (s *ContactService) ContactUsage(ctx context.Context, id string) (*entities.ContactUsage, error) {
+	return s.contactRepository.ContactUsage(ctx, id)
 }
 
 // contactFromCreateContactCommand creates a new contact from a CreateContactCommand and validates if it results in a valid contact

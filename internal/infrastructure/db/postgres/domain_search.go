@@ -62,9 +62,13 @@ var domainSortColumns = map[entities.DomainSort]string{
 // bound, so the planner can match it to idx_domains_idn.
 const domainIDNPredicate = "name LIKE 'xn--%'"
 
+// searchIndex is an index a list's search needs, and the statement that
+// builds it without blocking writes.
+type searchIndex struct{ name, create string }
+
 // domainSearchIndexes serve the list's filters and orders. They are built
 // CONCURRENTLY: the domains table takes writes while they build.
-var domainSearchIndexes = []struct{ name, create string }{
+var domainSearchIndexes = []searchIndex{
 	// name_like: a trigram index answers ILIKE '%text%' from three
 	// characters up without reading the table.
 	{"idx_domains_name_trgm", "CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_domains_name_trgm ON domains USING gin (name gin_trgm_ops)"},
@@ -114,9 +118,11 @@ func buildDomainSearchIndexes(db *gorm.DB) {
 	trigrams := true
 	if err := db.Exec("CREATE EXTENSION IF NOT EXISTS pg_trgm").Error; err != nil {
 		trigrams = false
-		log.Printf("Warning: pg_trgm is not available, so the domain name search has no index: %v", err)
+		log.Printf("Warning: pg_trgm is not available, so searching domains by name and contacts by text has no index: %v", err)
 	}
-	for _, idx := range domainSearchIndexes {
+	// The contacts list's indexes (contact_search.go) are built the same
+	// way, under the same lock.
+	for _, idx := range append(append([]searchIndex{}, domainSearchIndexes...), contactSearchIndexes...) {
 		if !trigrams && strings.Contains(idx.create, "gin_trgm_ops") {
 			continue
 		}
@@ -137,9 +143,15 @@ func buildDomainSearchIndexes(db *gorm.DB) {
 
 // withDomainSearchTimeout runs fn with a statement timeout, so a search
 // that cannot use an index is stopped and answered with
-// entities.ErrDomainSearchTimeout instead of running on. Inside a caller's
-// transaction the timeout is left alone: it would outlive the search.
+// entities.ErrDomainSearchTimeout instead of running on.
 func withDomainSearchTimeout(ctx context.Context, db *gorm.DB, timeout time.Duration, fn func(tx *gorm.DB) error) error {
+	return withSearchTimeout(ctx, db, timeout, entities.ErrDomainSearchTimeout, fn)
+}
+
+// withSearchTimeout runs fn with a statement timeout and answers a search
+// stopped by it with stopped. Inside a caller's transaction the timeout is
+// left alone: it would outlive the search.
+func withSearchTimeout(ctx context.Context, db *gorm.DB, timeout time.Duration, stopped error, fn func(tx *gorm.DB) error) error {
 	if db.Dialector.Name() != "postgres" || appcontext.Transaction(ctx) != nil {
 		return fn(dbFrom(ctx, db))
 	}
@@ -153,7 +165,7 @@ func withDomainSearchTimeout(ctx context.Context, db *gorm.DB, timeout time.Dura
 	// query_canceled is also what a caller who went away looks like; only
 	// a search stopped while its caller still waits is a timeout.
 	if errors.As(err, &pgErr) && pgErr.Code == "57014" && ctx.Err() == nil {
-		return entities.ErrDomainSearchTimeout
+		return stopped
 	}
 	return err
 }

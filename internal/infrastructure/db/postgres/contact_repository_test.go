@@ -313,33 +313,33 @@ func (s *ContactSuite) TestFilterContacts() {
 	s.Require().NotNil(contacts)
 	s.Require().Len(contacts, 1)
 
-	// Test IdLike
+	// Test Search on the ID
 	contacts, _, err = repo.ListContacts(context.Background(), queries.ListItemsQuery{
 		PageSize: 25,
 		Filter: queries.ListContactsFilter{
-			IdLike: "clid",
+			Search: "CLID",
 		},
 	})
 	s.Require().NoError(err)
 	s.Require().NotNil(contacts)
 	s.Require().Len(contacts, 3)
 
-	// Test EmailLike 1
+	// Test Search on the email
 	contacts, _, err = repo.ListContacts(context.Background(), queries.ListItemsQuery{
 		PageSize: 25,
 		Filter: queries.ListContactsFilter{
-			EmailLike: "clid1",
+			Search: "clid1@me",
 		},
 	})
 	s.Require().NoError(err)
 	s.Require().NotNil(contacts)
 	s.Require().Len(contacts, 1)
 
-	// Test EmailLike 3
+	// Test Search on what every email has
 	contacts, _, err = repo.ListContacts(context.Background(), queries.ListItemsQuery{
 		PageSize: 25,
 		Filter: queries.ListContactsFilter{
-			EmailLike: "me.com",
+			Search: "me.com",
 		},
 	})
 	s.Require().NoError(err)
