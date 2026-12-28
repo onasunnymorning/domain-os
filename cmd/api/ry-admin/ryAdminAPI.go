@@ -496,7 +496,7 @@ func main() {
 	// RDAP access policies and networks (ADR 0022), reloaded the same way.
 	rest.NewRDAPAccessController(r, appservices.NewRDAPAccessPolicyService(postgres.NewRDAPAccessPolicyRepository(gormDB)), authMiddleware)
 	rest.NewContactController(r, contactService, authMiddleware)
-	rest.NewHostController(r, hostService, authMiddleware)
+	rest.NewHostController(r, hostService, appservices.NewHostNameService(postgres.NewHostNameUsageRepository(gormDB)), authMiddleware)
 	rest.NewDomainController(r, domainService, authMiddleware)
 	rest.NewTombstoneController(r, tombstoneService, authMiddleware)
 	rest.NewAnalyticsController(r, portfolioAnalyticsService, authMiddleware)
@@ -530,6 +530,7 @@ func main() {
 		appservices.NewDomainExportSource(domainRepo, nil),
 		appservices.NewRegistrarExportSource(registrarRepo),
 		appservices.NewContactExportSource(contactRepo),
+		appservices.NewHostExportSource(hostRepo),
 	},
 		appservices.WithExportDirectRows(exportDirectRows),
 		appservices.WithExportStarter(rest.NewExportStarter(temporal.NewClientConfigFromEnv(temporal.QueueScheduled)))), authMiddleware)

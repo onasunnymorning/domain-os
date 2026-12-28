@@ -40,6 +40,8 @@ func AutoMigrate(db *gorm.DB) error {
 		&Contact{},
 		&Host{},
 		&HostAddress{},
+		&HostNameUsage{},
+		&HostNameCountRun{},
 		&Domain{},
 		&DomainDSRecord{},
 		&PremiumList{},

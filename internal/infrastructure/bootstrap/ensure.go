@@ -114,6 +114,16 @@ func desiredSchedules(opts Options) []scheduleSpec {
 			Note:          "Refreshes the TMCH CA bundle, SMD revocation list and DNL list (ADR 0024 §4) — managed by bootstrap",
 		},
 		{
+			ID:            "refresh-host-names",
+			Workflow:      workflows.RefreshHostNames,
+			Queue:         temporal.QueueScheduled,
+			Interval:      24 * time.Hour,
+			Offset:        7 * time.Hour,
+			Args:          []interface{}{workflows.RefreshHostNamesParams{}},
+			CatchupWindow: 24 * time.Hour,
+			Note:          "Counts registrars and domains per host name daily at 07:00 UTC (ADR 0034) — managed by bootstrap",
+		},
+		{
 			ID:            "refresh-reference-data",
 			Workflow:      workflows.RefreshReferenceData,
 			Queue:         temporal.QueueScheduled,

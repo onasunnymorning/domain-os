@@ -152,6 +152,7 @@ func main() {
 	scheduledWorker.RegisterWorkflow(workflows.EventPrune)
 	scheduledWorker.RegisterWorkflow(workflows.RefreshTMCH)
 	scheduledWorker.RegisterWorkflow(workflows.RefreshReferenceData)
+	scheduledWorker.RegisterWorkflow(workflows.RefreshHostNames)
 	scheduledWorker.RegisterWorkflow(workflows.RefreshRegistryReports)
 	scheduledWorker.RegisterWorkflow(workflows.LookupRegistrarReference)
 	scheduledWorker.RegisterWorkflow(workflows.ExportList)
@@ -264,6 +265,8 @@ func main() {
 	// List exports (ADR 0031): the exports too large for the API to answer
 	// in a request are written here.
 	scheduledWorker.RegisterActivity(activities.NewExportActivities(db, repositoryID))
+	// The figures kept per host name (ADR 0034).
+	scheduledWorker.RegisterActivity(activities.NewHostNameActivities(db))
 
 	// The IANA registrar directory with the reconcile against it (ADR
 	// 0028), and the Specification 5 labels: fetched and stored on the

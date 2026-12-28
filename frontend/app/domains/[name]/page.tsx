@@ -285,7 +285,14 @@ export default function DomainDetailPage() {
                             {domain.Hosts!.map((h) => (
                               <tr key={h.Name} className="hover:bg-muted/30">
                                 <td className="p-2 font-medium flex items-center gap-1">
-                                  <Server className="h-4 w-4 text-muted-foreground" /> {h.Name}
+                                  <Server className="h-4 w-4 text-muted-foreground" />{' '}
+                                  {h.RoID ? (
+                                    <Link href={`/hosts/${encodeURIComponent(h.RoID)}`} className="hover:text-primary hover:underline">
+                                      {h.Name}
+                                    </Link>
+                                  ) : (
+                                    h.Name
+                                  )}
                                 </td>
                                 <td className="p-2">{h.Addresses?.length ?? 0}</td>
                                 <td className="p-2">{h.InBailiwick ? 'Yes' : 'No'}</td>

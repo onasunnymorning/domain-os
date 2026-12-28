@@ -208,3 +208,62 @@ func (s *ContactExportSource) Page(ctx context.Context, filter json.RawMessage, 
 	}
 	return rows, next, nil
 }
+
+// exportHostLister is what the hosts source reads through.
+type exportHostLister interface {
+	ListHosts(ctx context.Context, params queries.ListItemsQuery) ([]*entities.HostListItem, string, error)
+}
+
+// HostExportSource exports the hosts list (ADR 0034): the rows the list
+// shows.
+type HostExportSource struct {
+	hosts exportHostLister
+}
+
+var _ interfaces.ExportSource = (*HostExportSource)(nil)
+
+// NewHostExportSource builds the source.
+func NewHostExportSource(hosts exportHostLister) *HostExportSource {
+	return &HostExportSource{hosts: hosts}
+}
+
+// Kind implements interfaces.ExportSource.
+func (*HostExportSource) Kind() entities.ExportKind { return entities.ExportKindHosts }
+
+// Header implements interfaces.ExportSource.
+func (*HostExportSource) Header() []string {
+	return []string{"Host Name", "RoID", "Registrar (ClID)", "Addresses", "Created At", "Updated At", "Domains", "Usage"}
+}
+
+// Page implements interfaces.ExportSource.
+func (s *HostExportSource) Page(ctx context.Context, filter json.RawMessage, cursor string, size int) ([][]string, string, error) {
+	var f queries.ListHostsFilter
+	if err := json.Unmarshal(filter, &f); err != nil {
+		return nil, "", fmt.Errorf("%w: the hosts filter: %w", entities.ErrExportInvalid, err)
+	}
+	hosts, next, err := s.hosts.ListHosts(ctx, queries.ListItemsQuery{PageSize: size, PageCursor: cursor, Filter: f})
+	if err != nil {
+		return nil, "", err
+	}
+	rows := make([][]string, 0, len(hosts))
+	for _, h := range hosts {
+		addresses := make([]string, len(h.Addresses))
+		for i, a := range h.Addresses {
+			addresses[i] = a.String()
+		}
+		// A row stops counting at the list's cap and says so.
+		domains := strconv.FormatInt(h.Domains, 10)
+		if h.DomainsCapped {
+			domains += "+"
+		}
+		usage := "unused"
+		if h.Used {
+			usage = "in use"
+		}
+		rows = append(rows, []string{
+			h.Name.String(), h.RoID.String(), h.ClID.String(), strings.Join(addresses, "; "),
+			exportTime(h.CreatedAt), exportTime(h.UpdatedAt), domains, usage,
+		})
+	}
+	return rows, next, nil
+}

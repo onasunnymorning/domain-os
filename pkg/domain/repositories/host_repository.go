@@ -2,6 +2,7 @@ package repositories
 
 import (
 	"context"
+	"time"
 
 	"github.com/onasunnymorning/domain-os/pkg/domain/entities"
 	"github.com/onasunnymorning/domain-os/pkg/domain/queries"
@@ -16,12 +17,19 @@ type HostRepository interface {
 	GetHostByNameAndClID(ctx context.Context, name string, clid string) (*entities.Host, error)
 	UpdateHost(ctx context.Context, h *entities.Host) (*entities.Host, error)
 	DeleteHostByRoid(ctx context.Context, roid int64) error
-	ListHosts(ctx context.Context, params queries.ListItemsQuery) ([]*entities.Host, string, error)
+	// ListHosts reads one page of the hosts list (ADR 0034): rows by ROID,
+	// each with its addresses and how much uses it.
+	ListHosts(ctx context.Context, params queries.ListItemsQuery) ([]*entities.HostListItem, string, error)
 	GetHostAssociationCount(ctx context.Context, roid int64) (int64, error)
 	// BulkCreate creates multiple hosts in a single transaction. If addresses are provided, they will be created as well
 	// Should one of the hosts fail to be created, the operation fails and no hosts are created, the error will be returned
 	BulkCreate(ctx context.Context, hosts []*entities.Host) error
-	Count(ctx context.Context, filter queries.ListHostsFilter) (int64, error)
+	// CountMatching counts the hosts filter matches, as far as it is worth
+	// counting (entities.HostCountCap).
+	CountMatching(ctx context.Context, filter queries.ListHostsFilter) (queries.HostCount, error)
+	// HostUsage says where the host is used. A host that does not exist is
+	// entities.ErrHostNotFound.
+	HostUsage(ctx context.Context, roid int64) (*entities.HostUsage, error)
 	// CreateHostUnder creates the host and its addresses in one
 	// transaction. A host placed under a domain (parent, empty if none)
 	// locks that domain's row first, and is refused unless the domain is
@@ -64,9 +72,10 @@ type MockHostRepository struct {
 	GetHostAssociationCountFunc  func(ctx context.Context, roid int64) (int64, error)
 	UpdateHostFunc               func(ctx context.Context, h *entities.Host) (*entities.Host, error)
 	DeleteHostByRoidFunc         func(ctx context.Context, roid int64) error
-	ListHostsFunc                func(ctx context.Context, paramas queries.ListItemsQuery) ([]*entities.Host, string, error)
+	ListHostsFunc                func(ctx context.Context, paramas queries.ListItemsQuery) ([]*entities.HostListItem, string, error)
 	BulkCreateFunc               func(ctx context.Context, hosts []*entities.Host) error
-	CountFunc                    func(ctx context.Context, filter queries.ListHostsFilter) (int64, error)
+	CountMatchingFunc            func(ctx context.Context, filter queries.ListHostsFilter) (queries.HostCount, error)
+	HostUsageFunc                func(ctx context.Context, roid int64) (*entities.HostUsage, error)
 	UpdateHostAndAddressesFunc   func(ctx context.Context, h *entities.Host, parent string) (*entities.Host, error)
 	CreateHostUnderFunc          func(ctx context.Context, h *entities.Host, parent string) (*entities.Host, error)
 	CountHostsByNameFunc         func(ctx context.Context, name string) (int64, error)
@@ -107,7 +116,7 @@ func (m *MockHostRepository) GetHostAssociationCount(ctx context.Context, roid i
 }
 
 // ListHosts lists hosts
-func (m *MockHostRepository) ListHosts(ctx context.Context, params queries.ListItemsQuery) ([]*entities.Host, string, error) {
+func (m *MockHostRepository) ListHosts(ctx context.Context, params queries.ListItemsQuery) ([]*entities.HostListItem, string, error) {
 	return m.ListHostsFunc(ctx, params)
 }
 
@@ -116,9 +125,14 @@ func (m *MockHostRepository) BulkCreate(ctx context.Context, hosts []*entities.H
 	return m.BulkCreateFunc(ctx, hosts)
 }
 
-// Count counts hosts
-func (m *MockHostRepository) Count(ctx context.Context, filter queries.ListHostsFilter) (int64, error) {
-	return m.CountFunc(ctx, filter)
+// CountMatching counts hosts
+func (m *MockHostRepository) CountMatching(ctx context.Context, filter queries.ListHostsFilter) (queries.HostCount, error) {
+	return m.CountMatchingFunc(ctx, filter)
+}
+
+// HostUsage says where a host is used
+func (m *MockHostRepository) HostUsage(ctx context.Context, roid int64) (*entities.HostUsage, error) {
+	return m.HostUsageFunc(ctx, roid)
 }
 
 // UpdateHostAndAddresses saves a host and its addresses
@@ -165,11 +179,14 @@ func NewMockHostRepository() *MockHostRepository {
 		GetHostAssociationCountFunc: func(ctx context.Context, roid int64) (int64, error) { return 0, nil },
 		UpdateHostFunc:              func(ctx context.Context, h *entities.Host) (*entities.Host, error) { return nil, nil },
 		DeleteHostByRoidFunc:        func(ctx context.Context, roid int64) error { return nil },
-		ListHostsFunc: func(ctx context.Context, params queries.ListItemsQuery) ([]*entities.Host, string, error) {
+		ListHostsFunc: func(ctx context.Context, params queries.ListItemsQuery) ([]*entities.HostListItem, string, error) {
 			return nil, "", nil
 		},
 		BulkCreateFunc: func(ctx context.Context, hosts []*entities.Host) error { return nil },
-		CountFunc:      func(ctx context.Context, filter queries.ListHostsFilter) (int64, error) { return 0, nil },
+		CountMatchingFunc: func(ctx context.Context, filter queries.ListHostsFilter) (queries.HostCount, error) {
+			return queries.HostCount{}, nil
+		},
+		HostUsageFunc: func(ctx context.Context, roid int64) (*entities.HostUsage, error) { return nil, nil },
 		UpdateHostAndAddressesFunc: func(ctx context.Context, h *entities.Host, parent string) (*entities.Host, error) {
 			return nil, nil
 		},
@@ -182,4 +199,23 @@ func NewMockHostRepository() *MockHostRepository {
 			return 0, nil
 		},
 	}
+}
+
+// HostNameUsageRepository reads and counts the figures kept per host name
+// (ADR 0034): how many registrars hold a host of a name and how many
+// domains use them.
+type HostNameUsageRepository interface {
+	// ListHostNames reads one page of the names filter matches, from the
+	// highest figure down, and a cursor when a page follows.
+	ListHostNames(ctx context.Context, filter queries.ListHostNamesFilter, pageSize int, cursor string) ([]*entities.HostNameUsage, string, error)
+	// GetHostName reads the figures kept for one name, or
+	// entities.ErrHostNameNotCounted.
+	GetHostName(ctx context.Context, name string) (*entities.HostNameUsage, error)
+	// LastHostNameCount reads the last complete pass of the count, or nil.
+	LastHostNameCount(ctx context.Context) (*entities.HostNameCount, error)
+	// RecordHostNameCount keeps count as the last complete pass.
+	RecordHostNameCount(ctx context.Context, count entities.HostNameCount) error
+	// CountHostNames counts the next size names after after, in name
+	// order, and writes the figures that changed.
+	CountHostNames(ctx context.Context, after string, size int, at time.Time) (queries.HostNameBatch, error)
 }

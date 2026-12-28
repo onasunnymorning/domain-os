@@ -160,6 +160,34 @@ func TestExportControllerRequest(t *testing.T) {
 		assert.Equal(t, http.StatusServiceUnavailable, w.Code)
 	})
 
+	t.Run("hosts are exported with the host list's filter", func(t *testing.T) {
+		svc := &fakeExportService{answer: &entities.ExportAnswer{File: &entities.ExportFile{Name: "hosts.csv"}}}
+		w := exportDo(exportRouter(svc), http.MethodPost, "/hosts/exports?usage=unused&clid_equals=registrar-a&q=cloudflare&address=192.0.2.1&sort_order=desc")
+		require.Equal(t, http.StatusOK, w.Code)
+		assert.Equal(t, entities.ExportKindHosts, svc.kind)
+		filter, ok := svc.filter.(queries.ListHostsFilter)
+		require.True(t, ok)
+		assert.Equal(t, entities.HostUsageUnused, filter.Usage)
+		assert.Equal(t, "registrar-a", filter.ClidEquals)
+		assert.Equal(t, "cloudflare", filter.Search)
+		assert.Equal(t, "192.0.2.1", filter.Address)
+		assert.True(t, filter.Descending())
+	})
+
+	t.Run("a host filter the list refuses is refused the same way", func(t *testing.T) {
+		svc := &fakeExportService{}
+		for _, query := range []string{"usage=sometimes", "q=ab", "address=nowhere"} {
+			w := exportDo(exportRouter(svc), http.MethodPost, "/hosts/exports?"+query)
+			assert.Equal(t, http.StatusBadRequest, w.Code, query)
+		}
+		assert.Empty(t, svc.kind, "nothing was exported")
+	})
+
+	t.Run("a host export that ran out of time is 503", func(t *testing.T) {
+		w := exportDo(exportRouter(&fakeExportService{err: entities.ErrHostSearchTimeout}), http.MethodPost, "/hosts/exports")
+		assert.Equal(t, http.StatusServiceUnavailable, w.Code)
+	})
+
 	t.Run("a filter the list refuses is refused the same way", func(t *testing.T) {
 		svc := &fakeExportService{}
 		w := exportDo(exportRouter(svc), http.MethodPost, "/registrars/exports?no_family=perhaps")

@@ -150,13 +150,31 @@ func (s *HostService) DeleteHostByRoID(ctx context.Context, roidString string) e
 	return nil
 }
 
-// ListHosts lists hosts
-func (s *HostService) ListHosts(ctx context.Context, params queries.ListItemsQuery) ([]*entities.Host, string, error) {
+// ListHosts reads one page of the hosts list.
+func (s *HostService) ListHosts(ctx context.Context, params queries.ListItemsQuery) ([]*entities.HostListItem, string, error) {
 	return s.hostRepository.ListHosts(ctx, params)
 }
 
-func (s *HostService) Count(ctx context.Context, filter queries.ListHostsFilter) (int64, error) {
-	return s.hostRepository.Count(ctx, filter)
+// CountMatching counts the hosts a filter matches, as far as it is worth
+// counting.
+func (s *HostService) CountMatching(ctx context.Context, filter queries.ListHostsFilter) (queries.HostCount, error) {
+	return s.hostRepository.CountMatching(ctx, filter)
+}
+
+// HostUsage says where a host is used.
+func (s *HostService) HostUsage(ctx context.Context, roidString string) (*entities.HostUsage, error) {
+	roid := entities.RoidType(roidString)
+	if err := roid.Validate(); err != nil {
+		return nil, err
+	}
+	if roid.ObjectIdentifier() != entities.HOST_ROID_ID {
+		return nil, entities.ErrInvalidRoid
+	}
+	n, err := roid.Int64()
+	if err != nil {
+		return nil, err
+	}
+	return s.hostRepository.HostUsage(ctx, n)
 }
 
 // AddHostAddress adds an ip address to an existing host

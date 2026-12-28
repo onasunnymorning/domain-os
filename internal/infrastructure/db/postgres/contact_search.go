@@ -31,6 +31,10 @@ const (
 // match them.
 const contactSearchText = `lower(coalesce(id, '') || ' ' || coalesce(email, '') || ' ' || coalesce(name_int, '') || ' ' || coalesce(org_int, '') || ' ' || coalesce(name_loc, '') || ' ' || coalesce(org_loc, ''))`
 
+// contactSearchContains holds for a contact whose searched text contains
+// the text.
+const contactSearchContains = contactSearchText + " LIKE ('%' || lower(?) || '%')"
+
 // contactSearchIndexes serve the list's filters. They are built
 // CONCURRENTLY, with the domains list's (ensureDomainSearchIndexes): the
 // contacts table takes writes while they build.
@@ -111,7 +115,7 @@ func setContactFilters(q *gorm.DB, f queries.ListContactsFilter) (*gorm.DB, erro
 		q = q.Where("cl_id = ?", f.ClidEquals)
 	}
 	if search := strings.TrimSpace(f.Search); search != "" {
-		q = q.Where(contactSearchText+" LIKE ('%' || lower(?) || '%')", likeEscaper.Replace(search))
+		q = q.Where(contactSearchContains, likeEscaper.Replace(search))
 	}
 	if f.CountryEquals != "" {
 		cc := strings.ToUpper(f.CountryEquals)
@@ -176,7 +180,15 @@ func (r *ContactRepository) ListContacts(ctx context.Context, params queries.Lis
 			}
 			q = q.Where("ro_id "+after+" ?", n)
 		}
-		if err := q.Order("ro_id " + dir).Limit(params.PageSize + 1).Find(&rows).Error; err != nil {
+		order := "ro_id"
+		if search := strings.TrimSpace(filter.Search); search != "" {
+			few, err := fewMatch(tx, "contacts", contactSearchContains, likeEscaper.Replace(search))
+			if err != nil {
+				return err
+			}
+			order = orderFor(order, few)
+		}
+		if err := q.Order(order + " " + dir).Limit(params.PageSize + 1).Find(&rows).Error; err != nil {
 			return err
 		}
 		// Which of the page's contacts are used: a few index probes for
@@ -269,38 +281,11 @@ func (r *ContactRepository) countMatching(ctx context.Context, filter queries.Li
 		matching := func(db *gorm.DB) (*gorm.DB, error) {
 			return setContactFilters(db.Session(&gorm.Session{NewDB: true}).Model(&Contact{}).Select("1"), filter)
 		}
-		q, err := matching(tx)
+		count, capped, estimated, err := countUpTo(tx, matching, limit, estimate)
 		if err != nil {
 			return err
 		}
-		var count int64
-		if err := tx.Table("(?) AS matching", q.Limit(limit+1)).Count(&count).Error; err != nil {
-			return err
-		}
-		if count <= int64(limit) {
-			result = queries.ContactCount{Count: count}
-			return nil
-		}
-		result = queries.ContactCount{Count: int64(limit), Capped: true}
-		if !estimate {
-			return nil
-		}
-		// The estimate is a courtesy: without it the answer is the cap. It
-		// runs in a transaction of its own (a savepoint here), so that if
-		// it fails it is undone alone and the count still stands. It is
-		// only believed when it agrees that there are more than the cap.
-		var rows int64
-		estimated := tx.Transaction(func(sp *gorm.DB) error {
-			q, err := matching(sp)
-			if err != nil {
-				return err
-			}
-			rows, err = plannedRows(sp, q)
-			return err
-		})
-		if estimated == nil && rows > int64(limit) {
-			result = queries.ContactCount{Count: rows, Estimated: true}
-		}
+		result = queries.ContactCount{Count: count, Capped: capped, Estimated: estimated}
 		return nil
 	})
 	if err != nil {

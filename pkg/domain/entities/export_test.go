@@ -26,7 +26,7 @@ func TestNewExport(t *testing.T) {
 
 	_, err := NewExport(" ", ExportKindDomains, json.RawMessage(`{}`), nil, "", exportNow)
 	require.ErrorIs(t, err, ErrExportInvalid)
-	_, err = NewExport("e-1", ExportKind("hosts"), json.RawMessage(`{}`), nil, "", exportNow)
+	_, err = NewExport("e-1", ExportKind("phases"), json.RawMessage(`{}`), nil, "", exportNow)
 	require.ErrorIs(t, err, ErrExportKindUnknown)
 	_, err = NewExport("e-1", ExportKindDomains, json.RawMessage(`{`), nil, "", exportNow)
 	require.ErrorIs(t, err, ErrExportInvalid)

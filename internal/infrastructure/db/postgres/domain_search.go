@@ -118,11 +118,14 @@ func buildDomainSearchIndexes(db *gorm.DB) {
 	trigrams := true
 	if err := db.Exec("CREATE EXTENSION IF NOT EXISTS pg_trgm").Error; err != nil {
 		trigrams = false
-		log.Printf("Warning: pg_trgm is not available, so searching domains by name and contacts by text has no index: %v", err)
+		log.Printf("Warning: pg_trgm is not available, so searching domains, hosts and host names by name and contacts by text has no index: %v", err)
 	}
-	// The contacts list's indexes (contact_search.go) are built the same
-	// way, under the same lock.
-	for _, idx := range append(append([]searchIndex{}, domainSearchIndexes...), contactSearchIndexes...) {
+	// The indexes of the contacts list (contact_search.go), the hosts list
+	// (host_search.go) and the host names list (host_name_usage.go) are
+	// built the same way, under the same lock.
+	indexes := append(append([]searchIndex{}, domainSearchIndexes...), contactSearchIndexes...)
+	indexes = append(append(indexes, hostSearchIndexes...), hostNameUsageIndexes...)
+	for _, idx := range indexes {
 		if !trigrams && strings.Contains(idx.create, "gin_trgm_ops") {
 			continue
 		}
