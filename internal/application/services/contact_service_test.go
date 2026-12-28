@@ -37,12 +37,16 @@ func (m *MockContactRepository) DeleteContactByID(ctx context.Context, id string
 	return nil
 }
 
-func (m *MockContactRepository) ListContacts(ctx context.Context, params queries.ListItemsQuery) ([]*entities.Contact, string, error) {
+func (m *MockContactRepository) ListContacts(ctx context.Context, params queries.ListItemsQuery) ([]*entities.ContactListItem, string, error) {
 	return nil, "", nil
 }
 
-func (m *MockContactRepository) Count(ctx context.Context, filter queries.ListContactsFilter) (int64, error) {
-	return int64(len(m.Contacts)), nil
+func (m *MockContactRepository) CountMatching(ctx context.Context, filter queries.ListContactsFilter) (queries.ContactCount, error) {
+	return queries.ContactCount{Count: int64(len(m.Contacts))}, nil
+}
+
+func (m *MockContactRepository) ContactUsage(context.Context, string) (*entities.ContactUsage, error) {
+	return &entities.ContactUsage{}, nil
 }
 
 func (m *MockContactRepository) UpdateContactIfUnchanged(ctx context.Context, c *entities.Contact) (*entities.Contact, error) {

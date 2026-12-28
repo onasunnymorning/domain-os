@@ -3,13 +3,10 @@ package postgres
 import (
 	"context"
 	"errors"
-	"flag"
-	"fmt"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/onasunnymorning/domain-os/pkg/domain/entities"
-	"github.com/onasunnymorning/domain-os/pkg/domain/queries"
 	"gorm.io/gorm"
 )
 
@@ -169,115 +166,6 @@ func (r *ContactRepository) DeleteContactByID(ctx context.Context, id string) er
 		return err
 	}
 	return nil
-}
-
-// ListContacts returns a list of contacts
-func (r *ContactRepository) ListContacts(ctx context.Context, params queries.ListItemsQuery) ([]*entities.Contact, string, error) {
-	// Create a query object
-	dbQuery := r.db.WithContext(ctx).Order("ro_id ASC")
-
-	// Add cursor pagination if a cursor is provided
-	var roidInt int64
-	var err error
-	if params.PageCursor != "" {
-		roidInt, err = getInt64RoidFromContactRoidString(params.PageCursor)
-		if err != nil {
-			return nil, "", fmt.Errorf("invalid cursor: %w", err)
-		}
-
-		dbQuery = dbQuery.Where("ro_id > ?", roidInt)
-	}
-
-	// Add filters
-	if params.Filter != nil {
-		if f, ok := params.Filter.(queries.ListContactsFilter); !ok {
-			return nil, "", ErrInvalidFilterType
-		} else {
-			if dbQuery, err = setContactFilters(dbQuery, f); err != nil {
-				return nil, "", err
-			}
-		}
-	}
-
-	// Limit the number of results
-	dbQuery = dbQuery.Limit(params.PageSize + 1) // We fetch one more than the page size to determine if there are more results
-
-	// Execute the query
-	dbContacts := []*Contact{}
-	err = dbQuery.Find(&dbContacts).Error
-	if err != nil {
-		return nil, "", err
-	}
-
-	// Check if there is a next page
-	hasMore := len(dbContacts) == params.PageSize+1
-	if hasMore {
-		// Return only up to PageSize
-		dbContacts = dbContacts[:params.PageSize]
-	}
-
-	// Map the results to entities
-	contacts := make([]*entities.Contact, len(dbContacts))
-	for i, c := range dbContacts {
-		contacts[i] = FromDBContact(c, r.repository)
-	}
-
-	// Set the next page cursor
-	var nextPageCursor string
-	if hasMore {
-		nextPageCursor = contacts[len(contacts)-1].RoID.String()
-	}
-
-	return contacts, nextPageCursor, nil
-}
-
-func (r *ContactRepository) Count(ctx context.Context, filter queries.ListContactsFilter) (int64, error) {
-	var count int64
-
-	// If no filters are provided, attempt to use pg_class estimates for performance (except in tests).
-	if filter.IsEmpty() && flag.Lookup("test.v") == nil {
-		err := r.db.WithContext(ctx).Raw("SELECT COALESCE(reltuples::bigint, 0) FROM pg_class WHERE relname = 'contacts'").Scan(&count).Error
-		if err == nil && count > 0 {
-			return count, nil
-		}
-	}
-
-	dbQuery := r.db.WithContext(ctx).Model(&Contact{})
-
-	var err error
-	if dbQuery, err = setContactFilters(dbQuery, filter); err != nil {
-		return 0, err
-	}
-
-	err = dbQuery.Count(&count).Error
-	return count, err
-}
-
-func setContactFilters(dbQuery *gorm.DB, f queries.ListContactsFilter) (*gorm.DB, error) {
-	if f.RoidGreaterThan != "" {
-		roidInt, err := getInt64RoidFromContactRoidString(f.RoidGreaterThan)
-		if err != nil {
-			return nil, err
-		}
-		dbQuery = dbQuery.Where("ro_id > ?", roidInt)
-	}
-	if f.RoidLessThan != "" {
-		roidInt, err := getInt64RoidFromContactRoidString(f.RoidLessThan)
-		if err != nil {
-			return nil, err
-		}
-		dbQuery = dbQuery.Where("ro_id < ?", roidInt)
-	}
-	if f.IdLike != "" {
-		dbQuery = dbQuery.Where("id ILIKE ?", "%"+f.IdLike+"%")
-	}
-	if f.EmailLike != "" {
-		dbQuery = dbQuery.Where("email ILIKE ?", "%"+f.EmailLike+"%")
-	}
-	if f.ClidEquals != "" {
-		dbQuery = dbQuery.Where("cl_id = ?", f.ClidEquals)
-	}
-	return dbQuery, nil
 }
 
 func getInt64RoidFromContactRoidString(roidString string) (int64, error) {

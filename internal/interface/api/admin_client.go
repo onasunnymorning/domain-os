@@ -272,14 +272,14 @@ func (c *AdminClient) ListHosts() ([]entities.Host, error) {
 	return allHosts, nil
 }
 
-// ListContacts lists contacts with optional filtering (retrieving all by default)
-func (c *AdminClient) ListContacts() ([]entities.Contact, error) {
-	var allContacts []entities.Contact
+// ListContacts lists every contact, as the list shows them.
+func (c *AdminClient) ListContacts() ([]entities.ContactListItem, error) {
+	var allContacts []entities.ContactListItem
 	cursor := ""
 
 	for {
 		var lr struct {
-			Data []entities.Contact `json:"Data"` // Uppercase match
+			Data []entities.ContactListItem `json:"Data"` // Uppercase match
 			Meta struct {
 				PageCursor string `json:"PageCursor"` // Uppercase match
 			} `json:"Meta"` // Uppercase match
