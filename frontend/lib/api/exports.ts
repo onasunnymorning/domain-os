@@ -8,7 +8,7 @@ import { apiClient } from './client';
  */
 
 /** The lists that can be exported. */
-export type ExportList = 'domains' | 'registrars';
+export type ExportList = 'domains' | 'registrars' | 'contacts';
 
 export type ExportState = 'pending' | 'running' | 'completed' | 'failed';
 

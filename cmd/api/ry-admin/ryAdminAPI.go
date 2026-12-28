@@ -529,6 +529,7 @@ func main() {
 	rest.NewExportController(r, appservices.NewExportService(postgres.NewExportRepository(gormDB), []interfaces.ExportSource{
 		appservices.NewDomainExportSource(domainRepo, nil),
 		appservices.NewRegistrarExportSource(registrarRepo),
+		appservices.NewContactExportSource(contactRepo),
 	},
 		appservices.WithExportDirectRows(exportDirectRows),
 		appservices.WithExportStarter(rest.NewExportStarter(temporal.NewClientConfigFromEnv(temporal.QueueScheduled)))), authMiddleware)

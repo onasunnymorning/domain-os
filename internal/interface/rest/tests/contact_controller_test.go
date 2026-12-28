@@ -135,8 +135,8 @@ var _ = Describe("ContactController", Ordered, func() {
 
 	It("should refuse a filter the list cannot take", func() {
 		for _, query := range []string{"q=ab", "usage=orphaned", "status=linked", "country_equals=XX", "sort_order=up", "created_after=yesterday", "roid_greater_than=1_DOM-APEX"} {
-			Expect(api.GET("/contacts?" + query).Code).To(Equal(http.StatusBadRequest), query)
-			Expect(api.GET("/contacts/count?" + query).Code).To(Equal(http.StatusBadRequest), query)
+			Expect(api.GET("/contacts?"+query).Code).To(Equal(http.StatusBadRequest), query)
+			Expect(api.GET("/contacts/count?"+query).Code).To(Equal(http.StatusBadRequest), query)
 		}
 	})
 

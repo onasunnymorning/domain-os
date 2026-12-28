@@ -95,3 +95,40 @@ func TestRegistrarExportSource(t *testing.T) {
 	assert.Equal(t, []string{"registrar-a", "=Registrar A", "1234", "family-a", "ok", "connected", "Enabled", "42", "example test"}, rows[0])
 	assert.Equal(t, []string{"registrar-b", "Registrar B", "", "", "readonly", "provisioned", "Disabled", "0", ""}, rows[1])
 }
+
+type fakeContactLister struct {
+	got   queries.ListItemsQuery
+	items []*entities.ContactListItem
+}
+
+func (f *fakeContactLister) ListContacts(_ context.Context, params queries.ListItemsQuery) ([]*entities.ContactListItem, string, error) {
+	f.got = params
+	return f.items, "next-page", nil
+}
+
+func TestContactExportSource(t *testing.T) {
+	created := time.Date(2026, 11, 1, 10, 0, 0, 0, time.UTC)
+	lister := &fakeContactLister{items: []*entities.ContactListItem{
+		{ID: "c-anna", RoID: "1_CONT-APEX", Name: "=Anna", Org: "Anna GmbH", Email: "anna@example.com", CC: "DE", ClID: "rar-a", CreatedAt: created, UpdatedAt: created, Used: true},
+		{ID: "c-fred", RoID: "2_CONT-APEX", ClID: "rar-b"},
+	}}
+	src := NewContactExportSource(lister)
+	assert.Equal(t, entities.ExportKindContacts, src.Kind())
+	want := queries.ListContactsFilter{Usage: entities.ContactUsageUnused, ClidEquals: "rar-a", SortOrder: "desc"}
+	filter, err := json.Marshal(want)
+	require.NoError(t, err)
+
+	rows, next, err := src.Page(context.Background(), filter, "1_CONT-APEX", 500)
+	require.NoError(t, err)
+	assert.Equal(t, "next-page", next)
+	assert.Equal(t, queries.ListItemsQuery{PageSize: 500, PageCursor: "1_CONT-APEX", Filter: want}, lister.got)
+
+	require.Len(t, rows, 2)
+	assert.Len(t, rows[0], len(src.Header()))
+	// The source gives the value as it is; the framework makes cells safe.
+	assert.Equal(t, []string{"c-anna", "1_CONT-APEX", "=Anna", "Anna GmbH", "anna@example.com", "DE", "rar-a", "2026-11-01T10:00:00Z", "2026-11-01T10:00:00Z", "in use"}, rows[0])
+	assert.Equal(t, []string{"c-fred", "2_CONT-APEX", "", "", "", "", "rar-b", "", "", "unused"}, rows[1])
+
+	_, _, err = src.Page(context.Background(), json.RawMessage(`[]`), "", 10)
+	require.ErrorIs(t, err, entities.ErrExportInvalid)
+}

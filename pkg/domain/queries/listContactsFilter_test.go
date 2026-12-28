@@ -121,3 +121,39 @@ func TestContactsFilterIsEmpty(t *testing.T) {
 		t.Error("a usage is a criterion")
 	}
 }
+
+func TestContactsFilterDescribe(t *testing.T) {
+	if got := (ListContactsFilter{}).Describe(); len(got) != 0 {
+		t.Fatalf("the whole list in its usual order has nothing to say, got %v", got)
+	}
+	f := ListContactsFilter{
+		Search:        "example.com",
+		ClidEquals:    "rar-a",
+		CountryEquals: "de",
+		Statuses:      []string{"ok", "clientHold"},
+		Usage:         entities.ContactUsageUnused,
+		CreatedBefore: time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC),
+		SortOrder:     "desc",
+	}
+	want := []string{
+		"ID, email, name or organisation contains example.com",
+		"Registrar rar-a",
+		"Country DE",
+		"Status ok, clientHold",
+		"Unused",
+		"Created before 2026-12-01T00:00:00Z",
+		"Newest first",
+	}
+	got := f.Describe()
+	if len(got) != len(want) {
+		t.Fatalf("got %v, want %v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Errorf("phrase %d: got %q, want %q", i, got[i], want[i])
+		}
+	}
+	if got := (ListContactsFilter{Usage: entities.ContactUsageUsed}).Describe(); len(got) != 1 || got[0] != "In use" {
+		t.Errorf("got %v", got)
+	}
+}

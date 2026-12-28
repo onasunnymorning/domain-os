@@ -158,3 +158,53 @@ func (s *RegistrarExportSource) Page(ctx context.Context, filter json.RawMessage
 	}
 	return rows, next, nil
 }
+
+// exportContactLister is what the contacts source reads through.
+type exportContactLister interface {
+	ListContacts(ctx context.Context, params queries.ListItemsQuery) ([]*entities.ContactListItem, string, error)
+}
+
+// ContactExportSource exports the contacts list (ADR 0033): the rows the
+// list shows, so no authorisation code and no postal detail.
+type ContactExportSource struct {
+	contacts exportContactLister
+}
+
+var _ interfaces.ExportSource = (*ContactExportSource)(nil)
+
+// NewContactExportSource builds the source.
+func NewContactExportSource(contacts exportContactLister) *ContactExportSource {
+	return &ContactExportSource{contacts: contacts}
+}
+
+// Kind implements interfaces.ExportSource.
+func (*ContactExportSource) Kind() entities.ExportKind { return entities.ExportKindContacts }
+
+// Header implements interfaces.ExportSource.
+func (*ContactExportSource) Header() []string {
+	return []string{"Contact ID", "RoID", "Name", "Organisation", "Email", "Country", "Registrar (ClID)", "Created At", "Updated At", "Usage"}
+}
+
+// Page implements interfaces.ExportSource.
+func (s *ContactExportSource) Page(ctx context.Context, filter json.RawMessage, cursor string, size int) ([][]string, string, error) {
+	var f queries.ListContactsFilter
+	if err := json.Unmarshal(filter, &f); err != nil {
+		return nil, "", fmt.Errorf("%w: the contacts filter: %w", entities.ErrExportInvalid, err)
+	}
+	contacts, next, err := s.contacts.ListContacts(ctx, queries.ListItemsQuery{PageSize: size, PageCursor: cursor, Filter: f})
+	if err != nil {
+		return nil, "", err
+	}
+	rows := make([][]string, 0, len(contacts))
+	for _, c := range contacts {
+		usage := "unused"
+		if c.Used {
+			usage = "in use"
+		}
+		rows = append(rows, []string{
+			c.ID.String(), c.RoID.String(), c.Name, c.Org, c.Email, c.CC, c.ClID.String(),
+			exportTime(c.CreatedAt), exportTime(c.UpdatedAt), usage,
+		})
+	}
+	return rows, next, nil
+}

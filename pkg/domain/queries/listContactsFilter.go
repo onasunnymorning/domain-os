@@ -108,6 +108,31 @@ func (f ListContactsFilter) IsEmpty() bool {
 		f.CreatedAfter.IsZero()
 }
 
+// Describe says in words what the filter narrows the list to and how it is
+// ordered, a phrase per criterion. It is what an export is marked with
+// (ADR 0031); empty for the whole list in its default order.
+func (f ListContactsFilter) Describe() []string {
+	var out []string
+	add := func(set bool, format string, args ...any) {
+		if set {
+			out = append(out, fmt.Sprintf(format, args...))
+		}
+	}
+	add(f.Search != "", "ID, email, name or organisation contains %s", f.Search)
+	add(f.IDEquals != "", "ID %s", f.IDEquals)
+	add(f.ClidEquals != "", "Registrar %s", f.ClidEquals)
+	add(f.CountryEquals != "", "Country %s", strings.ToUpper(f.CountryEquals))
+	add(len(f.Statuses) > 0, "Status %s", strings.Join(f.Statuses, ", "))
+	add(f.Usage == entities.ContactUsageUsed, "In use")
+	add(f.Usage == entities.ContactUsageUnused, "Unused")
+	add(!f.CreatedAfter.IsZero(), "Created after %s", f.CreatedAfter.UTC().Format(time.RFC3339))
+	add(!f.CreatedBefore.IsZero(), "Created before %s", f.CreatedBefore.UTC().Format(time.RFC3339))
+	add(f.RoidGreaterThan != "", "RoID above %s", f.RoidGreaterThan)
+	add(f.RoidLessThan != "", "RoID below %s", f.RoidLessThan)
+	add(f.Descending(), "Newest first")
+	return out
+}
+
 // ContactCount is how many contacts a filter matches, as far as it was
 // worth counting.
 type ContactCount struct {

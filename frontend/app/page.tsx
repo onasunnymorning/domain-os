@@ -18,6 +18,8 @@ import { useTLDsCount } from '@/lib/hooks/useTLDs';
 import { useRegistrarCount } from '@/lib/hooks/useRegistrars';
 import { useDomainCount } from '@/lib/hooks/useDomains';
 import { useContactCount } from '@/lib/hooks/useContacts';
+import { countLabel as contactCountLabel } from '@/lib/contacts/listFilters';
+import { formatCompactNumber } from '@/lib/utils/numberUtils';
 import { useHostCount } from '@/lib/hooks/useHosts';
 import { format } from 'date-fns';
 import { getTemporalUiUrl, getStorageUiUrl } from '@/lib/env';
@@ -125,6 +127,12 @@ export default function Home() {
     contactCount?.Count,
     hostCount?.Count,
   ];
+  // The contact count stops at a cap and is then the database's estimate
+  // (ADR 0033); the figure says so instead of reading as exact.
+  const countLabels: (string | undefined)[] = [];
+  if (contactCount && (contactCount.Estimated || contactCount.Capped)) {
+    countLabels[4] = contactCountLabel(contactCount, formatCompactNumber);
+  }
 
   const loadings = [
     loadingRO,
@@ -171,7 +179,7 @@ export default function Home() {
                 <Skeleton className="h-4 w-8 rounded" />
               ) : (
                 <span className="text-sm font-semibold tabular-nums">
-                  {formatCount(counts[i])}
+                  {countLabels[i] ?? formatCount(counts[i])}
                 </span>
               )}
             </Link>

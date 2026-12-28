@@ -133,6 +133,33 @@ func TestExportControllerRequest(t *testing.T) {
 		assert.Equal(t, "domain_count", filter.SortBy)
 	})
 
+	t.Run("contacts are exported with the contact list's filter", func(t *testing.T) {
+		svc := &fakeExportService{answer: &entities.ExportAnswer{File: &entities.ExportFile{Name: "contacts.csv"}}}
+		w := exportDo(exportRouter(svc), http.MethodPost, "/contacts/exports?usage=unused&clid_equals=registrar-a&q=example.com&sort_order=desc")
+		require.Equal(t, http.StatusOK, w.Code)
+		assert.Equal(t, entities.ExportKindContacts, svc.kind)
+		filter, ok := svc.filter.(queries.ListContactsFilter)
+		require.True(t, ok)
+		assert.Equal(t, entities.ContactUsageUnused, filter.Usage)
+		assert.Equal(t, "registrar-a", filter.ClidEquals)
+		assert.Equal(t, "example.com", filter.Search)
+		assert.True(t, filter.Descending())
+	})
+
+	t.Run("a contact filter the list refuses is refused the same way", func(t *testing.T) {
+		svc := &fakeExportService{}
+		for _, query := range []string{"usage=sometimes", "q=ab"} {
+			w := exportDo(exportRouter(svc), http.MethodPost, "/contacts/exports?"+query)
+			assert.Equal(t, http.StatusBadRequest, w.Code, query)
+		}
+		assert.Empty(t, svc.kind, "nothing was exported")
+	})
+
+	t.Run("a contact export that ran out of time is 503", func(t *testing.T) {
+		w := exportDo(exportRouter(&fakeExportService{err: entities.ErrContactSearchTimeout}), http.MethodPost, "/contacts/exports")
+		assert.Equal(t, http.StatusServiceUnavailable, w.Code)
+	})
+
 	t.Run("a filter the list refuses is refused the same way", func(t *testing.T) {
 		svc := &fakeExportService{}
 		w := exportDo(exportRouter(svc), http.MethodPost, "/registrars/exports?no_family=perhaps")
