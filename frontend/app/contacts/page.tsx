@@ -162,7 +162,7 @@ function ContactsPageInner() {
       header: "Name",
       cell: (c) =>
         c.Name || c.Org ? (
-          <span className="flex flex-col">
+          <span className="flex flex-col whitespace-nowrap">
             <span>{c.Name || dash}</span>
             {c.Org && <span className="text-xs text-muted-foreground">{c.Org}</span>}
           </span>
@@ -173,7 +173,7 @@ function ContactsPageInner() {
     {
       id: "email",
       header: "Email",
-      from: "md",
+      from: "lg",
       className: "text-muted-foreground",
       cell: (c) => c.Email || dash,
     },
@@ -215,7 +215,7 @@ function ContactsPageInner() {
     {
       id: "created",
       header: "Created",
-      from: "md",
+      from: "lg",
       className: "whitespace-nowrap text-muted-foreground",
       cell: (c) => <span title={c.CrDate}>{ago(c.CrDate)}</span>,
     },
