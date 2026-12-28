@@ -139,7 +139,7 @@ func (c *WorkflowController) StartRegistrarReconcile(ctx *gin.Context) {
 	defer cli.Close()
 
 	we, err := cli.ExecuteWorkflow(ctx.Request.Context(), client.StartWorkflowOptions{
-		ID:        "reconcile-registrars-" + time.Now().Format("20060102-150405"),
+		ID:        "reconcile-registrars-" + time.Now().UTC().Format("20060102-150405"),
 		TaskQueue: cfg.WorkerQueue,
 	}, workflows.ReconcileRegistrars, workflows.ReconcileRegistrarsParams{})
 	if err != nil {
@@ -188,7 +188,7 @@ func (c *WorkflowController) StartTLDCleanup(ctx *gin.Context) {
 	}
 	defer cli.Close()
 
-	wfID := fmt.Sprintf("tld-cleanup-%s-%s", name, time.Now().Format("20060102-150405"))
+	wfID := fmt.Sprintf("tld-cleanup-%s-%s", name, time.Now().UTC().Format("20060102-150405"))
 
 	params := workflows.TLDCleanupParams{
 		TLD:              name,
@@ -311,7 +311,7 @@ func (c *WorkflowController) LaunchWorkflow(ctx *gin.Context) {
 	}
 	defer cli.Close()
 
-	ts := time.Now().Format("20060102-150405")
+	ts := time.Now().UTC().Format("20060102-150405")
 	var wfID string
 	var workflow interface{}
 	var args []interface{}
