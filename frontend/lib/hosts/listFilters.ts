@@ -196,6 +196,11 @@ export function domainsOfNameHref(name: string): string {
   return `/domains?ns=${encodeURIComponent(name)}`;
 }
 
+/** The domain list narrowed to the domains that use one host object, whoever sponsors them. */
+export function domainsOfHostHref(roid: string): string {
+  return `/domains?ns=${encodeURIComponent(roid)}`;
+}
+
 // ---- The host names list ----
 
 export interface HostNameFilters {

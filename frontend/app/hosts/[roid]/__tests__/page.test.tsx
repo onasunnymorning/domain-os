@@ -65,14 +65,29 @@ describe('HostDetailPage', () => {
     await show();
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('ns1.big.example');
     expect(screen.getByText('Example Registrar')).toBeInTheDocument();
-    expect(domainParams).toEqual({ nameserver: 'ns1.big.example', clid_equals: 'REG1', pagesize: 10 });
+    expect(domainParams).toEqual({ nameserver: '9300000001_HOST-APEX', pagesize: 10 });
     expect(domainOptions).toEqual({ enabled: true });
     expect(screen.getByRole('link', { name: 'one.test' })).toHaveAttribute('href', '/domains/one.test');
-    expect(screen.getByRole('link', { name: 'See all 3 domains' })).toHaveAttribute('href', '/domains?ns=ns1.big.example&clid=REG1');
+    expect(screen.getByRole('link', { name: 'See all 3 domains' })).toHaveAttribute('href', '/domains?ns=9300000001_HOST-APEX');
     // The stored Linked flag is not shown: usage is worked out on read.
     expect(screen.queryByText('Linked')).not.toBeInTheDocument();
     expect(screen.getByText('Server delete prohibited')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: '192.0.2.1' })).toHaveAttribute('href', '/hosts?q=192.0.2.1');
+  });
+
+  it('lists the domains of the host whoever sponsors them', async () => {
+    vi.mocked(hostHooks.useHostUsage).mockReturnValue({
+      data: { ...usage, Domains: 1, OtherRegistrarDomains: 1 },
+      isLoading: false,
+      error: null,
+      refetch: vi.fn(),
+    } as any);
+    await show();
+    expect(screen.getByText(/1 of these domains is sponsored by a registrar other than REG1/)).toBeInTheDocument();
+    // Asked by RoID and not by the host's registrar, or these would be left out.
+    expect(domainParams).toEqual({ nameserver: '9300000001_HOST-APEX', pagesize: 10 });
+    expect(screen.getByRole('link', { name: 'one.test' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Open in the domain list' })).toHaveAttribute('href', '/domains?ns=9300000001_HOST-APEX');
   });
 
   it('says what is known of the name across registrars', async () => {

@@ -45,7 +45,9 @@ type ListDomainsFilter struct {
 	Lifecycle entities.DomainLifecycle `json:",omitempty"`
 	// ContactID keeps the domains that name this contact in any role.
 	ContactID string `json:",omitempty"`
-	// Nameserver keeps the domains delegated to this host name.
+	// Nameserver keeps the domains delegated to this host: a host name,
+	// which is every registrar's host of that name, or a host ROID, which
+	// is that one host object.
 	Nameserver string `json:",omitempty"`
 	// NoNameservers keeps the domains delegated to no host.
 	NoNameservers bool `json:",omitempty"`

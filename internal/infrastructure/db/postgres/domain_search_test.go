@@ -181,6 +181,8 @@ func (s *DomainSearchSuite) TestFilters() {
 		{"pending restore", queries.ListDomainsFilter{Lifecycle: entities.DomainLifecyclePendingRestore}, []string{idn}},
 		{"a contact in any role", queries.ListDomainsFilter{ContactID: "searchContact1"}, []string{"alpha", "bravo"}},
 		{"a nameserver, however it is written", queries.ListDomainsFilter{Nameserver: "NS1.Search.Example."}, []string{"alpha"}},
+		{"a nameserver by its host ROID, whoever sponsors the domain", queries.ListDomainsFilter{Nameserver: "9100000002_HOST-APEX"}, []string{"alpha"}},
+		{"a host ROID no domain uses", queries.ListDomainsFilter{Nameserver: "9100000099_HOST-APEX"}, nil},
 		{"no nameservers", queries.ListDomainsFilter{NoNameservers: true}, []string{"bravo", "charlie", "delta", "echo", idn}},
 		{"signed", queries.ListDomainsFilter{DNSSEC: entities.DomainDNSSECSigned}, []string{"alpha"}},
 		{"unsigned", queries.ListDomainsFilter{DNSSEC: entities.DomainDNSSECUnsigned}, []string{"bravo", "charlie", "delta", "echo", idn}},
