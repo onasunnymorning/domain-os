@@ -97,8 +97,9 @@ func parseContactsCleaned(report []byte) (int64, error) {
 //     which no domain names.
 //   - Hosts are compared as they were before they were made per registrar
 //     (summary "hosts_in_deposit", which checkStagedHosts sets and which has
-//     to run first). Only fewer is reported: resolving a registrar that
-//     holds nothing but hosts can add a copy of one.
+//     to run first). Only fewer fails the check: resolving a registrar that
+//     holds nothing but hosts can add a copy of one. More passes, and the
+//     message and the detail ("hosts_more_than_declared") say how many.
 //
 // A kind the header does not count is left out and named. With no header to
 // read (facts is nil, why says why) the check does not pass: the counts were
@@ -119,6 +120,7 @@ func checkDepositHeaderCounts(facts *depositFacts, why string, summary map[strin
 	detail := map[string]int64{"contacts_removed_before_staging": contactsCleaned}
 	var held, differing, notCounted []string
 	var difference int64
+	surplus := ""
 	for _, o := range depositObjects {
 		declared, counted := facts.Declared[o.table]
 		if !counted {
@@ -158,7 +160,16 @@ func checkDepositHeaderCounts(facts *depositFacts, why string, summary map[strin
 			}
 		}
 		missing := declared - accounted
-		if missing == 0 || (o.table == "hosts" && missing < 0) {
+		if o.table == "hosts" && missing < 0 {
+			// No host is missing, so the check passes, and the report still
+			// says how many more there are: a reader who holds the header's
+			// count against the staged one finds the difference named.
+			detail["hosts_more_than_declared"] = -missing
+			surplus = fmt.Sprintf("%d host(s) were staged%s, %d more than the header declares. More is not a difference: no host is missing, and a host of a registrar that sponsors no domain is copied to every registrar whose domains use it", staged, note, -missing)
+			held = append(held, fmt.Sprintf("%d %s", declared, o.table))
+			continue
+		}
+		if missing == 0 {
 			held = append(held, fmt.Sprintf("%d %s", declared, o.table))
 			continue
 		}
@@ -187,6 +198,9 @@ func checkDepositHeaderCounts(facts *depositFacts, why string, summary map[strin
 		if declared, counted := facts.Declared["contacts"]; counted && declared == 0 {
 			msg = append(msg, "The deposit declares no contacts: its domains have none to be imported with")
 		}
+	}
+	if surplus != "" {
+		msg = append(msg, surplus)
 	}
 	if len(notCounted) > 0 {
 		msg = append(msg, "Not compared, because the header or the staging database has no count for them: "+strings.Join(notCounted, ", "))

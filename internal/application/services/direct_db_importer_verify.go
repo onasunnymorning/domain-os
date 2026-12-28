@@ -23,6 +23,10 @@ type HostImportVerification struct {
 	// nameserver are both staged; StoredLinks the links of the TLD's
 	// domains.
 	StagedLinks, StoredLinks int64
+	// StagedLinkRepeats is the number of staged link rows that name a
+	// domain and a nameserver an earlier row already names. They are not in
+	// StagedLinks: the import stores a link once.
+	StagedLinkRepeats int64
 	// CrossSponsorLinks is the number of stored links of the TLD's domains
 	// that end at a host of another registrar.
 	CrossSponsorLinks int64
@@ -146,6 +150,15 @@ func (s *DirectDBImporter) VerifyHostImport(ctx context.Context, sqliteDB *sql.D
 			WHERE EXISTS (SELECT 1 FROM hosts h WHERE h.name = dn.nameserver))`); err != nil {
 		return v, err
 	}
+	var linkRows int64
+	if err := staged(&linkRows, "link rows", `
+		SELECT COUNT(*)
+		FROM domain_nameservers dn
+		JOIN domains d ON d.name = dn.domain_name
+		WHERE EXISTS (SELECT 1 FROM hosts h WHERE h.name = dn.nameserver)`); err != nil {
+		return v, err
+	}
+	v.StagedLinkRepeats = linkRows - v.StagedLinks
 	addressed, err := hasStaged("host_addresses")
 	if err != nil {
 		return v, err

@@ -124,6 +124,13 @@ func TestCheckDepositHeaderCounts(t *testing.T) {
 	t.Run("hosts: fewer is reported, more is not", func(t *testing.T) {
 		check := checkDepositHeaderCounts(declared(10, 0, 5, 0), "", staged(10, 0, 6, 0), 0)
 		assert.True(t, check.Passed, "resolving a host-only registrar can add a copy")
+		assert.Contains(t, check.Message, "5 hosts")
+		assert.Contains(t, check.Message, "6 host(s) were staged before hosts were made per registrar, 1 more than the header declares")
+		assert.EqualValues(t, 1, check.Detail.(map[string]int64)["hosts_more_than_declared"])
+
+		check = checkDepositHeaderCounts(declared(10, 0, 5, 0), "", staged(10, 0, 5, 0), 0)
+		assert.True(t, check.Passed)
+		assert.NotContains(t, check.Message, "more than the header declares")
 
 		check = checkDepositHeaderCounts(declared(10, 0, 5, 0), "", staged(10, 0, 4, 0), 0)
 		assert.False(t, check.Passed)

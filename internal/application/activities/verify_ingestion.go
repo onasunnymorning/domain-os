@@ -505,8 +505,14 @@ func hostImportChecks(v services.HostImportVerification) []VerificationCheck {
 		}
 		return c
 	}
+	links := equal("host_links", "Every staged domain-host link is stored", "error", "Link count", v.StagedLinks, v.StoredLinks)
+	if v.StagedLinkRepeats > 0 {
+		// The staging report counts link rows, this one links: without the
+		// number the two reports seem to disagree about the same deposit.
+		links.Message += fmt.Sprintf(". %d more staged row(s) repeat a link of the same domain to the same nameserver; a link is stored once, so they are not counted", v.StagedLinkRepeats)
+	}
 	return []VerificationCheck{
-		equal("host_links", "Every staged domain-host link is stored", "error", "Link count", v.StagedLinks, v.StoredLinks),
+		links,
 		none("host_links_cross_sponsor", "No domain of the TLD is linked to another registrar's host",
 			"link(s) join a domain to a host of another registrar", v.CrossSponsorLinks),
 		equal("hosts_linked", "Every staged host is stored and used by a domain of the TLD", "error", "Host count", v.StagedHosts, v.LinkedHosts),

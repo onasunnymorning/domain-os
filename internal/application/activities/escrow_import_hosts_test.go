@@ -458,6 +458,17 @@ func TestHostImportChecks(t *testing.T) {
 		}
 	})
 
+	// The .blog trial: 853949 link rows staged, 853941 links stored, and
+	// each report gave its own number without a word about the other.
+	t.Run("repeated link rows are named, and do not fail", func(t *testing.T) {
+		c := byRule(hostImportChecks(services.HostImportVerification{StagedLinks: 9, StoredLinks: 9, StagedLinkRepeats: 2}))["host_links"]
+		assert.True(t, c.Passed)
+		assert.Equal(t, "Staged: 9, Live: 9. 2 more staged row(s) repeat a link of the same domain to the same nameserver; a link is stored once, so they are not counted", c.Message)
+
+		c = byRule(hostImportChecks(services.HostImportVerification{StagedLinks: 9, StoredLinks: 9}))["host_links"]
+		assert.Equal(t, "Staged: 9, Live: 9", c.Message)
+	})
+
 	t.Run("every difference is reported", func(t *testing.T) {
 		checks := byRule(hostImportChecks(services.HostImportVerification{
 			StagedHosts: 7, LinkedHosts: 6, StagedLinks: 9, StoredLinks: 8, CrossSponsorLinks: 2,
