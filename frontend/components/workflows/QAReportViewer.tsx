@@ -32,7 +32,9 @@ interface QACheck {
   affectedCount: number;
   message: string;
   detail?: Record<string, any>;
-  sampledItems?: Record<string, any>[];
+  // A row per item. Reports stored before every check sent rows can hold
+  // plain values (a list of IDs) instead.
+  sampledItems?: unknown[];
 }
 
 interface QAReport {
@@ -92,9 +94,27 @@ function formatCellValue(value: any): string {
 // Sampled Items Table
 // =============================================================================
 
-function SampledItemsTable({ items, totalCount }: { items: Record<string, any>[]; totalCount: number }) {
+// sampleRows gives every sampled item named columns. An item that is not an
+// object (an ID on its own) becomes a row with one column: Object.keys of a
+// string is its character positions, which drew an ID one letter per column.
+export function sampleRows(items: unknown[]): { columns: string[]; rows: Record<string, unknown>[] } {
+  const rows = items.map((item) =>
+    item !== null && typeof item === 'object' && !Array.isArray(item)
+      ? (item as Record<string, unknown>)
+      : { value: item },
+  );
+  const columns: string[] = [];
+  for (const row of rows) {
+    for (const key of Object.keys(row)) {
+      if (!columns.includes(key)) columns.push(key);
+    }
+  }
+  return { columns, rows };
+}
+
+function SampledItemsTable({ items, totalCount }: { items: unknown[]; totalCount: number }) {
   if (!items || items.length === 0) return null;
-  const columns = Object.keys(items[0]);
+  const { columns, rows } = sampleRows(items);
 
   return (
     <div className="space-y-1.5">
@@ -113,7 +133,7 @@ function SampledItemsTable({ items, totalCount }: { items: Record<string, any>[]
             </tr>
           </thead>
           <tbody>
-            {items.map((item, i) => (
+            {rows.map((item, i) => (
               <tr key={i} className="border-t">
                 {columns.map((col) => (
                   <td key={col} className="text-muted-foreground max-w-[200px] truncate whitespace-nowrap px-2 py-1.5 font-mono">

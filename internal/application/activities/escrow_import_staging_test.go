@@ -286,7 +286,10 @@ func TestCheckStagedContactPostalInfo(t *testing.T) {
 		assert.False(t, check.Passed)
 		assert.Equal(t, "warning", check.Severity, "it does not close the gate: the deposit cannot be made to say more")
 		assert.Equal(t, 2, check.AffectedCount)
-		assert.Equal(t, []string{"c-blank-1", "c-blank-2"}, check.SampledItems)
+		assert.Equal(t, []map[string]string{
+			{"contact": "c-blank-1", "missing": "name, city, country code"},
+			{"contact": "c-blank-2", "missing": "city"},
+		}, check.SampledItems, "a row per contact with named columns, which is what the report viewer draws")
 		assert.Equal(t, map[string]int64{"contact_postal_info_incomplete": 3, "contact_postal_info_without_name": 1,
 			"contact_postal_info_without_city": 2, "contact_postal_info_without_country": 1}, summary)
 		assert.Contains(t, check.Message, "3 postal info record(s) of 2 contact(s) lack a required field: 1 have no name, 2 no city, 1 no country code")

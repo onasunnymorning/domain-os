@@ -537,6 +537,15 @@ func checkStagedHosts(ctx context.Context, db *sql.DB, tld string, summary map[s
 	summary["hosts_internal_copies"] = n
 	copies.AffectedCount = int(n)
 	copies.Message = fmt.Sprintf("%d host(s) are a registrar's own host under another registrar's domain. Such a host is a nameserver only of its own registrar's domains, never of the domain it is under, so it yields no glue and is imported without addresses (ADR 0006)", n)
+	if n > 0 {
+		if copies.SampledItems, err = sample("other registrars' internal hosts", `
+			SELECT h.name, h.clid, c.parent, c.sponsor
+			FROM hosts h JOIN _host_class c ON c.name = h.name
+			WHERE c.parent IS NOT NULL AND h.clid IS NOT c.sponsor
+			ORDER BY h.name, h.clid LIMIT 50`, "host", "clID", "superordinateDomain", "superordinateDomainClID"); err != nil {
+			return nil, err
+		}
+	}
 
 	addressed, err := hasTable("host_addresses")
 	if err != nil {
