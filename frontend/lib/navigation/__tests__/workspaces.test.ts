@@ -58,6 +58,7 @@ describe('WORKSPACES', () => {
       '/registrars',
       '/domains',
       '/contacts',
+      '/hosts',
       '/epp',
       '/lifecycle-policies',
       '/reference',

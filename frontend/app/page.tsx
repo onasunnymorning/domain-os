@@ -19,6 +19,7 @@ import { useRegistrarCount } from '@/lib/hooks/useRegistrars';
 import { useDomainCount } from '@/lib/hooks/useDomains';
 import { useContactCount } from '@/lib/hooks/useContacts';
 import { countLabel as contactCountLabel } from '@/lib/contacts/listFilters';
+import { countLabel as hostCountLabel } from '@/lib/hosts/listFilters';
 import { formatCompactNumber } from '@/lib/utils/numberUtils';
 import { useHostCount } from '@/lib/hooks/useHosts';
 import { format } from 'date-fns';
@@ -132,6 +133,10 @@ export default function Home() {
   const countLabels: (string | undefined)[] = [];
   if (contactCount && (contactCount.Estimated || contactCount.Capped)) {
     countLabels[4] = contactCountLabel(contactCount, formatCompactNumber);
+  }
+  // The host count follows the same rule (ADR 0034).
+  if (hostCount && (hostCount.Estimated || hostCount.Capped)) {
+    countLabels[5] = hostCountLabel(hostCount, formatCompactNumber);
   }
 
   const loadings = [

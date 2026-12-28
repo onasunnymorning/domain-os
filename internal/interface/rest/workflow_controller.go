@@ -348,6 +348,11 @@ func (c *WorkflowController) LaunchWorkflow(ctx *gin.Context) {
 		workflow = "ReconcileRegistrars"
 		args = []interface{}{workflows.ReconcileRegistrarsParams{}}
 
+	case "refresh-host-names":
+		wfID = fmt.Sprintf("refresh-host-names-%s", ts)
+		workflow = workflows.RefreshHostNames
+		args = []interface{}{workflows.RefreshHostNamesParams{}}
+
 	case "update-fx":
 		var fxParams workflows.UpdateFXParams
 		if req.Params != nil {

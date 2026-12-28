@@ -18,8 +18,8 @@ import (
 func Test_desiredSchedules_AllDefined(t *testing.T) {
 	specs := desiredSchedules(testOptions)
 
-	// We must have exactly 13 schedules.
-	require.Len(t, specs, 13, "expected 13 schedules in desiredSchedules()")
+	// We must have exactly 14 schedules.
+	require.Len(t, specs, 14, "expected 14 schedules in desiredSchedules()")
 
 	// Map by ID for easy lookup
 	byID := make(map[string]scheduleSpec, len(specs))
@@ -49,6 +49,18 @@ func Test_desiredSchedules_AllDefined(t *testing.T) {
 		require.Len(t, s.Args, 1)
 		_, ok = s.Args[0].(workflows.RefreshTMCHParams)
 		assert.True(t, ok, "RefreshTMCH args should be RefreshTMCHParams, got %T", s.Args[0])
+		assert.NotEmpty(t, s.Note)
+	})
+
+	t.Run("refresh-host-names", func(t *testing.T) {
+		s, ok := byID["refresh-host-names"]
+		require.True(t, ok, "missing schedule refresh-host-names")
+		assert.Equal(t, temporal.QueueScheduled, s.Queue)
+		assert.Equal(t, 24*time.Hour, s.Interval)
+		assert.Equal(t, 7*time.Hour, s.Offset)
+		require.Len(t, s.Args, 1)
+		_, ok = s.Args[0].(workflows.RefreshHostNamesParams)
+		assert.True(t, ok, "RefreshHostNames args should be RefreshHostNamesParams, got %T", s.Args[0])
 		assert.NotEmpty(t, s.Note)
 	})
 

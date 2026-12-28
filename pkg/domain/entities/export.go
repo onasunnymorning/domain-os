@@ -20,10 +20,11 @@ const (
 	ExportKindDomains    ExportKind = "domains"
 	ExportKindRegistrars ExportKind = "registrars"
 	ExportKindContacts   ExportKind = "contacts"
+	ExportKindHosts      ExportKind = "hosts"
 )
 
 // ExportKinds are the lists that can be exported.
-var ExportKinds = []ExportKind{ExportKindDomains, ExportKindRegistrars, ExportKindContacts}
+var ExportKinds = []ExportKind{ExportKindDomains, ExportKindRegistrars, ExportKindContacts, ExportKindHosts}
 
 // ExportState is where a background export is.
 type ExportState string

@@ -37,6 +37,7 @@ func NewExportActivities(gormDB *gorm.DB, repositoryID entities.RepositoryID) *E
 		services.NewDomainExportSource(postgres.NewDomainRepository(gormDB, repositoryID), nil),
 		services.NewRegistrarExportSource(postgres.NewGormRegistrarRepository(gormDB)),
 		services.NewContactExportSource(postgres.NewContactRepository(gormDB, repositoryID)),
+		services.NewHostExportSource(postgres.NewGormHostRepository(gormDB, repositoryID)),
 	})}
 }
 

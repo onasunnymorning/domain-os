@@ -29,6 +29,7 @@ func NewExportController(e *gin.Engine, svc interfaces.ExportService, handler gi
 	e.POST("/domains/exports", handler, ctrl.ExportDomains)
 	e.POST("/registrars/exports", handler, ctrl.ExportRegistrars)
 	e.POST("/contacts/exports", handler, ctrl.ExportContacts)
+	e.POST("/hosts/exports", handler, ctrl.ExportHosts)
 	g := e.Group("/exports", handler)
 	{
 		g.GET("", ctrl.List)
@@ -53,11 +54,11 @@ func exportError(ctx *gin.Context, err error) {
 	case errors.Is(err, entities.ErrExportExpired):
 		ctx.JSON(http.StatusGone, gin.H{"error": err.Error()})
 	case errors.Is(err, entities.ErrExportNotStarted), errors.Is(err, entities.ErrDomainSearchTimeout),
-		errors.Is(err, entities.ErrContactSearchTimeout):
+		errors.Is(err, entities.ErrContactSearchTimeout), errors.Is(err, entities.ErrHostSearchTimeout):
 		ctx.JSON(http.StatusServiceUnavailable, gin.H{"error": err.Error()})
 	case errors.Is(err, entities.ErrExportKindUnknown), errors.Is(err, entities.ErrExportInvalid),
 		errors.Is(err, entities.ErrInvalidRoid), errors.Is(err, entities.ErrInvalidDomainFilter),
-		errors.Is(err, entities.ErrInvalidContactFilter):
+		errors.Is(err, entities.ErrInvalidContactFilter), errors.Is(err, entities.ErrInvalidHostFilter):
 		ctx.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 	default:
 		ctx.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
@@ -129,6 +130,26 @@ func (ctrl *ExportController) ExportContacts(ctx *gin.Context) {
 		return
 	}
 	ctrl.request(ctx, entities.ExportKindContacts, filter)
+}
+
+// ExportHosts godoc
+// @Summary Export the hosts a filter matches as CSV
+// @Description Exports the hosts list (ADR 0031, ADR 0034) with the filter parameters of GET /hosts. A row is what the list shows; its count of domains stops at 1,000 and then reads "1000+". The response is the CSV (200) up to the cutoff, and the record of a background export (202) above it; see POST /domains/exports.
+// @Tags Exports
+// @Produce text/csv
+// @Produce json
+// @Success 200 {file} binary
+// @Success 202 {object} entities.Export
+// @Failure 400 {object} map[string]string
+// @Failure 503 {object} map[string]string
+// @Router /hosts/exports [post]
+func (ctrl *ExportController) ExportHosts(ctx *gin.Context) {
+	filter, err := getHostListFilterFromContext(ctx)
+	if err != nil {
+		exportError(ctx, err)
+		return
+	}
+	ctrl.request(ctx, entities.ExportKindHosts, filter)
 }
 
 // ExportRegistrars godoc

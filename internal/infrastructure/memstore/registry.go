@@ -1084,24 +1084,28 @@ func (v registryHosts) links(roid int64, match func(*entities.Domain) bool) (int
 	return n, nil
 }
 
-// ListHosts filters by ClidEquals and NameLike (a substring, as ILIKE
-// %x% is), ordered by name, cursor by name.
-func (v registryHosts) ListHosts(_ context.Context, q queries.ListItemsQuery) ([]*entities.Host, string, error) {
+// ListHosts filters by ClidEquals, NameEquals and Search (a substring),
+// ordered by name, cursor by name. It does not say how much uses a host.
+func (v registryHosts) ListHosts(_ context.Context, q queries.ListItemsQuery) ([]*entities.HostListItem, string, error) {
 	v.r.mu.Lock()
 	defer v.r.mu.Unlock()
 	if v.r.err != nil {
 		return nil, "", v.r.err
 	}
 	f, _ := q.Filter.(queries.ListHostsFilter)
-	var all []*entities.Host
+	var all []*entities.HostListItem
 	for _, h := range v.r.hosts {
 		if (f.ClidEquals == "" || h.ClID.String() == f.ClidEquals) &&
-			strings.Contains(strings.ToLower(h.Name.String()), strings.ToLower(f.NameLike)) &&
+			(f.NameEquals == "" || h.Name.String() == f.HostName()) &&
+			strings.Contains(strings.ToLower(h.Name.String()), strings.ToLower(f.Search)) &&
 			h.Name.String() > q.PageCursor {
-			all = append(all, h.DeepCopy())
+			all = append(all, &entities.HostListItem{
+				RoID: h.RoID, Name: h.Name, Addresses: slices.Clone(h.Addresses), ClID: h.ClID,
+				CreatedAt: h.CreatedAt, UpdatedAt: h.UpdatedAt,
+			})
 		}
 	}
-	slices.SortFunc(all, func(a, b *entities.Host) int { return strings.Compare(a.Name.String(), b.Name.String()) })
+	slices.SortFunc(all, func(a, b *entities.HostListItem) int { return strings.Compare(a.Name.String(), b.Name.String()) })
 	if q.PageSize > 0 && len(all) > q.PageSize {
 		return all[:q.PageSize], all[q.PageSize-1].Name.String(), nil
 	}

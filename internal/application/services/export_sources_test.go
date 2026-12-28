@@ -3,6 +3,7 @@ package services
 import (
 	"context"
 	"encoding/json"
+	"net/netip"
 	"testing"
 	"time"
 
@@ -128,6 +129,45 @@ func TestContactExportSource(t *testing.T) {
 	// The source gives the value as it is; the framework makes cells safe.
 	assert.Equal(t, []string{"c-anna", "1_CONT-APEX", "=Anna", "Anna GmbH", "anna@example.com", "DE", "rar-a", "2026-11-01T10:00:00Z", "2026-11-01T10:00:00Z", "in use"}, rows[0])
 	assert.Equal(t, []string{"c-fred", "2_CONT-APEX", "", "", "", "", "rar-b", "", "", "unused"}, rows[1])
+
+	_, _, err = src.Page(context.Background(), json.RawMessage(`[]`), "", 10)
+	require.ErrorIs(t, err, entities.ErrExportInvalid)
+}
+
+type fakeHostLister struct {
+	got   queries.ListItemsQuery
+	items []*entities.HostListItem
+}
+
+func (f *fakeHostLister) ListHosts(_ context.Context, params queries.ListItemsQuery) ([]*entities.HostListItem, string, error) {
+	f.got = params
+	return f.items, "next-page", nil
+}
+
+func TestHostExportSource(t *testing.T) {
+	created := time.Date(2026, 11, 1, 10, 0, 0, 0, time.UTC)
+	lister := &fakeHostLister{items: []*entities.HostListItem{
+		{Name: "ns1.example.com", RoID: "1_HOST-APEX", ClID: "rar-a", CreatedAt: created, UpdatedAt: created,
+			Addresses: []netip.Addr{netip.MustParseAddr("192.0.2.1"), netip.MustParseAddr("2001:db8::1")},
+			Domains:   entities.HostListLinkCap, DomainsCapped: true, Used: true},
+		{Name: "ns2.example.com", RoID: "2_HOST-APEX", ClID: "rar-b"},
+	}}
+	src := NewHostExportSource(lister)
+	assert.Equal(t, entities.ExportKindHosts, src.Kind())
+	want := queries.ListHostsFilter{Usage: entities.HostUsageUnused, ClidEquals: "rar-a", SortOrder: "desc"}
+	filter, err := json.Marshal(want)
+	require.NoError(t, err)
+
+	rows, next, err := src.Page(context.Background(), filter, "1_HOST-APEX", 500)
+	require.NoError(t, err)
+	assert.Equal(t, "next-page", next)
+	assert.Equal(t, queries.ListItemsQuery{PageSize: 500, PageCursor: "1_HOST-APEX", Filter: want}, lister.got)
+
+	require.Len(t, rows, 2)
+	assert.Len(t, rows[0], len(src.Header()))
+	// A count that stopped at the row's cap says so.
+	assert.Equal(t, []string{"ns1.example.com", "1_HOST-APEX", "rar-a", "192.0.2.1; 2001:db8::1", "2026-11-01T10:00:00Z", "2026-11-01T10:00:00Z", "1000+", "in use"}, rows[0])
+	assert.Equal(t, []string{"ns2.example.com", "2_HOST-APEX", "rar-b", "", "", "", "0", "unused"}, rows[1])
 
 	_, _, err = src.Page(context.Background(), json.RawMessage(`[]`), "", 10)
 	require.ErrorIs(t, err, entities.ErrExportInvalid)

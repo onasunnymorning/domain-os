@@ -63,6 +63,7 @@ The stored `linked` status is not kept up to date. EPP works it out on each `inf
 - A contact created a moment ago is unused until its domain is. A page that lists unused contacts to clean up should leave out the newest, with `created_before`.
 - Unused says nothing uses the contact now. It does not say the contact may be deleted: a status may forbid it.
 - An export of a filter that the time limit cuts off fails the same way the list does, on the page it stopped at; the background export resumes from its last part on a retry (ADR 0031).
+- A search asks first how many contacts it matches, so that a search with few matches is never answered by walking the ROID index (ADR 0034, decision 10).
 - The estimate moves with the table's statistics. Two counts of the same filter can differ after an `ANALYZE`.
 
 ## What a new filter needs

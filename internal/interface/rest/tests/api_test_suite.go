@@ -173,7 +173,7 @@ func NewTestAPI() (*TestAPI, error) {
 	rest.NewRegistryOperatorController(router, registryOperatorService, auth)
 	rest.NewTLDController(router, tldService, domainService, auth)
 	rest.NewDomainController(router, domainService, auth)
-	rest.NewHostController(router, hostService, auth)
+	rest.NewHostController(router, hostService, services.NewHostNameService(postgres.NewHostNameUsageRepository(db)), auth)
 	rest.NewRegistrarController(router, registrarService, ianaRegistrarService, auth)
 	rest.NewContactController(router, contactService, auth)
 	rest.NewPhaseController(router, phaseService, auth)

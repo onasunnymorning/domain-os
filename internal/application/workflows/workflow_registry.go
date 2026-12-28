@@ -181,6 +181,21 @@ func GetWorkflowRegistry() []WorkflowMeta {
 			docFile: "refreshTMCH.doc.md",
 		},
 		{
+			Key:          "refresh-host-names",
+			Name:         "Refresh Host Names",
+			Description:  "Counts, for every name a host carries, how many registrars hold a host of that name and how many domains use them, a range of names at a time; the host names list reads the figures (ADR 0034)",
+			Queue:        temporal.QueueScheduled,
+			Category:     "data",
+			Tags:         []string{"data", "hosts"},
+			Scheduled:    true,
+			ScheduleInfo: "Daily at 07:00 UTC",
+			ScheduleID:   "refresh-host-names",
+			Steps: []WorkflowStep{
+				{Key: "count-host-names", Label: "Count host names (a range at a time → write what changed)", ActivityName: "CountHostNames"},
+			},
+			docFile: "refreshHostNames.doc.md",
+		},
+		{
 			Key:          "refresh-reference-data",
 			Name:         "Refresh Reference Data",
 			Description:  "Fetches what ICANN and IANA publish about TLDs and operators (gtlds.json, the root list, the RDAP bootstrap file, IANA's RDAP record of each TLD) and stores each newer generation; used only for suggestions (ADR 0027)",
