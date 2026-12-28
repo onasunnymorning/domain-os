@@ -2316,6 +2316,13 @@ func (a *EscrowImportActivities) QAStagedDatabase(ctx context.Context, args QASt
 	report.Summary["domains"] = countTable("domains")
 	report.Summary["nndns"] = countTable("nndns")
 	report.Summary["domain_hosts"] = countTable("domain_nameservers")
+	// Rows that name a domain and a nameserver an earlier row already names.
+	// The import stores a link once, so the verification counts that many
+	// fewer links than there are rows here.
+	var distinctLinks int64
+	if err := db.QueryRow(`SELECT COUNT(*) FROM (SELECT DISTINCT domain_name, nameserver FROM domain_nameservers)`).Scan(&distinctLinks); err == nil {
+		report.Summary["domain_hosts_repeated"] = report.Summary["domain_hosts"] - distinctLinks
+	}
 	report.Summary["registrar_mappings"] = countTable("registrar_mapping")
 
 	// --- What the deposit says about itself ---
@@ -2595,6 +2602,9 @@ func (a *EscrowImportActivities) QAStagedDatabase(ctx context.Context, args QASt
 		}
 		if count == 0 {
 			check.Message = fmt.Sprintf("All %d nameserver references are valid", totalNS)
+			if repeated := report.Summary["domain_hosts_repeated"]; repeated > 0 {
+				check.Message += fmt.Sprintf(". %d of them repeat a link of the same domain to the same nameserver: a link is imported once, so %d link(s) are imported", repeated, totalNS-repeated)
+			}
 		} else {
 			check.Message = fmt.Sprintf("%d nameserver references point to missing hosts", count)
 			sampleQuery := `SELECT domain_name, nameserver FROM domain_nameservers WHERE TRIM(nameserver) NOT IN (SELECT TRIM(name) FROM hosts) LIMIT 50`
