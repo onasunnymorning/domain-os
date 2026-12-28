@@ -297,6 +297,20 @@ func (s *ContactSearchSuite) TestCountPastTheCap() {
 	s.Equal(queries.ContactCount{Count: 6}, count)
 }
 
+// An estimate that fails is undone alone: the transaction it ran in goes on.
+func (s *ContactSearchSuite) TestAFailedEstimateLeavesItsTransactionUsable() {
+	err := s.db.Transaction(func(tx *gorm.DB) error {
+		failed := tx.Transaction(func(sp *gorm.DB) error {
+			_, err := plannedRows(sp, sp.Table("no_such_table").Select("1"))
+			return err
+		})
+		s.Require().Error(failed)
+		var n int64
+		return tx.Model(&Contact{}).Where("cl_id = ?", csRarA).Count(&n).Error
+	})
+	s.Require().NoError(err)
+}
+
 func (s *ContactSearchSuite) TestPlannedRows() {
 	rows, err := plannedRows(s.db, s.db.Model(&Contact{}).Select("1").Where("cl_id = ? AND created_at < ?", csRarA, s.now.Add(time.Hour)))
 	s.Require().NoError(err)

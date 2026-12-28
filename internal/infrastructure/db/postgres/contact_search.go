@@ -266,10 +266,10 @@ func (r *ContactRepository) CountMatching(ctx context.Context, filter queries.Li
 func (r *ContactRepository) countMatching(ctx context.Context, filter queries.ListContactsFilter, limit int, estimate bool) (queries.ContactCount, error) {
 	result := queries.ContactCount{}
 	err := withSearchTimeout(ctx, r.db, contactCountTimeout, entities.ErrContactSearchTimeout, func(tx *gorm.DB) error {
-		matching := func() (*gorm.DB, error) {
-			return setContactFilters(tx.Session(&gorm.Session{NewDB: true}).Model(&Contact{}).Select("1"), filter)
+		matching := func(db *gorm.DB) (*gorm.DB, error) {
+			return setContactFilters(db.Session(&gorm.Session{NewDB: true}).Model(&Contact{}).Select("1"), filter)
 		}
-		q, err := matching()
+		q, err := matching(tx)
 		if err != nil {
 			return err
 		}
@@ -285,12 +285,20 @@ func (r *ContactRepository) countMatching(ctx context.Context, filter queries.Li
 		if !estimate {
 			return nil
 		}
-		if q, err = matching(); err != nil {
-			return err
-		}
 		// The estimate is a courtesy: without it the answer is the cap. It
-		// is only believed when it agrees that there are more than that.
-		if rows, err := plannedRows(tx, q); err == nil && rows > int64(limit) {
+		// runs in a transaction of its own (a savepoint here), so that if
+		// it fails it is undone alone and the count still stands. It is
+		// only believed when it agrees that there are more than the cap.
+		var rows int64
+		estimated := tx.Transaction(func(sp *gorm.DB) error {
+			q, err := matching(sp)
+			if err != nil {
+				return err
+			}
+			rows, err = plannedRows(sp, q)
+			return err
+		})
+		if estimated == nil && rows > int64(limit) {
 			result = queries.ContactCount{Count: rows, Estimated: true}
 		}
 		return nil
