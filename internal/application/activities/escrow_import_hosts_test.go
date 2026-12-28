@@ -248,6 +248,7 @@ func TestCheckStagedHosts(t *testing.T) {
 		assert.True(t, copies.Passed, "another registrar's copy of a host under a domain is expected")
 		assert.Equal(t, "info", copies.Severity)
 		assert.Equal(t, 1, copies.AffectedCount)
+		assert.Equal(t, []map[string]string{{"host": "ns1.a.example", "clID": "rar-two", "superordinateDomain": "a.example", "superordinateDomainClID": "rar-one"}}, copies.SampledItems, "the hosts counted are listed, with the domain each is under and who sponsors it")
 
 		orphanGlue := checkByRule(t, checks, qaRuleHostsNoSuperordinateGlue)
 		assert.True(t, orphanGlue.Passed)

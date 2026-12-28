@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/onasunnymorning/domain-os/internal/application/dataqa"
 	"github.com/onasunnymorning/domain-os/internal/application/services"
@@ -127,20 +128,36 @@ func checkStagedContactPostalInfoComplete(db *sql.DB, summary map[string]int64) 
 		return check, nil
 	}
 
+	// One row per contact, with the fields its records lack: the report
+	// viewer draws a sample as a table and needs named columns.
+	anyBlank := func(col string) string { return "MAX(CASE WHEN " + blank(col) + " THEN 1 ELSE 0 END)" }
 	// #nosec G202 -- as above
-	rows, err := db.Query(`SELECT DISTINCT contact_id FROM ` + services.StagedContactPostalInfoTable + `
-		WHERE ` + blank("name") + ` OR ` + blank("city") + ` OR ` + blank("country_code") + ` ORDER BY contact_id LIMIT 50`)
+	rows, err := db.Query(`SELECT contact_id, `+anyBlank("name")+`, `+anyBlank("city")+`, `+anyBlank("country_code")+`
+		FROM `+services.StagedContactPostalInfoTable+`
+		WHERE `+blank("name")+` OR `+blank("city")+` OR `+blank("country_code")+`
+		GROUP BY contact_id ORDER BY contact_id LIMIT ?`, dataqa.MaxSampledItems)
 	if err != nil {
 		return check, fmt.Errorf("sample staged contact postal info with blank fields: %w", err)
 	}
 	defer rows.Close()
-	var sample []string
+	var sample []map[string]string
 	for rows.Next() {
 		var id string
-		if err := rows.Scan(&id); err != nil {
+		var name, city, country bool
+		if err := rows.Scan(&id, &name, &city, &country); err != nil {
 			return check, fmt.Errorf("sample staged contact postal info with blank fields: %w", err)
 		}
-		sample = append(sample, id)
+		var missing []string
+		if name {
+			missing = append(missing, "name")
+		}
+		if city {
+			missing = append(missing, "city")
+		}
+		if country {
+			missing = append(missing, "country code")
+		}
+		sample = append(sample, map[string]string{"contact": id, "missing": strings.Join(missing, ", ")})
 	}
 	if err := rows.Err(); err != nil {
 		return check, fmt.Errorf("sample staged contact postal info with blank fields: %w", err)
