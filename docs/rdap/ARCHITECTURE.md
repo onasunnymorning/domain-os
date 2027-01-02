@@ -6,6 +6,7 @@
 - [ADR 0020](../adr/0020-rdap-server-architecture.md): the server
 - [ADR 0021](../adr/0021-rdap-publication-and-redaction.md): what a response may contain
 - [ADR 0022](../adr/0022-rdap-access-policies.md): rate limits
+- [ADR 0035](../adr/0035-rdap-adaptive-protection.md): the standard for protection under overload. **Proposed, not accepted**, and a target, not a roadmap: nothing on this page follows it yet. Its guardrails are what a change to limiting is reviewed against
 
 **Every setting, its default and how to change it:** [POLICY_REFERENCE.md](POLICY_REFERENCE.md). **Which field each TLD publishes:** [PUBLICATION_REFERENCE.md](PUBLICATION_REFERENCE.md). **What to do when an alert fires:** [RUNBOOK.md](RUNBOOK.md).
 
