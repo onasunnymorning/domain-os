@@ -183,6 +183,7 @@ func TestNewRegistryReportRefsFromDelegation(t *testing.T) {
 		"gym": time.Date(2026, 9, 19, 0, 0, 0, 0, time.UTC),
 		"fit": time.Date(2026, 10, 31, 23, 0, 0, 0, time.UTC),
 		"com": time.Date(1985, 1, 1, 0, 0, 0, 0, time.UTC),
+		"old": time.Date(2010, 1, 15, 0, 0, 0, 0, time.UTC),
 	}
 	september, october, november := ReportMonth{2026, time.September}, ReportMonth{2026, time.October}, ReportMonth{2026, time.November}
 
@@ -203,21 +204,32 @@ func TestNewRegistryReportRefsFromDelegation(t *testing.T) {
 	assert.Equal(t, ReportMonth{2001, time.January}, FirstRegistryReportMonth(delegated["com"]), "no earlier than the first month a report can cover")
 	assert.Equal(t, ReportMonth{2014, time.February}, FirstRegistryReportMonth(time.Date(2014, 2, 19, 0, 0, 0, 0, time.UTC)))
 
+	// From January 2001 to November 2026 is 311 months, and from January
+	// 2010 it is 203: each is a run of one kind, neither is one of both
+	// kinds, and the two together are more than one run of one kind.
+	for _, name := range []string{"com", "old"} {
+		refs, err = NewRegistryReportRefsFromDelegation([]string{name}, tx, delegated, november, now)
+		require.NoError(t, err, name)
+		assert.LessOrEqual(t, len(refs), RegistryReportSelectionMax, name)
+	}
+	assert.Len(t, refs, 203)
+
 	for name, tc := range map[string]struct {
-		tlds []string
-		to   ReportMonth
-		want error
+		tlds  []string
+		kinds []string
+		to    ReportMonth
+		want  error
 	}{
-		"no TLD":                       {nil, november, ErrRegistryReportSelectionInvalid},
-		"no delegation date":           {[]string{"gym", "yoga"}, november, ErrRegistryReportSelectionInvalid},
-		"delegated after the range":    {[]string{"fit"}, september, ErrRegistryReportSelectionInvalid},
-		"a month that has not ended":   {[]string{"gym"}, ReportMonth{2026, time.December}, ErrRegistryReportSelectionInvalid},
-		"more than one run asks for":   {[]string{"com"}, november, ErrRegistryReportSelectionInvalid},
-		"not a TLD":                    {[]string{"a.b"}, november, ErrReferenceEntryInvalid},
-		"too many over several TLDs":   {[]string{"gym", "com"}, november, ErrRegistryReportSelectionInvalid},
-		"a last month that is not one": {[]string{"gym"}, ReportMonth{2026, 13}, ErrRegistryReportSelectionInvalid},
+		"no TLD":                       {nil, tx, november, ErrRegistryReportSelectionInvalid},
+		"no delegation date":           {[]string{"gym", "yoga"}, tx, november, ErrRegistryReportSelectionInvalid},
+		"delegated after the range":    {[]string{"fit"}, tx, september, ErrRegistryReportSelectionInvalid},
+		"a month that has not ended":   {[]string{"gym"}, tx, ReportMonth{2026, time.December}, ErrRegistryReportSelectionInvalid},
+		"more than one run asks for":   {[]string{"com"}, nil, november, ErrRegistryReportSelectionInvalid},
+		"not a TLD":                    {[]string{"a.b"}, tx, november, ErrReferenceEntryInvalid},
+		"too many over several TLDs":   {[]string{"old", "com"}, tx, november, ErrRegistryReportSelectionInvalid},
+		"a last month that is not one": {[]string{"gym"}, tx, ReportMonth{2026, 13}, ErrRegistryReportSelectionInvalid},
 	} {
-		_, err := NewRegistryReportRefsFromDelegation(tc.tlds, tx, delegated, tc.to, now)
+		_, err := NewRegistryReportRefsFromDelegation(tc.tlds, tc.kinds, delegated, tc.to, now)
 		assert.ErrorIs(t, err, tc.want, name)
 	}
 	_, err = NewRegistryReportRefsFromDelegation([]string{"gym"}, []string{"zone"}, delegated, november, now)
