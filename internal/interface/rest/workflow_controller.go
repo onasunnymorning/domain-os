@@ -1024,7 +1024,10 @@ func findBucketForKey(ctx context.Context, key string) (*storage.S3Client, error
 // registryReportsParams reads the parameters of a refresh-registry-reports
 // launch: tlds (a list, or one string with commas), kinds (the same; both
 // kinds of report when left out), from and to (months, "2026-07"; to is
-// from when left out). None at all asks for what is due. A selection that
+// from when left out). from may be "earliest": each TLD is then asked for
+// from the month it was delegated, which the worker reads from the stored
+// reference data, up to to or the last month that has ended. None at all
+// asks for what is due. A selection that
 // cannot be asked for is refused here, with the domain's own reason, before
 // a workflow is started for it.
 func registryReportsParams(params map[string]interface{}, now time.Time) (workflows.RefreshRegistryReportsParams, error) {
@@ -1047,8 +1050,14 @@ func registryReportsParams(params map[string]interface{}, now time.Time) (workfl
 	if out.From == "" {
 		return out, fmt.Errorf("%w: from is required with tlds", entities.ErrRegistryReportSelectionInvalid)
 	}
-	from, err := entities.ParseReportMonth(out.From)
-	if err != nil {
+	earliest := entities.IsRegistryReportFromEarliest(out.From)
+	from := entities.LastEndedReportMonth(now)
+	if earliest {
+		// The first month is each TLD's own and is worked out by the
+		// worker. What can be checked here is the rest: the TLDs, the
+		// kinds and the last month, as a selection of that one month.
+		out.From = entities.RegistryReportFromEarliest
+	} else if from, err = entities.ParseReportMonth(out.From); err != nil {
 		return out, err
 	}
 	to := from
@@ -1056,6 +1065,9 @@ func registryReportsParams(params map[string]interface{}, now time.Time) (workfl
 		if to, err = entities.ParseReportMonth(out.To); err != nil {
 			return out, err
 		}
+	}
+	if earliest {
+		from = to
 	}
 	if _, err := entities.NewRegistryReportRefs(out.TLDs, out.Kinds, from, to, now); err != nil {
 		return out, err

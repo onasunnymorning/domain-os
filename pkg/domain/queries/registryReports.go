@@ -42,7 +42,10 @@ type RegistryReportSelection struct {
 	// every kind.
 	Kinds []string `json:"kinds,omitempty"`
 	// From and To are months as entities.ParseReportMonth reads them. To
-	// is From when left empty.
+	// is From when left empty. From may instead be
+	// entities.RegistryReportFromEarliest: each TLD is then asked for from
+	// the month it was delegated, and To is the last month that has ended
+	// when left empty.
 	From string `json:"from,omitempty"`
 	To   string `json:"to,omitempty"`
 }

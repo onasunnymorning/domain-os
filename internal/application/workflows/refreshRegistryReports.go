@@ -30,7 +30,8 @@ type RefreshRegistryReportsParams struct {
 	// "activity". Both when empty.
 	Kinds []string `json:"kinds,omitempty"`
 	// From and To are months, "2026-07" or "202607". To is From when
-	// empty.
+	// empty. From may be "earliest": each TLD is asked for from the month
+	// it was delegated, up to To or the last month that has ended.
 	From string `json:"from,omitempty"`
 	To   string `json:"to,omitempty"`
 }

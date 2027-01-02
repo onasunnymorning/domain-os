@@ -64,6 +64,25 @@ describe('registry reports launch parameters', () => {
   });
 });
 
+describe('registry reports from the earliest report', () => {
+  it('names "earliest" in place of a first month, whatever month was typed before', () => {
+    expect(registryReportParams({ mode: 'backfill', tldsText: 'xyz', earliest: true, from: '2012-01' })).toEqual({
+      tlds: ['xyz'],
+      from: 'earliest',
+    });
+    expect(registryReportParams({ mode: 'backfill', tldsText: 'xyz', earliest: true, to: '2020-06', kind: 'activity' })).toEqual({
+      tlds: ['xyz'],
+      from: 'earliest',
+      to: '2020-06',
+      kinds: ['activity'],
+    });
+  });
+
+  it('leaves the count to the server', () => {
+    expect(registryReportCount({ mode: 'backfill', tldsText: 'xyz', earliest: true, from: '2026-07' })).toBe(0);
+  });
+});
+
 describe('registry report kinds', () => {
   const backfill = { mode: 'backfill', tldsText: 'accountant accountants', from: '2026-07', to: '2026-08' };
 
@@ -112,5 +131,26 @@ describe('WorkflowLaunchForm for refresh-registry-reports', () => {
     );
     expect(await screen.findByDisplayValue('accountant')).toBeInTheDocument();
     expect(launchMock).not.toHaveBeenCalled();
+  });
+
+  it('launches a backfill from the earliest report once a TLD is named', async () => {
+    render(
+      <WorkflowLaunchForm
+        workflow={workflow}
+        onClose={vi.fn()}
+        onLaunched={vi.fn()}
+        initialParams={{ mode: 'backfill' }}
+      />,
+    );
+    const launchButton = screen.getByRole('button', { name: /launch workflow/i });
+    await userEvent.click(screen.getByRole('switch', { name: 'From the earliest report' }));
+    expect(screen.getByLabelText('From')).toBeDisabled();
+    expect(launchButton).toBeDisabled();
+    await userEvent.type(screen.getByLabelText('TLDs'), 'xyz');
+    expect(screen.getByText(/from the month it was delegated/)).toBeInTheDocument();
+    await userEvent.click(launchButton);
+    await waitFor(() =>
+      expect(launchMock).toHaveBeenCalledWith('refresh-registry-reports', { tlds: ['xyz'], from: 'earliest' }),
+    );
   });
 });

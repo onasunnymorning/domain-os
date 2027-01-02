@@ -31,6 +31,15 @@ func TestRegistryReportsParams(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, []string{"transactions", "activity"}, got.Kinds)
 
+	// From the earliest report: the first month is the worker's to find,
+	// so only the rest is checked here.
+	got, err = registryReportsParams(map[string]interface{}{"tlds": "xyz", "from": " Earliest "}, now)
+	require.NoError(t, err)
+	assert.Equal(t, workflows.RefreshRegistryReportsParams{TLDs: []string{"xyz"}, From: "earliest"}, got)
+	got, err = registryReportsParams(map[string]interface{}{"tlds": "xyz", "from": "earliest", "to": "2020-06"}, now)
+	require.NoError(t, err)
+	assert.Equal(t, workflows.RefreshRegistryReportsParams{TLDs: []string{"xyz"}, From: "earliest", To: "2020-06"}, got)
+
 	// No parameters: the scheduled run, started by hand.
 	for _, params := range []map[string]interface{}{nil, {}, {"tlds": []interface{}{}}, {"tlds": " "}} {
 		got, err = registryReportsParams(params, now)
@@ -54,6 +63,10 @@ func TestRegistryReportsParams(t *testing.T) {
 		"too many":                   {map[string]interface{}{"tlds": "gym,fit", "from": "2001-01", "to": "2026-08"}, entities.ErrRegistryReportSelectionInvalid},
 		"not a kind":                 {map[string]interface{}{"tlds": "gym", "kinds": "zone", "from": "2026-07"}, entities.ErrRegistryReportKindInvalid},
 		"kinds of the wrong type":    {map[string]interface{}{"tlds": "gym", "kinds": 7, "from": "2026-07"}, entities.ErrRegistryReportSelectionInvalid},
+		"earliest without TLDs":      {map[string]interface{}{"from": "earliest"}, entities.ErrRegistryReportSelectionInvalid},
+		"earliest to no month":       {map[string]interface{}{"tlds": "gym", "from": "earliest", "to": "soon"}, entities.ErrReportMonthInvalid},
+		"earliest to a month ahead":  {map[string]interface{}{"tlds": "gym", "from": "earliest", "to": "2026-12"}, entities.ErrRegistryReportSelectionInvalid},
+		"earliest of no kind":        {map[string]interface{}{"tlds": "gym", "kinds": "zone", "from": "earliest"}, entities.ErrRegistryReportKindInvalid},
 		"kinds and nothing else":     {map[string]interface{}{"kinds": "activity"}, entities.ErrRegistryReportSelectionInvalid},
 		"too many with both kinds":   {map[string]interface{}{"tlds": "gym", "from": "2005-01", "to": "2026-08"}, entities.ErrRegistryReportSelectionInvalid},
 	} {

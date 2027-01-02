@@ -35,7 +35,8 @@ type RegistryReportActivities struct {
 // nothing, so the schedule can exist on every installation.
 func NewRegistryReportActivities(gormDB *gorm.DB, cfg reference.RegistryReportsConfig) *RegistryReportActivities {
 	fetcher := reference.NewRegistryReports(cfg, nil, reference.WithRegistryReportsGate(postgres.NewRegistryReportFetchGate(gormDB)))
-	return &RegistryReportActivities{svc: services.NewRegistryReportService(postgres.NewRegistryReportRepository(gormDB), postgres.NewIANARegistrarRepository(gormDB), fetcher)}
+	return &RegistryReportActivities{svc: services.NewRegistryReportService(postgres.NewRegistryReportRepository(gormDB), postgres.NewIANARegistrarRepository(gormDB), fetcher,
+		services.WithRegistryReportDelegations(postgres.NewReferenceRepository(gormDB)))}
 }
 
 // NewRegistryReportActivitiesWithService builds the activities on a

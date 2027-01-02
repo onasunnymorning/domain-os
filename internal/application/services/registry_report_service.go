@@ -27,7 +27,10 @@ type RegistryReportService struct {
 	repo      repositories.RegistryReportRepository
 	directory repositories.IANARegistrarRepository
 	fetcher   interfaces.RegistryReportFetcher
-	now       func() time.Time
+	// delegations says when a TLD was delegated; nil when the service was
+	// built without the reference data.
+	delegations interfaces.RegistryReportDelegations
+	now         func() time.Time
 }
 
 var _ interfaces.RegistryReportService = (*RegistryReportService)(nil)
@@ -38,6 +41,13 @@ type RegistryReportOption func(*RegistryReportService)
 // WithRegistryReportClock replaces the clock (tests).
 func WithRegistryReportClock(now func() time.Time) RegistryReportOption {
 	return func(s *RegistryReportService) { s.now = now }
+}
+
+// WithRegistryReportDelegations gives the service the stored reference
+// data, which a backfill from the earliest report reads each TLD's
+// delegation date from.
+func WithRegistryReportDelegations(delegations interfaces.RegistryReportDelegations) RegistryReportOption {
+	return func(s *RegistryReportService) { s.delegations = delegations }
 }
 
 // NewRegistryReportService builds the service; fetcher may be nil, in
@@ -61,7 +71,7 @@ func (s *RegistryReportService) Plan(ctx context.Context, selection queries.Regi
 	if !selection.Scheduled() {
 		// A backfill's selection is checked even with the source off, so
 		// that what is wrong with it is said either way.
-		refs, err := registryReportSelection(selection, now)
+		refs, err := s.selection(ctx, selection, now)
 		if err != nil {
 			return nil, err
 		}
@@ -108,22 +118,53 @@ func (s *RegistryReportService) Plan(ctx context.Context, selection queries.Regi
 	return plan, nil
 }
 
-// registryReportSelection reads a backfill's selection.
-func registryReportSelection(selection queries.RegistryReportSelection, now time.Time) ([]entities.RegistryReportRef, error) {
+// selection reads a backfill's selection. One from the earliest report
+// reads each TLD's delegation date from the stored reference data; no
+// request is made to find a first month.
+func (s *RegistryReportService) selection(ctx context.Context, selection queries.RegistryReportSelection, now time.Time) ([]entities.RegistryReportRef, error) {
 	if strings.TrimSpace(selection.From) == "" {
 		return nil, fmt.Errorf("%w: no first month", entities.ErrRegistryReportSelectionInvalid)
 	}
-	from, err := entities.ParseReportMonth(selection.From)
-	if err != nil {
-		return nil, err
+	earliest := entities.IsRegistryReportFromEarliest(selection.From)
+	var (
+		from entities.ReportMonth
+		err  error
+	)
+	if !earliest {
+		if from, err = entities.ParseReportMonth(selection.From); err != nil {
+			return nil, err
+		}
 	}
 	to := from
+	if earliest {
+		to = entities.LastEndedReportMonth(now)
+	}
 	if strings.TrimSpace(selection.To) != "" {
 		if to, err = entities.ParseReportMonth(selection.To); err != nil {
 			return nil, err
 		}
 	}
-	return entities.NewRegistryReportRefs(selection.TLDs, selection.Kinds, from, to, now)
+	if !earliest {
+		return entities.NewRegistryReportRefs(selection.TLDs, selection.Kinds, from, to, now)
+	}
+	delegated := map[string]time.Time{}
+	for _, raw := range selection.TLDs {
+		name, err := entities.NormalizeReferenceTLDName(raw)
+		if err != nil {
+			return nil, err
+		}
+		if s.delegations == nil {
+			break
+		}
+		contract, err := s.delegations.GetGTLDContract(ctx, name)
+		if err != nil {
+			return nil, fmt.Errorf("read the delegation date of %s: %w", name, err)
+		}
+		if contract != nil && contract.DelegatedOn != nil {
+			delegated[name] = *contract.DelegatedOn
+		}
+	}
+	return entities.NewRegistryReportRefsFromDelegation(selection.TLDs, selection.Kinds, delegated, to, now)
 }
 
 // registrars reads the whole stored directory and returns the test a

@@ -75,8 +75,9 @@ func WithRegistryReportsClock(now func() time.Time, wait func(ctx context.Contex
 }
 
 // NewRegistryReports builds the fetcher; client may be nil for a default
-// client with the configured timeout that follows a redirect only to the
-// same host and scheme. A base address that is not an http or https URL
+// client with the configured timeout. Whatever the client, a redirect is
+// followed by the fetcher itself and only on the host first asked (see
+// get). A base address that is not an http or https URL
 // turns the source off, as an empty one does.
 func NewRegistryReports(cfg RegistryReportsConfig, client *http.Client, opts ...RegistryReportsOption) *RegistryReports {
 	if cfg.Timeout == 0 {
@@ -90,9 +91,11 @@ func NewRegistryReports(cfg RegistryReportsConfig, client *http.Client, opts ...
 	}
 	cfg.Contact = userAgentContact(cfg.Contact)
 	if client == nil {
-		client = &http.Client{Timeout: cfg.Timeout, CheckRedirect: sameOrigin}
+		client = &http.Client{Timeout: cfg.Timeout}
 	}
-	f := &RegistryReports{cfg: cfg, http: client, now: time.Now, wait: waitFor, turn: make(chan struct{}, 1)}
+	own := *client
+	own.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	f := &RegistryReports{cfg: cfg, http: &own, now: time.Now, wait: waitFor, turn: make(chan struct{}, 1)}
 	if base, err := url.Parse(strings.TrimSpace(cfg.BaseURL)); err == nil && (base.Scheme == "http" || base.Scheme == "https") && base.Host != "" {
 		f.base = base
 	}
@@ -217,33 +220,75 @@ func (f *RegistryReports) spaced(ctx context.Context, target string) ([]byte, ti
 	return body, retrievedAt, err
 }
 
+// registryReportRedirectsMax is how many redirects one request for a report
+// follows.
+const registryReportRedirectsMax = 5
+
 // get makes the request and returns the body as received, byte for byte:
 // it is kept as the evidence for every number read from it.
+//
+// A redirect is followed only to the host first asked, port included, and
+// always over the scheme first asked, whichever the redirect names. ICANN answers a month it does not have with
+// a redirect to the same path under /en over plain http, which leads back
+// to https and ends in a 404: followed over https that is the answer "not
+// published", where refusing the redirect made every such month a failure.
+// The hops of one request are not spaced: they are one answer.
 func (f *RegistryReports) get(ctx context.Context, target string) ([]byte, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
+	first, err := url.Parse(target)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrFetch, err)
+	}
+	at := first
+	for hops := 0; ; hops++ {
+		body, next, err := f.getOnce(ctx, at)
+		if err != nil || next == nil {
+			return body, err
+		}
+		if hops == registryReportRedirectsMax {
+			return nil, fmt.Errorf("%w: too many redirects from %s", ErrFetch, redacted(target))
+		}
+		if !strings.EqualFold(next.Host, first.Host) {
+			return nil, fmt.Errorf("%w: redirect from %s to %s refused", ErrFetch, redacted(target), redacted(next.String()))
+		}
+		next.Scheme = first.Scheme
+		at = next
+	}
+}
+
+// getOnce makes one request. It returns the body of a 200, or where a
+// redirect points.
+func (f *RegistryReports) getOnce(ctx context.Context, at *url.URL) (body []byte, next *url.URL, err error) {
+	target := at.String()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
+	if err != nil {
+		return nil, nil, fmt.Errorf("%w: %w", ErrFetch, err)
 	}
 	req.Header.Set("Accept", "text/csv")
 	req.Header.Set("User-Agent", f.userAgent())
 	resp, err := f.http.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrFetch, err)
+		return nil, nil, fmt.Errorf("%w: %w", ErrFetch, err)
 	}
 	defer resp.Body.Close()
 	switch resp.StatusCode {
 	case http.StatusOK:
 	case http.StatusNotFound:
-		return nil, fmt.Errorf("%w: %s answered %s", entities.ErrRegistryReportNotPublished, redacted(target), resp.Status)
+		return nil, nil, fmt.Errorf("%w: %s answered %s", entities.ErrRegistryReportNotPublished, redacted(target), resp.Status)
+	case http.StatusMovedPermanently, http.StatusFound, http.StatusSeeOther, http.StatusTemporaryRedirect, http.StatusPermanentRedirect:
+		next, err := resp.Location()
+		if err != nil {
+			return nil, nil, fmt.Errorf("%w: %s answered %s with no address to follow", ErrFetch, redacted(target), resp.Status)
+		}
+		return nil, next, nil
 	default:
-		return nil, fmt.Errorf("%w: %s answered %s", ErrFetch, redacted(target), resp.Status)
+		return nil, nil, fmt.Errorf("%w: %s answered %s", ErrFetch, redacted(target), resp.Status)
 	}
-	body, err := io.ReadAll(io.LimitReader(resp.Body, entities.RegistryReportMaxBytes+1))
+	body, err = io.ReadAll(io.LimitReader(resp.Body, entities.RegistryReportMaxBytes+1))
 	if err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrFetch, err)
+		return nil, nil, fmt.Errorf("%w: %w", ErrFetch, err)
 	}
 	if len(body) > entities.RegistryReportMaxBytes {
-		return nil, fmt.Errorf("%w: %s", ErrTooLarge, redacted(target))
+		return nil, nil, fmt.Errorf("%w: %s", ErrTooLarge, redacted(target))
 	}
-	return body, nil
+	return body, nil, nil
 }
