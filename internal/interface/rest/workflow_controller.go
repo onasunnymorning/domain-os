@@ -12,17 +12,33 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/onasunnymorning/domain-os/internal/appcontext"
+	"github.com/onasunnymorning/domain-os/internal/application/interfaces"
 	"github.com/onasunnymorning/domain-os/internal/application/serialdrift"
 	"github.com/onasunnymorning/domain-os/internal/application/workflows"
 	"github.com/onasunnymorning/domain-os/internal/infrastructure/storage"
 	"github.com/onasunnymorning/domain-os/internal/infrastructure/temporal"
 	"github.com/onasunnymorning/domain-os/pkg/domain/entities"
+	"github.com/onasunnymorning/domain-os/pkg/domain/queries"
 	"go.temporal.io/api/serviceerror"
 	"go.temporal.io/api/workflowservice/v1"
 	"go.temporal.io/sdk/client"
 )
 
-type WorkflowController struct{}
+type WorkflowController struct {
+	// reportPlanner checks a registry reports backfill before a workflow is
+	// started for it; nil leaves that to the workflow's own plan.
+	reportPlanner interfaces.RegistryReportPlanner
+}
+
+// WorkflowControllerOption changes how the controller is built.
+type WorkflowControllerOption func(*WorkflowController)
+
+// WithRegistryReportPlanner has a launch of refresh-registry-reports
+// checked against the plan first: a backfill from the earliest report
+// depends on stored reference data, which only the plan reads.
+func WithRegistryReportPlanner(planner interfaces.RegistryReportPlanner) WorkflowControllerOption {
+	return func(c *WorkflowController) { c.reportPlanner = planner }
+}
 
 type startWorkflowResponse struct {
 	WorkflowID string `json:"workflowId"`
@@ -101,8 +117,11 @@ func normalizeStatus(raw string) string {
 	return strings.ToUpper(raw)
 }
 
-func NewWorkflowController(e *gin.Engine, handler gin.HandlerFunc) *WorkflowController {
+func NewWorkflowController(e *gin.Engine, handler gin.HandlerFunc, opts ...WorkflowControllerOption) *WorkflowController {
 	controller := &WorkflowController{}
+	for _, opt := range opts {
+		opt(controller)
+	}
 	grp := e.Group("/workflows", handler)
 	{
 		grp.POST("/registrars/reconcile", controller.StartRegistrarReconcile)
@@ -472,6 +491,10 @@ func (c *WorkflowController) LaunchWorkflow(ctx *gin.Context) {
 		reportParams, err := registryReportsParams(req.Params, time.Now().UTC())
 		if err != nil {
 			ctx.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			return
+		}
+		if status, err := c.checkRegistryReportsPlan(ctx.Request.Context(), reportParams); err != nil {
+			ctx.JSON(status, gin.H{"error": err.Error()})
 			return
 		}
 		wfID = fmt.Sprintf("refresh-registry-reports-%s", ts)
@@ -1073,6 +1096,28 @@ func registryReportsParams(params map[string]interface{}, now time.Time) (workfl
 		return out, err
 	}
 	return out, nil
+}
+
+// checkRegistryReportsPlan has a backfill from the earliest report planned
+// before a workflow is started for it: what the plan would refuse (a TLD
+// with no delegation date stored, more reports than one run asks for) is
+// then answered here as a 400 with the domain's reason, and not found out
+// from a run that failed. Other selections were checked in full by
+// registryReportsParams. It returns the status to answer with.
+func (ctrl *WorkflowController) checkRegistryReportsPlan(ctx context.Context, params workflows.RefreshRegistryReportsParams) (int, error) {
+	if ctrl.reportPlanner == nil || !entities.IsRegistryReportFromEarliest(params.From) {
+		return http.StatusOK, nil
+	}
+	_, err := ctrl.reportPlanner.Plan(ctx, queries.RegistryReportSelection{TLDs: params.TLDs, Kinds: params.Kinds, From: params.From, To: params.To})
+	switch {
+	case err == nil:
+		return http.StatusOK, nil
+	case errors.Is(err, entities.ErrRegistryReportSelectionInvalid), errors.Is(err, entities.ErrRegistryReportKindInvalid),
+		errors.Is(err, entities.ErrReportMonthInvalid), errors.Is(err, entities.ErrReferenceEntryInvalid):
+		return http.StatusBadRequest, err
+	default:
+		return http.StatusInternalServerError, err
+	}
 }
 
 // registryReportsList reads a parameter that is a list of strings, or one
