@@ -537,7 +537,12 @@ func main() {
 	rest.NewWhoisController(r, whoisService, authMiddleware)
 	rest.NewDnssecController(r, dnssecService, authMiddleware)
 	// Workflows
-	rest.NewWorkflowController(r, authMiddleware)
+	// The planner only checks a backfill's selection against the stored
+	// reference data before a workflow is started; it has no fetcher and
+	// asks ICANN for nothing.
+	rest.NewWorkflowController(r, authMiddleware, rest.WithRegistryReportPlanner(
+		appservices.NewRegistryReportService(postgres.NewRegistryReportRepository(gormDB), iregistrarRepo, nil,
+			appservices.WithRegistryReportDelegations(postgres.NewReferenceRepository(gormDB)))))
 	// Escrow
 	// Escrow key registry (issue #429, ADR-0009). The API writes key material
 	// to the key store but never reads it; without a configured store, public

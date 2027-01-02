@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"sort"
+	"strings"
 	"time"
 )
 
@@ -24,6 +25,11 @@ const (
 	// the pilot's backfill (30 TLDs, 13 months) is 390 for one kind of
 	// report, and two runs for both.
 	RegistryReportSelectionMax = 500
+	// RegistryReportFromEarliest is what a backfill names as its first
+	// month to ask for each TLD's reports from the month the TLD was
+	// delegated, which is the first month ICANN has a report for
+	// (NewRegistryReportRefsFromDelegation).
+	RegistryReportFromEarliest = "earliest"
 	// registryReportsDueMax is how many months past the last one stored a
 	// scheduled run asks for, per TLD and kind.
 	registryReportsDueMax = 12
@@ -176,6 +182,70 @@ func NewRegistryReportRefs(tlds, kinds []string, from, to ReportMonth, now time.
 			}
 		}
 	}
+	return refs, nil
+}
+
+// IsRegistryReportFromEarliest reports whether a selection's first month
+// asks for the earliest month there is (RegistryReportFromEarliest).
+func IsRegistryReportFromEarliest(from string) bool {
+	return strings.EqualFold(strings.TrimSpace(from), RegistryReportFromEarliest)
+}
+
+// FirstRegistryReportMonth is the first month a TLD delegated at delegatedOn
+// can have a report for: the month of its delegation, in UTC, and no
+// earlier than the first month a report can cover.
+func FirstRegistryReportMonth(delegatedOn time.Time) ReportMonth {
+	y, m, _ := delegatedOn.UTC().Date()
+	if y < reportMonthFirstYear {
+		return ReportMonth{Year: reportMonthFirstYear, Month: time.January}
+	}
+	return ReportMonth{Year: y, Month: m}
+}
+
+// NewRegistryReportRefsFromDelegation is the selection of a backfill that
+// asks for everything there is: for every TLD, every month from the one it
+// was delegated in (FirstRegistryReportMonth) to to, both included, of
+// every kind named, ordered as NewRegistryReportRefs orders them. delegated
+// holds the delegation date of each TLD by its A-label; whoever calls reads
+// it from the stored reference data (ADR 0027), and nothing is asked of
+// ICANN to find a first month.
+//
+// It refuses what NewRegistryReportRefs refuses, and
+// (ErrRegistryReportSelectionInvalid) a TLD with no delegation date in
+// delegated and a TLD delegated after to: both need a first month named.
+func NewRegistryReportRefsFromDelegation(tlds, kinds []string, delegated map[string]time.Time, to ReportMonth, now time.Time) ([]RegistryReportRef, error) {
+	if len(tlds) == 0 {
+		return nil, fmt.Errorf("%w: no TLD", ErrRegistryReportSelectionInvalid)
+	}
+	var refs []RegistryReportRef
+	seen := make(map[string]bool, len(tlds))
+	for _, raw := range tlds {
+		name, err := NormalizeReferenceTLDName(raw)
+		if err != nil {
+			return nil, err
+		}
+		if seen[name] {
+			continue
+		}
+		seen[name] = true
+		on, ok := delegated[name]
+		if !ok || on.IsZero() {
+			return nil, fmt.Errorf("%w: no delegation date is stored for %s, so its earliest report is not known; name a first month", ErrRegistryReportSelectionInvalid, name)
+		}
+		from := FirstRegistryReportMonth(on)
+		if to.Valid() && to.Before(from) {
+			return nil, fmt.Errorf("%w: %s was delegated in %s, after the range ends (%s)", ErrRegistryReportSelectionInvalid, name, from, to)
+		}
+		own, err := NewRegistryReportRefs([]string{name}, kinds, from, to, now)
+		if err != nil {
+			return nil, err
+		}
+		if len(refs)+len(own) > RegistryReportSelectionMax {
+			return nil, fmt.Errorf("%w: more than %d reports in one run", ErrRegistryReportSelectionInvalid, RegistryReportSelectionMax)
+		}
+		refs = append(refs, own...)
+	}
+	sort.SliceStable(refs, func(i, j int) bool { return refs[i].TLD < refs[j].TLD })
 	return refs, nil
 }
 

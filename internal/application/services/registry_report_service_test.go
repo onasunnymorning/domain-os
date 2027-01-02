@@ -353,3 +353,69 @@ func TestRegistryReportService_Plan(t *testing.T) {
 	assert.True(t, plan.Enabled)
 	assert.Empty(t, plan.Reports)
 }
+
+// fakeReportDelegations is the stored gTLD list, by name.
+type fakeReportDelegations struct {
+	on  map[string]time.Time
+	err error
+}
+
+func (d fakeReportDelegations) GetGTLDContract(_ context.Context, name string) (*entities.GTLDContract, error) {
+	if d.err != nil {
+		return nil, d.err
+	}
+	on, ok := d.on[name]
+	if !ok {
+		return nil, nil
+	}
+	if on.IsZero() {
+		return &entities.GTLDContract{Name: name}, nil
+	}
+	return &entities.GTLDContract{Name: name, DelegatedOn: &on}, nil
+}
+
+func TestRegistryReportService_Plan_FromEarliest(t *testing.T) {
+	ctx := context.Background()
+	tx := entities.RegistryReportKindTransactions
+	delegations := fakeReportDelegations{on: map[string]time.Time{
+		"gym":     time.Date(2026, 10, 3, 0, 0, 0, 0, time.UTC),
+		"signed":  {},
+		"longago": time.Date(2003, 1, 1, 0, 0, 0, 0, time.UTC),
+	}}
+	svc := NewRegistryReportService(&fakeReportRepository{}, fakeReportDirectory{ids: []int{146}}, &fakeReportFetcher{},
+		WithRegistryReportClock(reportServiceClock), WithRegistryReportDelegations(delegations))
+	october, november := entities.ReportMonth{Year: 2026, Month: time.October}, entities.ReportMonth{Year: 2026, Month: time.November}
+
+	// From the month of delegation to the last month that has ended.
+	plan, err := svc.Plan(ctx, queries.RegistryReportSelection{TLDs: []string{"Gym"}, Kinds: []string{tx}, From: "earliest"})
+	require.NoError(t, err)
+	assert.False(t, plan.StopAtUnpublished, "a backfill goes on past a month ICANN does not have")
+	assert.Equal(t, []entities.RegistryReportRef{{TLD: "gym", Month: october, Kind: tx}, {TLD: "gym", Month: november, Kind: tx}}, plan.Reports)
+
+	// Or to the month named.
+	plan, err = svc.Plan(ctx, queries.RegistryReportSelection{TLDs: []string{"gym"}, Kinds: []string{tx}, From: "earliest", To: "2026-10"})
+	require.NoError(t, err)
+	assert.Equal(t, []entities.RegistryReportRef{{TLD: "gym", Month: october, Kind: tx}}, plan.Reports)
+
+	for name, selection := range map[string]queries.RegistryReportSelection{
+		"a TLD the list does not have":      {TLDs: []string{"gym", "yoga"}, From: "earliest"},
+		"a TLD signed and not delegated":    {TLDs: []string{"signed"}, From: "earliest"},
+		"more months than one run asks for": {TLDs: []string{"longago"}, From: "earliest"},
+		"no TLD":                            {From: "earliest"},
+	} {
+		_, err := svc.Plan(ctx, selection)
+		assert.ErrorIs(t, err, entities.ErrRegistryReportSelectionInvalid, name)
+	}
+
+	// The reference data out of reach is not a refusal: a retry may cure it.
+	broken := NewRegistryReportService(&fakeReportRepository{}, fakeReportDirectory{ids: []int{146}}, &fakeReportFetcher{},
+		WithRegistryReportClock(reportServiceClock), WithRegistryReportDelegations(fakeReportDelegations{err: errors.New("no connection")}))
+	_, err = broken.Plan(ctx, queries.RegistryReportSelection{TLDs: []string{"gym"}, From: "earliest"})
+	require.Error(t, err)
+	assert.NotErrorIs(t, err, entities.ErrRegistryReportSelectionInvalid)
+
+	// Built without the reference data, no delegation date is known.
+	without := NewRegistryReportService(&fakeReportRepository{}, fakeReportDirectory{ids: []int{146}}, &fakeReportFetcher{}, WithRegistryReportClock(reportServiceClock))
+	_, err = without.Plan(ctx, queries.RegistryReportSelection{TLDs: []string{"gym"}, From: "earliest"})
+	assert.ErrorIs(t, err, entities.ErrRegistryReportSelectionInvalid)
+}

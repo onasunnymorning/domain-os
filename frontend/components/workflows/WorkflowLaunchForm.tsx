@@ -357,6 +357,12 @@ function EscrowSanitizeForm({
 const REGISTRY_REPORTS_MAX = 500;
 const REGISTRY_REPORTS_SPACING_SECONDS = 10;
 
+/**
+ * What a backfill names as its first month to ask for each TLD's reports from
+ * the month the TLD was delegated (entities.RegistryReportFromEarliest).
+ */
+const REGISTRY_REPORTS_EARLIEST = 'earliest';
+
 /** The TLDs typed into the backfill form, once each, without dots or blanks. */
 export function registryReportTLDs(raw: string | undefined): string[] {
   const names = (raw ?? '')
@@ -393,8 +399,12 @@ function registryReportKinds(params: Params): string[] {
   return REGISTRY_REPORT_KINDS.filter((kind) => !params.kind || params.kind === 'both' || params.kind === kind);
 }
 
-/** How many reports the backfill form asks for as it stands. */
+/**
+ * How many reports the backfill form asks for as it stands. From the earliest
+ * report the count is the server's to work out, so this is 0.
+ */
 export function registryReportCount(params: Params): number {
+  if (params.earliest) return 0;
   return (
     registryReportTLDs(params.tldsText).length *
     registryReportMonths(params.from, params.to) *
@@ -411,7 +421,7 @@ export function registryReportParams(params: Params): Params {
   if (params.mode !== 'backfill') return {};
   return {
     tlds: registryReportTLDs(params.tldsText),
-    from: params.from,
+    from: params.earliest ? REGISTRY_REPORTS_EARLIEST : params.from,
     ...(params.to ? { to: params.to } : {}),
     ...(registryReportKinds(params).length === 1 ? { kinds: registryReportKinds(params) } : {}),
   };
@@ -428,6 +438,7 @@ function RegistryReportsForm({
   const count = registryReportCount(params);
   const minutes = Math.ceil((count * REGISTRY_REPORTS_SPACING_SECONDS) / 60);
   const latest = lastEndedMonth();
+  const earliest = Boolean(params.earliest);
   return (
     <div className="grid gap-4">
       <div className="grid gap-2">
@@ -458,6 +469,14 @@ function RegistryReportsForm({
               onChange={(e) => onChange({ ...params, tldsText: e.target.value })}
             />
           </div>
+          <div className="flex items-center gap-3">
+            <Switch
+              id="registry-reports-earliest"
+              checked={earliest}
+              onCheckedChange={(checked) => onChange({ ...params, earliest: checked })}
+            />
+            <Label htmlFor="registry-reports-earliest">From the earliest report</Label>
+          </div>
           <div className="grid grid-cols-2 gap-4">
             <div className="grid gap-2">
               <Label htmlFor="registry-reports-from">From</Label>
@@ -465,7 +484,8 @@ function RegistryReportsForm({
                 id="registry-reports-from"
                 type="month"
                 max={latest}
-                value={params.from ?? ''}
+                disabled={earliest}
+                value={earliest ? '' : (params.from ?? '')}
                 onChange={(e) => onChange({ ...params, from: e.target.value })}
               />
             </div>
@@ -502,7 +522,9 @@ function RegistryReportsForm({
               count > REGISTRY_REPORTS_MAX ? 'text-destructive' : 'text-muted-foreground'
             )}
           >
-            {count === 0
+            {earliest
+              ? `Each TLD is asked for from the month it was delegated, by ICANN's list of gTLDs in the reference data, to ${params.to || latest}. The run is refused before it asks for anything if a TLD has no delegation date there or the months come to more than ${REGISTRY_REPORTS_MAX} reports.`
+              : count === 0
               ? `Both months are included and must have ended (${latest} at the latest). ICANN publishes a month about three months after it ends.`
               : count > REGISTRY_REPORTS_MAX
                 ? `${count} reports: one run asks for at most ${REGISTRY_REPORTS_MAX}. Narrow the range or the TLDs.`
@@ -576,6 +598,7 @@ function canSubmit(workflowKey: string, params: Params): boolean {
       return Boolean(params[SCOPE_KEY] && params.sourceValidationRunId);
     case 'refresh-registry-reports': {
       if (params.mode !== 'backfill') return true;
+      if (params.earliest) return registryReportTLDs(params.tldsText).length > 0;
       const count = registryReportCount(params);
       return count > 0 && count <= REGISTRY_REPORTS_MAX;
     }

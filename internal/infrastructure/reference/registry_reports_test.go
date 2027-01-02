@@ -316,6 +316,45 @@ func TestRegistryReports_Refusals(t *testing.T) {
 	}
 }
 
+// A redirect is followed on the host first asked, within one spaced
+// request.
+func TestRegistryReports_Redirects(t *testing.T) {
+	site := newReportSite(t)
+	f := site.fetcher(RegistryReportsConfig{})
+	ctx := context.Background()
+	const file = "/mrr/accountant/accountant-transactions-202608-en.csv"
+
+	t.Run("a month ICANN does not have is a redirect that ends in a 404", func(t *testing.T) {
+		// ICANN sends a missing file to the same path under /en over plain
+		// http, which leads back to https and a 404.
+		const moved = "/en/mrr/accountant/accountant-transactions-202608-en.csv"
+		site.override[file] = func(w http.ResponseWriter, r *http.Request) {
+			http.Redirect(w, r, site.server.URL+moved, http.StatusMovedPermanently)
+		}
+		before := len(site.requests)
+		_, err := f.Fetch(ctx, entities.RegistryReportRef{TLD: "accountant", Month: transactionsAugust}, transactionsDirectory)
+		require.ErrorIs(t, err, entities.ErrRegistryReportNotPublished)
+		assert.NotErrorIs(t, err, entities.ErrReferenceFetch)
+		require.Len(t, site.requests, before+2)
+		assert.Equal(t, moved, site.requests[before+1].path)
+	})
+	t.Run("a redirect on the same host to a file is followed", func(t *testing.T) {
+		site.override[file] = func(w http.ResponseWriter, r *http.Request) {
+			http.Redirect(w, r, "/mrr/accountant/accountant-transactions-202607-en.csv", http.StatusFound)
+		}
+		_, err := f.Fetch(ctx, entities.RegistryReportRef{TLD: "accountant", Month: transactionsAugust}, transactionsDirectory)
+		require.NoError(t, err, "the file the redirect led to was read")
+	})
+	t.Run("a redirect that never ends is a failed fetch", func(t *testing.T) {
+		site.override[file] = func(w http.ResponseWriter, r *http.Request) { http.Redirect(w, r, file, http.StatusFound) }
+		before := len(site.requests)
+		_, err := f.Fetch(ctx, entities.RegistryReportRef{TLD: "accountant", Month: transactionsAugust}, transactionsDirectory)
+		require.ErrorIs(t, err, entities.ErrReferenceFetch)
+		assert.Len(t, site.requests, before+registryReportRedirectsMax+1)
+	})
+	assert.Len(t, site.waits, 3, "one pause for each report asked for, however many hops it took")
+}
+
 func TestRegistryReports_Off(t *testing.T) {
 	for _, base := range []string{"", "  ", "ftp://reports.example/mrr", "not a url"} {
 		f := NewRegistryReports(RegistryReportsConfig{BaseURL: base}, nil)

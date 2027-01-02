@@ -30,6 +30,25 @@ type RegistryReportFetcher interface {
 	Fetch(ctx context.Context, ref entities.RegistryReportRef, registrar func(ianaID int) bool) (*entities.ReceivedRegistryReport, error)
 }
 
+// RegistryReportDelegations reads ICANN's entry for a gTLD from the stored
+// reference data (ADR 0027), for the date the TLD was delegated: a backfill
+// that asks for the earliest report starts there.
+// repositories.ReferenceRepository satisfies it.
+type RegistryReportDelegations interface {
+	// GetGTLDContract returns the entry for a TLD by its A-label, nil when
+	// the TLD is not listed.
+	GetGTLDContract(ctx context.Context, name string) (*entities.GTLDContract, error)
+}
+
+// RegistryReportPlanner says which reports a selection asks for, without
+// asking for any. The admin API checks a backfill against it before it
+// starts a workflow, so that a selection the plan would refuse is refused
+// at the launch, with the reason. RegistryReportService satisfies it.
+type RegistryReportPlanner interface {
+	// Plan is RegistryReportService.Plan.
+	Plan(ctx context.Context, selection queries.RegistryReportSelection) (*queries.RegistryReportPlan, error)
+}
+
 // RegistryReportService fetches ICANN's monthly registry reports and
 // stores them as versioned files (ADR 0029 decisions 4 and 8). The worker's
 // activities go through it; nothing public does.
@@ -39,7 +58,10 @@ type RegistryReportService interface {
 	// report stored. It refuses a selection that cannot be asked for
 	// (entities.ErrRegistryReportSelectionInvalid,
 	// entities.ErrRegistryReportKindInvalid, entities.ErrReportMonthInvalid,
-	// entities.ErrReferenceEntryInvalid)
+	// entities.ErrReferenceEntryInvalid). A selection from
+	// entities.RegistryReportFromEarliest starts each TLD at the month the
+	// stored reference data says it was delegated, and is refused for a TLD
+	// that has no such date
 	// and returns entities.ErrRegistryReportDirectoryEmpty while there is
 	// no registrar directory to read a report against. With the source
 	// turned off the plan is not enabled and lists nothing.
